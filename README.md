@@ -1,6 +1,6 @@
 # Just Football
 
-1v1 cage football in Unreal Engine 5.9, inspired by Just Volleyball. The cursor aims every touch, and three different tricks before you score make a Golazo, worth 2.
+1v1 cage football in Unreal Engine 5.9, inspired by Just Volleyball. The cursor aims every touch, matches are best of 3 goals, and power-ups keep dropping onto the pitch: grow huge, set the ball on fire, freeze your rival and more.
 
 ## Setup
 

@@ -1,3 +1,4 @@
+#include "Match/PowerUps.h"
 #include "Misc/AutomationTest.h"
 #include "Player/ChargeMeter.h"
 #include "Player/TouchSolver.h"
@@ -205,6 +206,34 @@ void FTouchSolverSpec::Define()
 			Context.Charge = ChargeMeter::Read(0.05, Charge);
 			Context.AimPoint = FVector(300, 900, 200);
 			TestTrue("goes up", TouchSolver::Strike(Context, Tuning, Ball).Velocity.Z > 100.0);
+		});
+
+		It("sets the ball alight for a player with a fireball, but not when passing", [this]()
+		{
+			FTouchContext Context = GroundShot();
+			TestFalse("normally not", TouchSolver::Strike(Context, Tuning, Ball).bOnFire);
+			Context.bFire = true;
+			TestTrue("shot", TouchSolver::Strike(Context, Tuning, Ball).bOnFire);
+			Context.Charge = ChargeMeter::Read(0.05, Charge);
+			TestFalse("pass", TouchSolver::Strike(Context, Tuning, Ball).bOnFire);
+		});
+
+		It("still arrives on target with a beach ball in moon gravity", [this]()
+		{
+			const FBallTuning Silly = FBallPowers{2.8, 0.26}.Apply(Ball);
+			FTouchContext Context = GroundShot();
+			Context.Ball.Position.Z = Silly.Radius;
+			FBallState State = Context.Ball;
+			const FTouchResult Touch = TouchSolver::Strike(Context, Tuning, Silly);
+			State.Velocity = Touch.Velocity;
+			State.Spin = Touch.Spin;
+			double Nearest = 1.e6;
+			for (double Time = 0.0; Time < 2.0; Time += BallPhysics::StepTime)
+			{
+				BallPhysics::Fly(State, BallPhysics::StepTime, Silly);
+				Nearest = FMath::Min(Nearest, FVector::Dist(State.Position, Context.AimPoint));
+			}
+			TestTrue("on the cursor", Nearest < 15.0);
 		});
 
 		It("still works when the cursor is on top of the ball", [this]()

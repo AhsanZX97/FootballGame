@@ -13,6 +13,10 @@ struct FBrainPlayer
 	bool bAirborne = false;
 	bool bBusy = false;
 	double Stamina = 100.0;
+
+	/** 1 is normal. Power-ups change both. */
+	double Size = 1.0;
+	double Speed = 1.0;
 };
 
 struct FBrainView
@@ -21,6 +25,12 @@ struct FBrainView
 	FBrainPlayer Self;
 	FBrainPlayer Rival;
 	FBallState Ball;
+
+	/** How the ball is behaving at the moment, which power-ups can change. */
+	FBallTuning BallTuning;
+
+	/** The nearest power-up waiting on the pitch. */
+	TOptional<FVector> PowerUp;
 
 	/** Team that touched the ball last, unset at kickoff. */
 	TOptional<EFootballTeam> Possession;
@@ -52,6 +62,9 @@ private:
 
 	/** Reads an incoming shot and gets in its way, lunging if there is no time to run. */
 	void TrySave(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
+
+	/** Whether the power-up is worth a detour right now. */
+	bool WantsPowerUp(const FBrainView& View, bool bOnBall, const UJustFootballSettings& Settings) const;
 
 	void StartPlay(EPlay NewPlay, const FVector& Aim, double HoldTime, double Now);
 	void ContinuePlay(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent);

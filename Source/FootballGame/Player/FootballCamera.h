@@ -36,6 +36,9 @@ public:
 	/** Kicks the camera. Strength 1 is a big hit. */
 	void Shake(double Strength);
 
+	/** Washes the whole picture in a colour. White is back to normal. */
+	void SetMood(const FLinearColor& Colour) { Mood = Colour; }
+
 	/** Jumps straight to where the camera wants to be. */
 	void Snap();
 
@@ -50,6 +53,8 @@ private:
 	EFootballCameraMode Mode = EFootballCameraMode::Dynamic;
 	FVector SmoothLocation = FVector::ZeroVector;
 	FRotator SmoothRotation = FRotator::ZeroRotator;
+	FLinearColor Mood = FLinearColor::White;
+	FLinearColor SmoothMood = FLinearColor::White;
 	double Zoom = 1.0;
 	double ShakeAmount = 0.0;
 	double ShakeTime = 0.0;

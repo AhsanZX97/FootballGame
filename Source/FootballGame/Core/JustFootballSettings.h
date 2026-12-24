@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/FootballTypes.h"
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
 #include "JustFootballSettings.generated.h"
@@ -166,17 +167,99 @@ struct FMatchTuning
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Match") int32 PointsToWin = 5;
-	UPROPERTY(EditAnywhere, Category = "Match") int32 GoalPoints = 1;
-	UPROPERTY(EditAnywhere, Category = "Match") int32 GolazoPoints = 2;
+	/** The match ends as soon as one side has won more than half of this many goals. */
+	UPROPERTY(EditAnywhere, Category = "Match", meta = (ClampMin = 1)) int32 BestOf = 3;
 	UPROPERTY(EditAnywhere, Category = "Match") float KickoffDelay = 2.f;
 	UPROPERTY(EditAnywhere, Category = "Match") float CelebrationTime = 3.f;
 
-	/** Chain value that turns a goal into a Golazo. */
-	UPROPERTY(EditAnywhere, Category = "Style") int32 GolazoChain = 3;
-
 	/** Seconds without a touch before the chain is lost. */
 	UPROPERTY(EditAnywhere, Category = "Style") float ChainTimeout = 4.f;
+
+	int32 GoalsToWin() const { return BestOf / 2 + 1; }
+};
+
+USTRUCT(BlueprintType)
+struct FPowerUpTuning
+{
+	GENERATED_BODY()
+
+	/** Seconds of play before the first power-up after a kickoff. */
+	UPROPERTY(EditAnywhere, Category = "Appearing") float FirstDelay = 1.5f;
+
+	/** Seconds of play between one and the next. */
+	UPROPERTY(EditAnywhere, Category = "Appearing") float Interval = 5.f;
+	UPROPERTY(EditAnywhere, Category = "Appearing") int32 MaxWaiting = 2;
+
+	/** One that nobody takes goes away after this long. */
+	UPROPERTY(EditAnywhere, Category = "Appearing") float Lifetime = 12.f;
+
+	/** They never appear closer to a player than this. */
+	UPROPERTY(EditAnywhere, Category = "Appearing") float KeepAway = 380.f;
+
+	/** How close a player has to get to take one. The ball can knock into one too. */
+	UPROPERTY(EditAnywhere, Category = "Appearing") float TakeRadius = 95.f;
+
+	UPROPERTY(EditAnywhere, Category = "Giant") float GiantTime = 9.f;
+	UPROPERTY(EditAnywhere, Category = "Giant") float GiantSize = 1.9f;
+	UPROPERTY(EditAnywhere, Category = "Giant") float GiantStrength = 1.2f;
+
+	/** Being this many times bigger than someone is enough to run them over. */
+	UPROPERTY(EditAnywhere, Category = "Giant") float TrampleRatio = 1.4f;
+
+	/** How long a flattened or blasted player stays down, and how long before it can happen again. */
+	UPROPERTY(EditAnywhere, Category = "Giant") float KnockdownTime = 1.f;
+	UPROPERTY(EditAnywhere, Category = "Giant") float KnockdownRespite = 1.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Turbo") float TurboTime = 8.f;
+	UPROPERTY(EditAnywhere, Category = "Turbo") float TurboSpeed = 1.6f;
+
+	UPROPERTY(EditAnywhere, Category = "Fireball") float FireballTime = 9.f;
+	UPROPERTY(EditAnywhere, Category = "Fireball") float FireballStrength = 1.45f;
+
+	UPROPERTY(EditAnywhere, Category = "Magnet") float MagnetTime = 8.f;
+	UPROPERTY(EditAnywhere, Category = "Magnet") float MagnetRange = 750.f;
+
+	/** Within this range the ball is pulled off a rival's foot. */
+	UPROPERTY(EditAnywhere, Category = "Magnet") float MagnetStealRange = 330.f;
+
+	/** Acceleration toward the magnet, and the speed the ball arrives at. */
+	UPROPERTY(EditAnywhere, Category = "Magnet") float MagnetPull = 5200.f;
+	UPROPERTY(EditAnywhere, Category = "Magnet") float MagnetSpeed = 850.f;
+
+	UPROPERTY(EditAnywhere, Category = "Freeze") float FreezeTime = 2.4f;
+
+	UPROPERTY(EditAnywhere, Category = "Shrink") float ShrinkTime = 8.f;
+	UPROPERTY(EditAnywhere, Category = "Shrink") float ShrinkSize = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "Shrink") float ShrinkSpeed = 0.85f;
+	UPROPERTY(EditAnywhere, Category = "Shrink") float ShrinkStrength = 0.75f;
+
+	UPROPERTY(EditAnywhere, Category = "Dizzy") float DizzyTime = 5.f;
+
+	UPROPERTY(EditAnywhere, Category = "Beach Ball") float BeachBallTime = 11.f;
+	UPROPERTY(EditAnywhere, Category = "Beach Ball") float BeachBallSize = 2.8f;
+
+	/** Beach balls and footballs both fall slowly, but only one is on the moon. */
+	UPROPERTY(EditAnywhere, Category = "Beach Ball") float BeachBallGravity = 0.65f;
+
+	UPROPERTY(EditAnywhere, Category = "Moon Gravity") float MoonTime = 11.f;
+	UPROPERTY(EditAnywhere, Category = "Moon Gravity") float MoonGravity = 0.4f;
+
+	double DurationOf(EPowerUp Kind) const
+	{
+		switch (Kind)
+		{
+		case EPowerUp::Giant: return GiantTime;
+		case EPowerUp::Turbo: return TurboTime;
+		case EPowerUp::Fireball: return FireballTime;
+		case EPowerUp::Magnet: return MagnetTime;
+		case EPowerUp::Freeze: return FreezeTime;
+		case EPowerUp::Shrink: return ShrinkTime;
+		case EPowerUp::Dizzy: return DizzyTime;
+		case EPowerUp::BeachBall: return BeachBallTime;
+		case EPowerUp::MoonGravity: return MoonTime;
+		}
+		return 0.0;
+	}
 };
 
 USTRUCT(BlueprintType)
@@ -216,5 +299,6 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FChargeTuning JumpCharge;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FFootballerTuning Footballer;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FMatchTuning Match;
+	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FPowerUpTuning PowerUps;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FBrainTuning Opponent;
 };

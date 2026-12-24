@@ -236,6 +236,14 @@ bool BallPhysics::PredictLanding(FBallState Ball, const FBallTuning& Tuning, con
 	return false;
 }
 
+void BallPhysics::Attract(FBallState& Ball, const FVector& Point, double Pull, double TopSpeed, double DeltaTime)
+{
+	const FVector Wanted = (Point - Ball.Position).GetSafeNormal() * TopSpeed;
+	Ball.Velocity += (Wanted - Ball.Velocity).GetClampedToMaxSize(Pull * DeltaTime);
+	Ball.Spin = FVector::ZeroVector;
+	Ball.Knuckle = 0.0;
+}
+
 EBodyContact BallPhysics::CollideWithBody(FBallState& Ball, const FBallBody& Body, const FBallTuning& Tuning)
 {
 	constexpr double NutmegMaxHeight = 45.0;
@@ -243,6 +251,8 @@ EBodyContact BallPhysics::CollideWithBody(FBallState& Ball, const FBallBody& Bod
 	constexpr double NutmegMaxOffset = 17.0;
 	constexpr double NutmegFacing = 0.82;
 	constexpr double TrapGrip = 0.6;
+	constexpr double BlastMinSpeed = 900.0;
+	constexpr double BlastSpeedKept = 0.85;
 
 	const FVector Offset = Ball.Position - Body.Feet;
 	const double Contact = Body.Radius + Tuning.Radius;
@@ -256,13 +266,19 @@ EBodyContact BallPhysics::CollideWithBody(FBallState& Ball, const FBallBody& Bod
 	const FVector Relative = Ball.Velocity - Body.Velocity;
 	const double Into = -FVector::DotProduct(Relative, Normal);
 
+	if (Ball.bOnFire && Into > 0.0 && Ball.Velocity.Size() > BlastMinSpeed)
+	{
+		Ball.Velocity *= BlastSpeedKept;
+		return EBodyContact::Blasted;
+	}
+
 	const FVector Travel = Ball.Velocity.GetSafeNormal2D();
 	const double Sideways = FMath::Abs(Offset.X * Travel.Y - Offset.Y * Travel.X);
 	const bool bThroughLegs = !Body.bLegsClosed
 		&& Into > 0.0
-		&& Offset.Z < NutmegMaxHeight
+		&& Offset.Z < NutmegMaxHeight * Body.Size
 		&& Ball.Velocity.Size2D() > NutmegMinSpeed
-		&& Sideways < NutmegMaxOffset
+		&& Sideways < NutmegMaxOffset * Body.Size
 		&& FMath::Abs(FVector::DotProduct(Travel, Body.Facing.GetSafeNormal2D())) > NutmegFacing;
 	if (bThroughLegs)
 	{
@@ -280,6 +296,7 @@ EBodyContact BallPhysics::CollideWithBody(FBallState& Ball, const FBallBody& Bod
 	Ball.Velocity = Body.Velocity + Along * TrapGrip + Normal * (Into * Tuning.BodyRestitution);
 	Ball.Spin *= 0.3;
 	Ball.Knuckle = 0.0;
+	Ball.bOnFire = false;
 	return EBodyContact::Blocked;
 }
 

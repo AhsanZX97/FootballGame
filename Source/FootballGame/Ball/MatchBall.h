@@ -3,10 +3,12 @@
 #include "CoreMinimal.h"
 #include "Ball/BallPhysics.h"
 #include "GameFramework/Actor.h"
+#include "Match/PowerUps.h"
 #include "Player/TouchSolver.h"
 #include "MatchBall.generated.h"
 
 class AFootballer;
+class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 
 /** Something a player did to the ball. */
@@ -24,6 +26,7 @@ struct FBallTouch
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnBallTouched, const FBallTouch&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnBallBounced, const FBallStep&);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBallNutmeg, AFootballer* /*Attacker*/, AFootballer* /*Victim*/);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBallBlasted, AFootballer* /*Attacker*/, AFootballer* /*Victim*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnBallInGoal, EFootballTeam /*Scorer*/);
 
 /**
@@ -51,6 +54,17 @@ public:
 	/** Gently herds the ball toward Goal at up to Grip cm/s^2. */
 	void Dribble(AFootballer* Player, const FVector& Goal, double Grip, double DeltaTime);
 
+	/** Draws the ball toward a point, for a player with a magnet. */
+	void Attract(const FVector& Point, double Pull, double TopSpeed, double DeltaTime);
+
+	void SetPowers(const FBallPowers& NewPowers) { Powers = NewPowers; }
+
+	/** How the ball behaves right now. Anything that looks ahead has to use this, not the settings. */
+	const FBallTuning& GetTuning() const { return Tuning; }
+
+	/** How much bigger than usual the ball's radius is, in cm. */
+	double GetSwell() const;
+
 	const FBallState& GetState() const { return State; }
 	AFootballer* GetLastToucher() const { return LastToucher.Get(); }
 
@@ -67,13 +81,16 @@ public:
 	FOnBallTouched OnTouched;
 	FOnBallBounced OnBounced;
 	FOnBallNutmeg OnNutmeg;
+	FOnBallBlasted OnBlasted;
 	FOnBallInGoal OnGoal;
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 
 private:
+	void TickPowers(double DeltaTime);
 	void CollideWithPlayers();
+	void PaintPatches(bool bRainbow);
 	void UpdateLook(double DeltaTime);
 
 	UPROPERTY(VisibleAnywhere, Category = "Ball")
@@ -88,9 +105,16 @@ private:
 	TArray<TWeakObjectPtr<AFootballer>> Players;
 	TWeakObjectPtr<AFootballer> LastToucher;
 
-	/** A nutmegged player cannot touch the ball again until it is clear of them. */
-	TWeakObjectPtr<AFootballer> Nutmegged;
-	double NutmegTime = 0.0;
+	/** A player the ball has gone through cannot touch it again until it is clear of them. */
+	TWeakObjectPtr<AFootballer> Beaten;
+	double BeatenTime = 0.0;
+
+	FBallPowers Powers;
+	FBallTuning Tuning;
+
+	/** Eases toward the size the powers ask for. */
+	double Size = 1.0;
+	bool bIsRainbow = false;
 
 	FBallState State;
 	double TimeSinceKick = 10.0;

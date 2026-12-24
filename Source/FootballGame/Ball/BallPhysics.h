@@ -16,6 +16,9 @@ struct FBallState
 	/** 0..1. A knuckleball wobbles sideways and misses where it was aimed. */
 	double Knuckle = 0.0;
 	double KnuckleTime = 0.0;
+
+	/** A burning ball goes through people. */
+	bool bOnFire = false;
 };
 
 enum class EBallContact : uint8
@@ -46,6 +49,9 @@ struct FBallBody
 	double Radius = 34.0;
 	double Height = 150.0;
 
+	/** 1 is a normal player. Bigger ones leave a bigger gap between their legs. */
+	double Size = 1.0;
+
 	/** Close control keeps the legs shut, so no nutmeg. */
 	bool bLegsClosed = false;
 };
@@ -54,7 +60,8 @@ enum class EBodyContact : uint8
 {
 	None,
 	Blocked,
-	Nutmeg
+	Nutmeg,
+	Blasted
 };
 
 namespace BallPhysics
@@ -76,7 +83,10 @@ namespace BallPhysics
 	/** Where and when an airborne ball next touches the ground. False if it is already rolling. */
 	FOOTBALLGAME_API bool PredictLanding(FBallState Ball, const FBallTuning& Tuning, const FArenaTuning& Arena, FVector& OutPoint, double& OutTime);
 
-	/** Bounces the ball off a player, or slips it through their legs. */
+	/** Steers the ball toward a point, changing its velocity by at most Pull a second, until it is closing in at TopSpeed. */
+	FOOTBALLGAME_API void Attract(FBallState& Ball, const FVector& Point, double Pull, double TopSpeed, double DeltaTime);
+
+	/** Bounces the ball off a player, slips it through their legs or, if it is on fire, blasts it through them. */
 	FOOTBALLGAME_API EBodyContact CollideWithBody(FBallState& Ball, const FBallBody& Body, const FBallTuning& Tuning);
 
 	/** The team that scores if the whole ball is over a goal line, unset otherwise. */

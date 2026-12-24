@@ -8,11 +8,14 @@ namespace
 	/** How long a kicker's own body ignores the ball, so a kick never rebounds off its owner. */
 	constexpr double OwnKickGrace = 0.3;
 	constexpr double WallPassWindow = 3.0;
-	constexpr double NutmegGrace = 0.45;
+	constexpr double BeatenGrace = 0.45;
 
 	/** How soon after a kick the ball must reach the legs to count as a nutmeg. */
 	constexpr double NutmegWindow = 1.5;
 	constexpr int32 TrailLength = 26;
+
+	/** A burning ball goes out below this speed. */
+	constexpr double BurnMinSpeed = 700.0;
 
 	/** The twelve corners of an icosahedron: where the dark patches of a football sit. */
 	TArray<FVector> PatchDirections()
@@ -63,18 +66,32 @@ void AMatchBall::OnConstruction(const FTransform& Transform)
 	Skin->SetStaticMesh(Sphere);
 	Skin->SetRelativeScale3D(FVector(Scale));
 	Skin->SetMaterial(0, FootballLook::Paint(this, FLinearColor(0.95f, 0.95f, 0.92f), 0.35f, 0.4f));
-
-	UMaterialInstanceDynamic* Dark = FootballLook::Paint(this, FLinearColor(0.02f, 0.02f, 0.03f), 0.f, 0.4f);
 	const TArray<FVector> Directions = PatchDirections();
 	for (int32 Index = 0; Index < Patches.Num(); ++Index)
 	{
 		const FVector Direction = Directions[Index];
 		Patches[Index]->SetStaticMesh(Sphere);
-		Patches[Index]->SetMaterial(0, Dark);
 		Patches[Index]->SetRelativeLocation(Direction * UJustFootballSettings::Get().Ball.Radius * 0.9);
 		Patches[Index]->SetRelativeRotation(FRotationMatrix::MakeFromZ(Direction).Rotator());
-		Patches[Index]->SetRelativeScale3D(FVector(0.32, 0.32, 0.1) * Scale * 1.15);
 	}
+	PaintPatches(false);
+}
+
+void AMatchBall::PaintPatches(bool bRainbow)
+{
+	constexpr double FootballPatch = 0.37;
+	constexpr double BeachBallPatch = 0.58;
+	constexpr int32 Colours = 6;
+
+	const double Scale = UJustFootballSettings::Get().Ball.Radius * 2.0 / 100.0;
+	const double Across = bRainbow ? BeachBallPatch : FootballPatch;
+	for (int32 Index = 0; Index < Patches.Num(); ++Index)
+	{
+		const FLinearColor Colour = bRainbow ? FootballLook::Rainbow(static_cast<double>(Index % Colours) / Colours) : FLinearColor(0.02f, 0.02f, 0.03f);
+		Patches[Index]->SetMaterial(0, FootballLook::Paint(this, Colour, bRainbow ? 0.5f : 0.f, 0.4f));
+		Patches[Index]->SetRelativeScale3D(FVector(Across, Across, 0.115) * Scale);
+	}
+	bIsRainbow = bRainbow;
 }
 
 void AMatchBall::AddPlayer(AFootballer* Player)
@@ -87,9 +104,11 @@ void AMatchBall::PlaceAt(const FVector& Location)
 {
 	State = FBallState();
 	State.Position = Location;
-	State.Position.Z = UJustFootballSettings::Get().Ball.Radius;
+	Size = Powers.Size;
+	TickPowers(0.0);
+	State.Position.Z = Tuning.Radius;
 	LastToucher.Reset();
-	Nutmegged.Reset();
+	Beaten.Reset();
 	TimeSinceKick = 10.0;
 	bWallSinceKick = false;
 	bInGoal = false;
@@ -104,6 +123,7 @@ void AMatchBall::Strike(AFootballer* Player, const FTouchResult& Touch)
 	State.Spin = Touch.Spin;
 	State.Knuckle = Touch.Knuckle;
 	State.KnuckleTime = 0.0;
+	State.bOnFire = Touch.bOnFire;
 
 	FBallTouch Event;
 	Event.Player = Player;
@@ -130,6 +150,7 @@ void AMatchBall::Dribble(AFootballer* Player, const FVector& Goal, double Grip, 
 	const FVector Change = FVector(Wanted - State.Velocity) * FVector(1.0, 1.0, 0.0);
 	State.Velocity += Change.GetClampedToMaxSize(Grip * DeltaTime);
 	State.Spin = FVector::ZeroVector;
+	State.bOnFire = false;
 
 	const bool bCollectedWallPass = LastToucher == Player && bWallSinceKick && TimeSinceKick < WallPassWindow;
 	if (LastToucher != Player || bCollectedWallPass)
@@ -147,13 +168,41 @@ void AMatchBall::Dribble(AFootballer* Player, const FVector& Goal, double Grip, 
 	bWallSinceKick = false;
 }
 
+void AMatchBall::Attract(const FVector& Point, double Pull, double TopSpeed, double DeltaTime)
+{
+	BallPhysics::Attract(State, Point, Pull, TopSpeed, DeltaTime);
+}
+
+double AMatchBall::GetSwell() const
+{
+	return Tuning.Radius - UJustFootballSettings::Get().Ball.Radius;
+}
+
+void AMatchBall::TickPowers(double DeltaTime)
+{
+	constexpr double GrowRate = 7.0;
+
+	Size = FMath::FInterpTo(Size, Powers.Size, DeltaTime, GrowRate);
+	FBallPowers Eased = Powers;
+	Eased.Size = Size;
+	Tuning = Eased.Apply(UJustFootballSettings::Get().Ball);
+	Pivot->SetRelativeScale3D(FVector(Size));
+
+	const bool bRainbow = Powers.Size > 1.0;
+	if (bRainbow != bIsRainbow)
+	{
+		PaintPatches(bRainbow);
+	}
+}
+
 void AMatchBall::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
 	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
+	TickPowers(DeltaTime);
 	TimeSinceKick += DeltaTime;
-	NutmegTime += DeltaTime;
+	BeatenTime += DeltaTime;
 
 	// Small slices, so a hard shot cannot pass through a player between frames.
 	constexpr double MaxSlice = 1.0 / 120.0;
@@ -162,23 +211,24 @@ void AMatchBall::Tick(float DeltaTime)
 	while (Remaining > UE_DOUBLE_SMALL_NUMBER)
 	{
 		const double Slice = FMath::Min(Remaining, MaxSlice);
-		const FBallStep Step = BallPhysics::Advance(State, Slice, Settings.Ball, Settings.Arena);
+		const FBallStep Step = BallPhysics::Advance(State, Slice, Tuning, Settings.Arena);
 		Total.Contacts |= Step.Contacts;
 		Total.Impact = FMath::Max(Total.Impact, Step.Impact);
 		CollideWithPlayers();
 		Remaining -= Slice;
 	}
 
+	State.bOnFire &= State.Velocity.Size() > BurnMinSpeed;
 	bWallSinceKick |= EnumHasAnyFlags(Total.Contacts, EBallContact::Wall | EBallContact::Frame);
 	if (Total.Contacts != EBallContact::None)
 	{
 		OnBounced.Broadcast(Total);
 	}
 
-	bHasLanding = BallPhysics::PredictLanding(State, Settings.Ball, Settings.Arena, Landing, LandingTime);
+	bHasLanding = BallPhysics::PredictLanding(State, Tuning, Settings.Arena, Landing, LandingTime);
 	UpdateLook(DeltaTime);
 
-	const TOptional<EFootballTeam> Scorer = BallPhysics::GoalFor(State, Settings.Ball, Settings.Arena);
+	const TOptional<EFootballTeam> Scorer = BallPhysics::GoalFor(State, Tuning, Settings.Arena);
 	if (Scorer.IsSet() && !bInGoal)
 	{
 		bInGoal = true;
@@ -188,17 +238,15 @@ void AMatchBall::Tick(float DeltaTime)
 
 void AMatchBall::CollideWithPlayers()
 {
-	const FBallTuning& Tuning = UJustFootballSettings::Get().Ball;
-
 	for (const TWeakObjectPtr<AFootballer>& Player : Players)
 	{
 		if (!Player.IsValid())
 		{
 			continue;
 		}
-		const bool bOwnBall = LastToucher == Player && (TimeSinceKick < OwnKickGrace || Player->IsDribbling());
-		const bool bJustNutmegged = Nutmegged == Player && NutmegTime < NutmegGrace;
-		if (bOwnBall || bJustNutmegged)
+		const bool bOwnBall = LastToucher == Player && (TimeSinceKick < OwnKickGrace || Player->IsDribbling() || State.bOnFire);
+		const bool bJustBeaten = Beaten == Player && BeatenTime < BeatenGrace;
+		if (bOwnBall || bJustBeaten)
 		{
 			continue;
 		}
@@ -218,12 +266,18 @@ void AMatchBall::CollideWithPlayers()
 		}
 		else if (Contact == EBodyContact::Nutmeg)
 		{
-			Nutmegged = Player;
-			NutmegTime = 0.0;
+			Beaten = Player;
+			BeatenTime = 0.0;
 			if (LastToucher.IsValid() && LastToucher != Player)
 			{
 				OnNutmeg.Broadcast(LastToucher.Get(), Player.Get());
 			}
+		}
+		else if (Contact == EBodyContact::Blasted)
+		{
+			Beaten = Player;
+			BeatenTime = 0.0;
+			OnBlasted.Broadcast(LastToucher.Get(), Player.Get());
 		}
 	}
 }
@@ -234,7 +288,7 @@ void AMatchBall::UpdateLook(double DeltaTime)
 
 	// Roll the skin along the direction of travel.
 	const FVector Axis = FVector::CrossProduct(FVector::UpVector, State.Velocity);
-	const double Turn = Axis.Size() / UJustFootballSettings::Get().Ball.Radius * DeltaTime;
+	const double Turn = Axis.Size() / Tuning.Radius * DeltaTime;
 	if (Turn > UE_KINDA_SMALL_NUMBER)
 	{
 		Pivot->SetWorldRotation(FQuat(Axis.GetSafeNormal(), FMath::Min(Turn, 0.6)) * Pivot->GetComponentQuat());

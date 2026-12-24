@@ -100,6 +100,7 @@ FTouchResult TouchSolver::Strike(const FTouchContext& Context, const FTouchTunin
 	if (Result.Kind != ETouchKind::Pass)
 	{
 		Result.bPerfect = Context.Charge.bPerfect;
+		Result.bOnFire = Context.bFire;
 		Speed = FMath::Lerp(static_cast<double>(Tuning.MinShotSpeed), static_cast<double>(Tuning.MaxShotSpeed), Context.Charge.Power);
 		Speed *= KindMultiplier(Result.Kind, Tuning);
 		Speed *= 1.0 + Tuning.StylePowerPerLink * Context.StyleChain;

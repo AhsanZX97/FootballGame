@@ -45,6 +45,12 @@ public:
 	void Play(EAvatarAction NewAction, double Foot = 1.0);
 	void Animate(double DeltaTime, const FAvatarMotion& Motion);
 
+	/** Wobbles like jelly, for a sudden change of size. */
+	void Jiggle() { SinceJiggle = 0.0; }
+
+	/** Turns head over heels once, forwards or backwards. */
+	void Tumble(bool bForwards);
+
 	EAvatarAction GetAction() const { return Current.Action; }
 
 private:
@@ -67,6 +73,7 @@ private:
 	void AddMoves(double DeltaTime);
 	void TurnHead(double DeltaTime, const FVector& LocalBall);
 	void MakeFaces(double DeltaTime, const FAvatarMotion& Motion);
+	void Contort(double DeltaTime);
 
 	const UAnimSequence* Find(FName Clip) const;
 
@@ -80,6 +87,10 @@ private:
 	double Stride = 0.0;
 	double Clock = 0.0;
 	double NextBlink = 2.0;
+
+	double SinceJiggle = 10.0;
+	double SinceTumble = 10.0;
+	double TumbleSign = 1.0;
 
 	/** 1 standing still, 0 on the move. */
 	double Standing = 1.0;

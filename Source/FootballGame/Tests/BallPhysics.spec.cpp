@@ -220,6 +220,67 @@ void FBallPhysicsSpec::Define()
 			FBallState State = BallAt(FVector(10, 0, 190), FVector(-600, 0, 0));
 			TestTrue("no contact", BallPhysics::CollideWithBody(State, FBallBody(), Ball) == EBodyContact::None);
 		});
+
+		It("blasts a burning shot straight through a player", [this]()
+		{
+			FBallState State = BallAt(FVector(45, 0, 90), FVector(-3000, 0, 0));
+			State.bOnFire = true;
+			TestTrue("blasted", BallPhysics::CollideWithBody(State, FBallBody(), Ball) == EBodyContact::Blasted);
+			TestTrue("hardly slowed", State.Velocity.X < -2000.0);
+			TestTrue("still burning", State.bOnFire);
+		});
+
+		It("blocks a burning ball that has run out of pace", [this]()
+		{
+			FBallState State = BallAt(FVector(45, 0, 90), FVector(-300, 0, 0));
+			State.bOnFire = true;
+			TestTrue("blocked", BallPhysics::CollideWithBody(State, FBallBody(), Ball) == EBodyContact::Blocked);
+			TestFalse("put out", State.bOnFire);
+		});
+
+		It("leaves more room between the legs of a giant", [this]()
+		{
+			FBallState Low = BallAt(FVector(75, 25, 18), FVector(-1200, 0, 0));
+			FBallBody Body;
+			Body.Size = 1.9;
+			Body.Radius *= Body.Size;
+			Body.Height *= Body.Size;
+			TestTrue("nutmeg", BallPhysics::CollideWithBody(Low, Body, Ball) == EBodyContact::Nutmeg);
+		});
+	});
+
+	Describe("Attract", [this]()
+	{
+		It("brings a loose ball in at a pace that can be controlled", [this]()
+		{
+			const FVector Feet(0, 0, Ball.Radius);
+			FBallState State = BallAt(FVector(600, 200, Ball.Radius));
+			double Nearest = 1.e6;
+			double Fastest = 0.0;
+			for (double Time = 0.0; Time < 1.5; Time += 1.0 / 60.0)
+			{
+				BallPhysics::Attract(State, Feet, 5200.0, 850.0, 1.0 / 60.0);
+				BallPhysics::Advance(State, 1.0 / 60.0, Ball, Arena);
+				Nearest = FMath::Min(Nearest, FVector::Dist2D(State.Position, Feet));
+				Fastest = FMath::Max(Fastest, State.Velocity.Size());
+			}
+			TestTrue("arrives", Nearest < 40.0);
+			TestTrue("not too fast", Fastest < 900.0);
+		});
+
+		It("pulls just as hard at any frame rate", [this]()
+		{
+			const auto After = [this](double Frame)
+			{
+				FBallState State = BallAt(FVector(700, 0, 100), FVector(0, 900, 0));
+				for (int32 Index = 0; Index < FMath::RoundToInt32(0.1 / Frame); ++Index)
+				{
+					BallPhysics::Attract(State, FVector::ZeroVector, 5200.0, 850.0, Frame);
+				}
+				return State.Velocity;
+			};
+			TestTrue("same at 30 and 120", FVector::Dist(After(1.0 / 30.0), After(1.0 / 120.0)) < 5.0);
+		});
 	});
 }
 

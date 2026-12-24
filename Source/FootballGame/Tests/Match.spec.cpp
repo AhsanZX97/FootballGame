@@ -53,17 +53,6 @@ void FStyleChainSpec::Define()
 		TestTrue("expired", Chain.Tick(Tuning.ChainTimeout, Tuning));
 		TestEqual("empty", Chain.Value(), 0);
 	});
-
-	It("makes a Golazo from three different moves, for the team that played them", [this]()
-	{
-		FStyleChain Chain;
-		Chain.AddTouch(EFootballTeam::Home, {EStyleMove::Flick});
-		Chain.AddTouch(EFootballTeam::Home, {EStyleMove::Volley});
-		TestFalse("two is not enough", Chain.IsGolazo(EFootballTeam::Home, Tuning));
-		Chain.AddTouch(EFootballTeam::Home, {EStyleMove::Curl});
-		TestTrue("three is", Chain.IsGolazo(EFootballTeam::Home, Tuning));
-		TestFalse("not for the other team", Chain.IsGolazo(EFootballTeam::Away, Tuning));
-	});
 }
 
 BEGIN_DEFINE_SPEC(FMatchRulesSpec, "JustFootball.MatchRules",
@@ -76,6 +65,13 @@ BEGIN_DEFINE_SPEC(FMatchRulesSpec, "JustFootball.MatchRules",
 		Rules.Start(EFootballTeam::Home);
 		Rules.Tick(Tuning.KickoffDelay + 0.1, Tuning);
 		return Rules;
+	}
+
+	void ScoreAndRestart(FMatchRules& Rules, EFootballTeam Team) const
+	{
+		Rules.ScoreGoal(Team);
+		Rules.Tick(Tuning.CelebrationTime + 0.1, Tuning);
+		Rules.Tick(Tuning.KickoffDelay + 0.1, Tuning);
 	}
 END_DEFINE_SPEC(FMatchRulesSpec)
 
@@ -93,50 +89,55 @@ void FMatchRulesSpec::Define()
 		TestEqual("away", Rules.GetScore(EFootballTeam::Away), 0);
 	});
 
-	It("gives one point for a goal and two for a Golazo", [this]()
+	It("counts every goal once", [this]()
 	{
-		FMatchRules Plain = InPlay();
-		TestEqual("goal", Plain.ScoreGoal(EFootballTeam::Home, false, Tuning), 1);
-		FMatchRules Stylish = InPlay();
-		TestEqual("golazo", Stylish.ScoreGoal(EFootballTeam::Home, true, Tuning), 2);
-		TestEqual("score", Stylish.GetScore(EFootballTeam::Home), 2);
+		FMatchRules Rules = InPlay();
+		TestTrue("goal", Rules.ScoreGoal(EFootballTeam::Home));
+		TestEqual("score", Rules.GetScore(EFootballTeam::Home), 1);
 	});
 
 	It("ignores goals while the ball is dead", [this]()
 	{
 		FMatchRules Rules = InPlay();
-		Rules.ScoreGoal(EFootballTeam::Home, false, Tuning);
-		TestEqual("second one ignored", Rules.ScoreGoal(EFootballTeam::Home, false, Tuning), 0);
+		Rules.ScoreGoal(EFootballTeam::Home);
+		TestFalse("second one ignored", Rules.ScoreGoal(EFootballTeam::Home));
 		TestEqual("score", Rules.GetScore(EFootballTeam::Home), 1);
 	});
 
 	It("gives the next kickoff to the team that conceded", [this]()
 	{
 		FMatchRules Rules = InPlay();
-		Rules.ScoreGoal(EFootballTeam::Home, false, Tuning);
+		Rules.ScoreGoal(EFootballTeam::Home);
 		TestTrue("changed", Rules.Tick(Tuning.CelebrationTime + 0.1, Tuning));
 		TestTrue("kickoff", Rules.GetPhase() == EMatchPhase::Kickoff);
 		TestTrue("away kicks off", Rules.GetKickoffTeam() == EFootballTeam::Away);
 	});
 
-	It("finishes when a team reaches the target", [this]()
+	It("is best of three: two goals win it", [this]()
 	{
 		FMatchRules Rules = InPlay();
-		for (int32 Goal = 0; Goal < Tuning.PointsToWin; ++Goal)
-		{
-			TestTrue("no winner yet", !Rules.GetWinner(Tuning).IsSet());
-			Rules.ScoreGoal(EFootballTeam::Away, false, Tuning);
-			Rules.Tick(Tuning.CelebrationTime + 0.1, Tuning);
-			Rules.Tick(Tuning.KickoffDelay + 0.1, Tuning);
-		}
+		ScoreAndRestart(Rules, EFootballTeam::Away);
+		TestTrue("one is not enough", Rules.GetPhase() == EMatchPhase::Playing);
+		ScoreAndRestart(Rules, EFootballTeam::Away);
 		TestTrue("finished", Rules.GetPhase() == EMatchPhase::Finished);
 		TestTrue("away won", Rules.GetWinner(Tuning).Get(EFootballTeam::Home) == EFootballTeam::Away);
+	});
+
+	It("goes to a decider at one-all", [this]()
+	{
+		FMatchRules Rules = InPlay();
+		ScoreAndRestart(Rules, EFootballTeam::Away);
+		ScoreAndRestart(Rules, EFootballTeam::Home);
+		TestTrue("still playing", Rules.GetPhase() == EMatchPhase::Playing);
+		TestFalse("no winner", Rules.GetWinner(Tuning).IsSet());
+		ScoreAndRestart(Rules, EFootballTeam::Home);
+		TestTrue("home won", Rules.GetWinner(Tuning).Get(EFootballTeam::Away) == EFootballTeam::Home);
 	});
 
 	It("can start a rematch from nil-nil", [this]()
 	{
 		FMatchRules Rules = InPlay();
-		Rules.ScoreGoal(EFootballTeam::Home, true, Tuning);
+		Rules.ScoreGoal(EFootballTeam::Home);
 		Rules.Start(EFootballTeam::Away);
 		TestEqual("score reset", Rules.GetScore(EFootballTeam::Home), 0);
 		TestTrue("kickoff", Rules.GetPhase() == EMatchPhase::Kickoff);

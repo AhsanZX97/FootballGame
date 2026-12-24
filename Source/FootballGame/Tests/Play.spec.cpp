@@ -133,13 +133,22 @@ namespace
 	}
 
 	constexpr EAutomationTestFlags PlayFlags = EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter;
-	const TCHAR* Arena = TEXT("/Game/Maps/Arena1v1");
+	const TCHAR* Arena = TEXT("/Game/Maps/Arena1v1?game=Match");
+
+	/** Power-ups only appear when the test drops them. */
+	const TCHAR* PlainArena = TEXT("/Game/Maps/Arena1v1?game=Match?NoPowerUps");
+
+	/** Straight into the player's hands. */
+	void GiveToPlayer(AFootballMatch& Match, EPowerUp Kind)
+	{
+		Match.DropPowerUp(Kind, Match.GetPlayer(EFootballTeam::Home)->GetFeet());
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayShootTest, "JustFootball.Play.dribbles and scores with a perfect shot", PlayFlags)
 bool FPlayShootTest::RunTest(const FString&)
 {
-	AutomationOpenMap(Arena, true);
+	AutomationOpenMap(PlainArena, true);
 	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
 
 	FPlayScript* Script = new FPlayScript();
@@ -194,7 +203,7 @@ bool FPlayShootTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayFlickTest, "JustFootball.Play.flicks the ball up, jumps and strikes it in the air", PlayFlags)
 bool FPlayFlickTest::RunTest(const FString&)
 {
-	AutomationOpenMap(Arena, true);
+	AutomationOpenMap(PlainArena, true);
 	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
 
 	FPlayScript* Script = new FPlayScript();
@@ -233,7 +242,7 @@ bool FPlayFlickTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayBicycleTest, "JustFootball.Play.turns its back to goal for a bicycle kick", PlayFlags)
 bool FPlayBicycleTest::RunTest(const FString&)
 {
-	AutomationOpenMap(Arena, true);
+	AutomationOpenMap(PlainArena, true);
 	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
 
 	FPlayScript* Script = new FPlayScript();
@@ -267,7 +276,6 @@ bool FPlayBicycleTest::RunTest(const FString&)
 		Capture(TEXT("07_bicycle_kick"));
 		TestTrue("the player is upside down", FMath::Max(BoneAt(Match, "foot_l").Z, BoneAt(Match, "foot_r").Z) > BoneAt(Match, "head").Z);
 		TestTrue("bicycle kick", Match.GetStyle().GetMoves().Contains(EStyleMove::BicycleKick));
-		TestTrue("flick plus bicycle kick is a Golazo", Match.GetStyle().IsGolazo(EFootballTeam::Home, UJustFootballSettings::Get().Match));
 		TestTrue("the ball flies at goal", Match.GetBall()->GetState().Velocity.X > 1000.0);
 	});
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
@@ -277,7 +285,7 @@ bool FPlayBicycleTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayNutmegTest, "JustFootball.Play.nutmegs with a pass but not by running into the rival", PlayFlags)
 bool FPlayNutmegTest::RunTest(const FString&)
 {
-	AutomationOpenMap(Arena, true);
+	AutomationOpenMap(PlainArena, true);
 	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
 
 	// The rival stands still in the ball's path, legs open and facing the player.
@@ -331,7 +339,7 @@ bool FPlayNutmegTest::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlaySlideTest, "JustFootball.Play.slides in to win the ball", PlayFlags)
 bool FPlaySlideTest::RunTest(const FString&)
 {
-	AutomationOpenMap(Arena, true);
+	AutomationOpenMap(PlainArena, true);
 	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
 
 	FPlayScript* Script = new FPlayScript();
@@ -424,7 +432,7 @@ private:
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayRunTest, "JustFootball.Play.runs with boots that grip the ground", PlayFlags)
 bool FPlayRunTest::RunTest(const FString&)
 {
-	AutomationOpenMap(Arena, true);
+	AutomationOpenMap(PlainArena, true);
 	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
 
 	FPlayScript* Script = new FPlayScript();
@@ -497,6 +505,245 @@ bool FPlayAIMatchTest::RunTest(const FString&)
 	AutomationOpenMap(FString(Arena) + TEXT("?Autoplay"), true);
 	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FWatchUntilGoal(this)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayGiantTest, "JustFootball.PlayPowerUps.runs into a power-up, grows and flattens the rival", PlayFlags)
+bool FPlayGiantTest::RunTest(const FString&)
+{
+	AutomationOpenMap(PlainArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		ClearPitch(Match);
+		Match.GetPlayer(EFootballTeam::Away)->ResetAt(FVector(620, 0, 0), FRotator(0, 180, 0));
+		Match.DropPowerUp(EPowerUp::Giant, FVector(180, 0, 0));
+	})
+	.Then(0.8, [](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		Capture(TEXT("p01_waiting"));
+		Press(Controller, EKeys::W);
+	})
+	.When([](const AFootballMatch& Match) { return Match.GetNotice().IsSet(); }, 1.5, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("running into it takes it", Match.GetNotice().IsSet() && Match.GetNotice()->By == EFootballTeam::Home);
+		TestEqual("it leaves the pitch", Match.GetPowerUps().GetDrops().Num(), 0);
+	})
+	.Then(0.12, [](AFootballMatch&, AFootballPlayerController&) { Capture(TEXT("p02_taken")); })
+	.When([](const AFootballMatch& Match) { return Match.GetPlayer(EFootballTeam::Away)->IsBusy(); }, 1.5, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		const AFootballer* Player = Match.GetPlayer(EFootballTeam::Home);
+		TestTrue("grown", Player->GetSize() > 1.6);
+		TestTrue("feet still on the grass", FMath::Abs(Player->GetFeet().Z) < 6.0);
+		TestTrue("the rival is flattened", Match.GetPlayer(EFootballTeam::Away)->IsBusy());
+	})
+	.Then(0.2, [](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		Capture(TEXT("p03_flattened"));
+		Release(Controller, EKeys::W);
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayFireballTest, "JustFootball.PlayPowerUps.sets a shot alight and blasts it through the rival", PlayFlags)
+bool FPlayFireballTest::RunTest(const FString&)
+{
+	AutomationOpenMap(PlainArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		ClearPitch(Match);
+		Match.GetPlayer(EFootballTeam::Away)->ResetAt(FVector(750, 0, 0), FRotator(0, 180, 0));
+		Match.GetPlayer(EFootballTeam::Away)->SetFrozen(true);
+		GiveToPlayer(Match, EPowerUp::Fireball);
+	})
+	.Then(0.8, [](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		Capture(TEXT("p04_fire_boots"));
+		PointAt(Controller, FVector(1500, 0, 90));
+		Press(Controller, EKeys::LeftMouseButton);
+	})
+	.Then(0.5, [](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		PointAt(Controller, FVector(1500, 0, 90));
+		Release(Controller, EKeys::LeftMouseButton);
+	})
+	.Then(0.06, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("the ball is alight", Match.GetBall()->GetState().bOnFire);
+		TestTrue("and quick", Match.GetBall()->GetState().Velocity.Size() > 3000.0);
+		Capture(TEXT("p05_fireball"));
+	})
+	.When([](const AFootballMatch& Match) { return Match.GetPlayer(EFootballTeam::Away)->IsBusy(); }, 0.8, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("the rival is blasted", Match.GetPlayer(EFootballTeam::Away)->IsBusy());
+		TestTrue("the ball keeps going", Match.GetBall()->GetState().Velocity.X > 2000.0);
+	})
+	.Then(0.08, [](AFootballMatch&, AFootballPlayerController&) { Capture(TEXT("p06_blasted")); })
+	.Then(0.6, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestEqual("goal", Match.GetRules().GetScore(EFootballTeam::Home), 1);
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCursesTest, "JustFootball.PlayPowerUps.freezes, shrinks and dizzies the rival", PlayFlags)
+bool FPlayCursesTest::RunTest(const FString&)
+{
+	AutomationOpenMap(PlainArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		ClearPitch(Match);
+		Match.GetPlayer(EFootballTeam::Away)->ResetAt(FVector(330, 130, 0), FRotator(0, 180, 0));
+		GiveToPlayer(Match, EPowerUp::Freeze);
+	})
+	.Then(0.6, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		const AFootballer* Rival = Match.GetPlayer(EFootballTeam::Away);
+		TestTrue("frozen solid", Rival->GetPowers().bIced && Rival->IsBusy());
+		TestTrue("cannot move", Rival->GetVelocity().Size() < 5.0);
+		TestFalse("the finder is fine", Match.GetPlayer(EFootballTeam::Home)->IsBusy());
+		Capture(TEXT("p07_frozen"));
+	})
+	.Then(UJustFootballSettings::Get().PowerUps.FreezeTime - 0.5, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestFalse("thaws", Match.GetPlayer(EFootballTeam::Away)->GetPowers().bIced);
+		Capture(TEXT("p08_shattered"));
+	})
+	.Then(0.05, [](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		Match.GetPlayer(EFootballTeam::Away)->ResetAt(FVector(330, 130, 0), FRotator(0, 180, 0));
+		Match.GetPlayer(EFootballTeam::Away)->SetFrozen(true);
+		GiveToPlayer(Match, EPowerUp::Shrink);
+	})
+	.Then(1.0, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		const AFootballer* Rival = Match.GetPlayer(EFootballTeam::Away);
+		TestTrue("tiny", Rival->GetSize() < 0.6);
+		TestTrue("feet still on the grass", FMath::Abs(Rival->GetFeet().Z) < 6.0);
+		Capture(TEXT("p09_shrunk"));
+	})
+	.Then(0.05, [](AFootballMatch& Match, AFootballPlayerController&) { GiveToPlayer(Match, EPowerUp::Dizzy); })
+	.Then(0.9, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("dizzy", Match.GetPlayer(EFootballTeam::Away)->GetPowers().bDizzy);
+		Capture(TEXT("p10_dizzy"));
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayMagnetTest, "JustFootball.PlayPowerUps.pulls the ball in with a magnet and outruns everyone on turbo", PlayFlags)
+bool FPlayMagnetTest::RunTest(const FString&)
+{
+	AutomationOpenMap(PlainArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		ClearPitch(Match);
+		Match.GetBall()->PlaceAt(FVector(250, 450, 0));
+		GiveToPlayer(Match, EPowerUp::Magnet);
+	})
+	.Then(0.35, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("the ball is coming", Match.GetPlayer(EFootballTeam::Home)->IsPullingBall());
+		Capture(TEXT("p11_magnet"));
+	})
+	.Then(1.2, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("caught", Match.GetPlayer(EFootballTeam::Home)->IsDribbling());
+		GiveToPlayer(Match, EPowerUp::Turbo);
+		Press(Controller, EKeys::LeftControl);
+		Press(Controller, EKeys::W);
+	})
+	.Then(0.75, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		const AFootballer* Player = Match.GetPlayer(EFootballTeam::Home);
+		TestTrue("faster than anyone can sprint", Player->GetVelocity().Size2D() > UJustFootballSettings::Get().Footballer.SprintSpeed * 1.3);
+		TestTrue("still has the ball", Player->IsDribbling());
+		Capture(TEXT("p12_turbo"));
+		Release(Controller, EKeys::W);
+		Release(Controller, EKeys::LeftControl);
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayBeachBallTest, "JustFootball.PlayPowerUps.dribbles a beach ball and leaps in moon gravity", PlayFlags)
+bool FPlayBeachBallTest::RunTest(const FString&)
+{
+	AutomationOpenMap(PlainArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		ClearPitch(Match);
+		GiveToPlayer(Match, EPowerUp::BeachBall);
+	})
+	.Then(0.4, [](AFootballMatch&, AFootballPlayerController& Controller) { Press(Controller, EKeys::W); })
+	.Then(0.6, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("the ball is huge", Match.GetBall()->GetSwell() > 25.0);
+		TestTrue("and can still be dribbled", Match.GetPlayer(EFootballTeam::Home)->IsDribbling());
+		Capture(TEXT("p13_beach_ball"));
+	})
+	.Then(0.05, [](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		Release(Controller, EKeys::W);
+		GiveToPlayer(Match, EPowerUp::MoonGravity);
+		Press(Controller, EKeys::SpaceBar);
+	})
+	.Then(0.5, [](AFootballMatch&, AFootballPlayerController& Controller) { Release(Controller, EKeys::SpaceBar); })
+	.Then(1.1, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("floating high above the pitch", Match.GetPlayer(EFootballTeam::Home)->GetFeet().Z > 350.0);
+		Capture(TEXT("p14_moon"));
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayGalleryTest, "JustFootball.PlayPowerUps.shows every kind, and clears them away for a kickoff", PlayFlags)
+bool FPlayGalleryTest::RunTest(const FString&)
+{
+	AutomationOpenMap(PlainArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		ClearPitch(Match);
+		for (int32 Index = 0; Index < Football::PowerUpCount; ++Index)
+		{
+			const bool bNear = Index < 5;
+			const int32 Column = bNear ? Index : Index - 5;
+			Match.DropPowerUp(static_cast<EPowerUp>(Index), FVector(bNear ? 60.0 : 480.0, (Column - (bNear ? 2.0 : 1.5)) * 260.0, 0.0));
+		}
+	})
+	.Then(1.93, [](AFootballMatch&, AFootballPlayerController&) { Capture(TEXT("p15_gallery")); })
+	.Then(0.2, [](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		// Over the line at the other end: the pitch is reset for the next kickoff.
+		Match.GetBall()->PlaceAt(FVector(1560, 0, 0));
+	})
+	.Then(UJustFootballSettings::Get().Match.CelebrationTime + 0.5, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("kickoff", Match.GetRules().GetPhase() == EMatchPhase::Kickoff);
+		TestEqual("pitch is clear", Match.GetPowerUps().GetDrops().Num(), 0);
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
 	return true;
 }
 

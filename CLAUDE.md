@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Just Football: 1v1 cage football in Unreal Engine 5.9, inspired by *Just Volleyball*. The cursor aims every touch, and three different tricks in one possession make the next goal a Golazo, worth 2. One C++ module (`Source/FootballGame`), no Blueprints.
+Just Football: 1v1 cage football in Unreal Engine 5.9, inspired by *Just Volleyball*. The cursor aims every touch, matches are best of 3 goals, and nine power-ups drop onto the pitch during play. One C++ module (`Source/FootballGame`), no Blueprints.
 
 ## Commands
 
@@ -27,24 +27,30 @@ Select-String Saved\Logs\*.log -Pattern 'Test Completed\. Result=|LogAutomationC
 ```
 
 - `JustFootball` on its own runs every logic test. Play tests only run with `-game`.
+- `JustFootball.Play` also runs the power-up play tests, `JustFootball.PlayPowerUps`. The other play tests open the map with `?game=Match?NoPowerUps`, so a power-up cannot upset them.
 - `-JFShots` is optional and saves screenshots at the key moments of each play test. It has to be a forward-slash path.
-- AI vs AI: open `/Game/Maps/Arena1v1?Autoplay` with `-game`. It rematches forever, so the process has to be stopped. Add `-LogCmds="LogJustFootball Verbose"` to log every touch. After gameplay changes, compare runs at `-UseFixedTimeStep -FPS=30` and `-FPS=120`: frame-rate-dependent bugs have happened here before.
+- The game opens on the main menu. To go straight into a match, open `/Game/Maps/Arena1v1?game=Match` with `-game`, or type `open Arena1v1?game=Match` in the console during Play In Editor.
+- AI vs AI: open `/Game/Maps/Arena1v1?game=Match?Autoplay` with `-game`. It rematches forever, so the process has to be stopped. Add `-LogCmds="LogJustFootball Verbose"` to log every touch. After gameplay changes, compare runs at `-UseFixedTimeStep -FPS=30` and `-FPS=120`: frame-rate-dependent bugs have happened here before.
 
 ## Architecture
 
-**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FFootballBrain`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
+**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
 
 **One frame of play:**
 1. `AFootballPlayerController` (human) or `AFootballAIController` → `FFootballBrain` (AI) fills an `FFootballerIntent`. This is the only way to control a player, so the AI gets no abilities a human lacks. Keep it that way.
 2. `AFootballer` turns the intent into movement, charge meters, lunges and dribbling. Releasing strike or flick opens a short swing window; if the ball comes within reach, `TouchSolver` turns the context (aim, facing, charge, move keys, ball height) into velocity, spin and style moves.
 3. `AMatchBall::Strike` applies that and broadcasts `OnTouched`, `OnBounced`, `OnNutmeg` and `OnGoal`.
-4. `AFootballMatch` (the game mode) listens, drives `FMatchRules` and `FStyleChain`, and owns sounds, popups, headlines and slow motion. `AFootballHUD` only reads from it.
+4. `AFootballMatch` (the game mode) listens, drives `FMatchRules`, `FStyleChain` and `FPowerUps`, and owns sounds, popups, headlines and slow motion. `AFootballHUD` only reads from it.
 
 **The ball is not a Chaos body.** `BallPhysics` steps it at 240 Hz, and the same code solves launches onto the cursor (`SolveLaunch`), predicts landings and lets the AI and lunges look ahead. A change to flight or bounce belongs there, or aiming and prediction will disagree with what the ball does.
+
+**Power-ups.** `FPowerUps` decides what is on the pitch, who has what and for how long. Each frame `AFootballMatch` hands the result to the players and the ball as `FPlayerPowers` and `FBallPowers`, which return adjusted copies of the normal tuning. So read `AFootballer::Stats` and `AMatchBall::GetTuning()` during play, not the project settings, or a giant or a beach ball will be handled at normal size. The look of them is in `Effects/`, which never affects the rules. To add one, extend `EPowerUp` and `Football::PowerUpCount`, then its name, colour, duration, icon and effect.
 
 **Tuning** lives in `UJustFootballSettings` (Project Settings > Game > Just Football). Units are cm and seconds. Home attacks +X; use `Football::AttackSign` rather than assuming a direction.
 
 **Characters.** `UFootballerAvatar` is purely visual and must never affect the rules. There is no animation blueprint: each frame it stacks `FPoseLayer`s (running, stances, one-off moves), which `UFootballerAnimInstance` blends on a worker thread. The ball leaves on the frame a move starts, so strike clips must reach contact about 0.06 s in; the `FootballerClips` spec checks the ground strikes and the volley.
+
+**The game starts on the main menu.** `AMainMenuMode` is the default game mode (`GlobalDefaultGameMode` in `Config/DefaultEngine.ini`) and runs on the arena map: `AMainMenuStage` is the scene behind it and `SMainMenu` the Slate screen, in the logo's sticker style (`SStickerButton`). Play Now reopens the map as `AFootballMatch`. Any map URL that should go straight into a match needs `?game=Match`.
 
 **Content is loaded by path from C++**, as are the materials, sounds and clips. A new content folder needs a `DirectoriesToAlwaysCook` entry in `Config/DefaultGame.ini`, or it will be missing from packaged builds. The arena, HUD and input mappings are built in code; the map only holds the arena actor and lighting.
 
@@ -53,6 +59,10 @@ Select-String Saved\Logs\*.log -Pattern 'Test Completed\. Result=|LogAutomationC
 - Binaries (`.uasset`, `.umap`, `.blend`, ...) are in Git LFS.
 - The repo is public. The idle, walk, jog and sprint clips, `mocap.npz` and `Art/Footballer/local/` are adapted from Epic's motion capture, so they are gitignored and exist only on the owner's machine. Never commit or delete them. Without them, running is not animated and the clip tests fail.
 - Leave `SecurityToken=` empty in `Config/DefaultEngine.ini`. If the line is removed, the editor generates a token and writes it back.
+
+## Rebuilding the power-up materials
+
+`Art/PowerUps/materials.ps1` generates `M_Spark`, `M_Aura`, `M_Outline` and `M_Rim` in `Content/Materials` from `make_materials.py`.
 
 ## Rebuilding the characters
 

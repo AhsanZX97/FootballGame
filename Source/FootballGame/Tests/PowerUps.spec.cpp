@@ -1,0 +1,236 @@
+#include "Match/PowerUps.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+BEGIN_DEFINE_SPEC(FPowerUpsSpec, "JustFootball.PowerUps",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	FPowerUpTuning Tuning;
+	FArenaTuning Arena;
+	FFootballerTuning Body;
+	FTouchTuning Touch;
+	FBallTuning Ball;
+	const TArray<FVector> Players = {FVector(-400, 0, 0), FVector(900, 0, 0)};
+
+	void Wait(FPowerUps& PowerUps, double Seconds) const
+	{
+		constexpr double Frame = 1.0 / 60.0;
+		for (double Time = 0.0; Time < Seconds; Time += Frame)
+		{
+			PowerUps.Tick(Frame, Tuning, Arena, Players);
+		}
+	}
+
+	FPlayerPowers PowersWith(EPowerUp Kind, EFootballTeam Of) const
+	{
+		FPowerUps PowerUps(1);
+		PowerUps.Give(Kind, EFootballTeam::Home, Tuning);
+		return PowerUps.PowersOf(Of, Tuning);
+	}
+END_DEFINE_SPEC(FPowerUpsSpec)
+
+void FPowerUpsSpec::Define()
+{
+	Describe("Appearing", [this]()
+	{
+		It("keeps the pitch clear at first, then drops one", [this]()
+		{
+			FPowerUps PowerUps(1);
+			Wait(PowerUps, Tuning.FirstDelay * 0.5);
+			TestEqual("nothing yet", PowerUps.GetDrops().Num(), 0);
+			Wait(PowerUps, Tuning.FirstDelay);
+			TestEqual("one", PowerUps.GetDrops().Num(), 1);
+		});
+
+		It("keeps them coming, but never more than the limit", [this]()
+		{
+			FPowerUps PowerUps(1);
+			Wait(PowerUps, Tuning.FirstDelay + Tuning.Interval + 0.5);
+			TestEqual("two", PowerUps.GetDrops().Num(), 2);
+			for (int32 Round = 0; Round < 10; ++Round)
+			{
+				Wait(PowerUps, Tuning.Interval);
+				TestTrue("within the limit", PowerUps.GetDrops().Num() <= Tuning.MaxWaiting);
+			}
+		});
+
+		It("takes away one that nobody wants", [this]()
+		{
+			FPowerUps PowerUps(1);
+			PowerUps.Drop(EPowerUp::Giant, FVector::ZeroVector);
+			PowerUps.WearOff(1.0, Tuning);
+			TestEqual("getting older", PowerUps.GetDrops()[0].Age, 1.0);
+			PowerUps.WearOff(Tuning.Lifetime, Tuning);
+			TestEqual("gone", PowerUps.GetDrops().Num(), 0);
+		});
+
+		It("drops them on the pitch, out of everyone's immediate reach", [this]()
+		{
+			for (int32 Seed = 0; Seed < 40; ++Seed)
+			{
+				FPowerUps PowerUps(Seed);
+				Wait(PowerUps, Tuning.FirstDelay + 0.1);
+				if (!TestEqual("dropped", PowerUps.GetDrops().Num(), 1))
+				{
+					return;
+				}
+				const FVector At = PowerUps.GetDrops()[0].Location;
+				TestTrue("inside the lines", FMath::Abs(At.X) < Arena.HalfLength - 200.0 && FMath::Abs(At.Y) < Arena.HalfWidth - 100.0);
+				for (const FVector& Player : Players)
+				{
+					TestTrue("a run away", FVector::Dist2D(At, Player) >= Tuning.KeepAway);
+				}
+			}
+		});
+
+		It("shows every kind before repeating one", [this]()
+		{
+			FPowerUps PowerUps(5);
+			TSet<EPowerUp> Seen;
+			for (int32 Index = 0; Index < Football::PowerUpCount; ++Index)
+			{
+				Wait(PowerUps, Tuning.FirstDelay + Tuning.Interval);
+				if (!TestTrue("dropped", PowerUps.GetDrops().Num() > 0))
+				{
+					return;
+				}
+				Seen.Add(PowerUps.GetDrops()[0].Kind);
+				PowerUps.Clear();
+			}
+			TestEqual("all different", Seen.Num(), Football::PowerUpCount);
+		});
+	});
+
+	Describe("Holding", [this]()
+	{
+		It("can only be taken once", [this]()
+		{
+			FPowerUps PowerUps(1);
+			const int32 Id = PowerUps.Drop(EPowerUp::Turbo, FVector::ZeroVector);
+			TestTrue("first", PowerUps.Take(Id, EFootballTeam::Home, Tuning));
+			TestFalse("second", PowerUps.Take(Id, EFootballTeam::Away, Tuning));
+			TestTrue("home is fast", PowerUps.PowersOf(EFootballTeam::Home, Tuning).Speed > 1.0);
+			TestEqual("away is not", PowerUps.PowersOf(EFootballTeam::Away, Tuning).Speed, 1.0);
+		});
+
+		It("wears off", [this]()
+		{
+			FPowerUps PowerUps(1);
+			PowerUps.Give(EPowerUp::Turbo, EFootballTeam::Home, Tuning);
+			Wait(PowerUps, Tuning.DurationOf(EPowerUp::Turbo) + 0.1);
+			TestEqual("nothing active", PowerUps.GetActive().Num(), 0);
+			TestEqual("back to normal", PowerUps.PowersOf(EFootballTeam::Home, Tuning).Speed, 1.0);
+		});
+
+		It("starts the clock again rather than doubling up", [this]()
+		{
+			FPowerUps PowerUps(1);
+			PowerUps.Give(EPowerUp::Giant, EFootballTeam::Home, Tuning);
+			Wait(PowerUps, 2.0);
+			PowerUps.Give(EPowerUp::Giant, EFootballTeam::Home, Tuning);
+			TestEqual("still one", PowerUps.GetActive().Num(), 1);
+			TestEqual("same size", PowerUps.PowersOf(EFootballTeam::Home, Tuning).Size, static_cast<double>(Tuning.GiantSize));
+			TestEqual("full time", PowerUps.GetActive()[0].TimeLeft, Tuning.DurationOf(EPowerUp::Giant));
+		});
+
+		It("stacks different ones", [this]()
+		{
+			FPowerUps PowerUps(1);
+			PowerUps.Give(EPowerUp::Giant, EFootballTeam::Home, Tuning);
+			PowerUps.Give(EPowerUp::Turbo, EFootballTeam::Home, Tuning);
+			const FPlayerPowers Powers = PowerUps.PowersOf(EFootballTeam::Home, Tuning);
+			TestTrue("big and fast", Powers.Size > 1.0 && Powers.Speed > 1.0);
+		});
+
+		It("clears everything for a kickoff", [this]()
+		{
+			FPowerUps PowerUps(1);
+			PowerUps.Drop(EPowerUp::Turbo, FVector::ZeroVector);
+			PowerUps.Give(EPowerUp::Giant, EFootballTeam::Home, Tuning);
+			PowerUps.Clear();
+			TestEqual("pitch", PowerUps.GetDrops().Num(), 0);
+			TestEqual("players", PowerUps.GetActive().Num(), 0);
+		});
+	});
+
+	Describe("Effects", [this]()
+	{
+		It("aims curses at the rival and boosts at the finder", [this]()
+		{
+			TestTrue("freeze", PowersWith(EPowerUp::Freeze, EFootballTeam::Away).bIced && !PowersWith(EPowerUp::Freeze, EFootballTeam::Home).bIced);
+			TestTrue("dizzy", PowersWith(EPowerUp::Dizzy, EFootballTeam::Away).bDizzy && !PowersWith(EPowerUp::Dizzy, EFootballTeam::Home).bDizzy);
+			TestTrue("shrink", PowersWith(EPowerUp::Shrink, EFootballTeam::Away).Size < 1.0 && PowersWith(EPowerUp::Shrink, EFootballTeam::Home).Size == 1.0);
+			TestTrue("fire", PowersWith(EPowerUp::Fireball, EFootballTeam::Home).bFire && !PowersWith(EPowerUp::Fireball, EFootballTeam::Away).bFire);
+			TestTrue("magnet", PowersWith(EPowerUp::Magnet, EFootballTeam::Home).bMagnet && !PowersWith(EPowerUp::Magnet, EFootballTeam::Away).bMagnet);
+		});
+
+		It("floats both players in moon gravity", [this]()
+		{
+			TestTrue("home", PowersWith(EPowerUp::MoonGravity, EFootballTeam::Home).Gravity < 1.0);
+			TestTrue("away", PowersWith(EPowerUp::MoonGravity, EFootballTeam::Away).Gravity < 1.0);
+		});
+
+		It("leaves a player with no powers exactly as tuned", [this]()
+		{
+			const FFootballerTuning Same = FPlayerPowers().Apply(Body, 0.0);
+			TestEqual("speed", Same.SprintSpeed, Body.SprintSpeed);
+			TestEqual("reach", Same.StrikeReach, Body.StrikeReach);
+			TestEqual("shot", FPlayerPowers().Apply(Touch).MaxShotSpeed, Touch.MaxShotSpeed);
+			TestEqual("ball", FBallPowers().Apply(Ball).Radius, Ball.Radius);
+		});
+
+		It("gives a giant a longer reach and a harder shot", [this]()
+		{
+			const FPlayerPowers Giant = PowersWith(EPowerUp::Giant, EFootballTeam::Home);
+			TestTrue("reach", Giant.Apply(Body, 0.0).StrikeReach > Body.StrikeReach * 1.5f);
+			TestTrue("body", Giant.Apply(Body, 0.0).BodyRadius > Body.BodyRadius * 1.5f);
+			TestTrue("shot", Giant.Apply(Touch).MaxShotSpeed > Touch.MaxShotSpeed);
+			TestTrue("still meets the ball with a boot", Giant.Apply(Touch).VolleyHeight > Touch.VolleyHeight);
+		});
+
+		It("never tires a player on turbo", [this]()
+		{
+			const FFootballerTuning Fast = PowersWith(EPowerUp::Turbo, EFootballTeam::Home).Apply(Body, 0.0);
+			TestTrue("fast", Fast.SprintSpeed > Body.SprintSpeed * 1.4f);
+			TestEqual("no drain", Fast.SprintDrain, 0.f);
+			TestTrue("keeps hold of the ball", Fast.SprintDribbleGrip > Body.SprintDribbleGrip);
+		});
+
+		It("hits a fireball harder than any normal shot can go", [this]()
+		{
+			const FTouchTuning Hot = PowersWith(EPowerUp::Fireball, EFootballTeam::Home).Apply(Touch);
+			TestTrue("harder", Hot.MaxShotSpeed > Touch.MaxShotSpeed * 1.3f);
+			TestTrue("higher cap", Hot.SpeedCap > Touch.SpeedCap);
+		});
+
+		It("blows the ball up without it outgrowing the goal", [this]()
+		{
+			FPowerUps PowerUps(1);
+			PowerUps.Give(EPowerUp::BeachBall, EFootballTeam::Home, Tuning);
+			const FBallTuning Big = PowerUps.PowersOfBall(Tuning).Apply(Ball);
+			TestTrue("big", Big.Radius > Ball.Radius * 2.f);
+			TestTrue("bouncy", Big.GroundRestitution > Ball.GroundRestitution && Big.WallRestitution > Ball.WallRestitution);
+			TestTrue("never gains speed from a bounce", Big.GroundRestitution < 1.f && Big.WallRestitution < 1.f);
+			TestTrue("fits in the net", Big.Radius * 2.f < Arena.GoalDepth);
+		});
+
+		It("makes room at a player's feet for a big ball", [this]()
+		{
+			TestTrue("carried further out", FPlayerPowers().Apply(Body, 30.0).DribbleDistance > Body.DribbleDistance);
+			TestTrue("still in reach", FPlayerPowers().Apply(Body, 30.0).StrikeReach > Body.StrikeReach);
+		});
+	});
+
+	Describe("Tramples", [this]()
+	{
+		It("lets the big flatten the small, and nobody else", [this]()
+		{
+			TestTrue("giant on normal", PowerUps::Tramples(Tuning.GiantSize, 1.0, Tuning));
+			TestTrue("normal on tiny", PowerUps::Tramples(1.0, Tuning.ShrinkSize, Tuning));
+			TestFalse("equals", PowerUps::Tramples(1.0, 1.0, Tuning));
+			TestFalse("tiny on giant", PowerUps::Tramples(Tuning.ShrinkSize, Tuning.GiantSize, Tuning));
+		});
+	});
+}
+
+#endif

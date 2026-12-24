@@ -11,6 +11,7 @@ namespace
 	constexpr double GravityScale = 1.5;
 	constexpr float WalkFriction = 8.f;
 	constexpr float WalkBraking = 3600.f;
+	constexpr float RunAcceleration = 4500.f;
 
 	/** Stamina needed for a perfect jump to become a super jump. */
 	constexpr double SuperJumpStamina = 40.0;
@@ -47,7 +48,7 @@ AFootballer::AFootballer(const FObjectInitializer& ObjectInitializer)
 	Movement->GravityScale = GravityScale;
 	Movement->bOrientRotationToMovement = true;
 	Movement->RotationRate = FRotator(0.0, 900.0, 0.0);
-	Movement->MaxAcceleration = 4500.f;
+	Movement->MaxAcceleration = RunAcceleration;
 	Movement->BrakingDecelerationWalking = WalkBraking;
 	Movement->GroundFriction = WalkFriction;
 	Movement->AirControl = 0.45f;
@@ -56,6 +57,7 @@ AFootballer::AFootballer(const FObjectInitializer& ObjectInitializer)
 	Avatar = CreateDefaultSubobject<UFootballerAvatar>(TEXT("Avatar"));
 	Avatar->SetupAttachment(GetCapsuleComponent());
 	Avatar->SetRelativeLocation(FVector(0.0, 0.0, -HalfHeight));
+	Stats = Tuning;
 }
 
 void AFootballer::Setup(EFootballTeam InTeam, AMatchBall* InBall)
@@ -70,21 +72,45 @@ void AFootballer::SetFrozen(bool bInFrozen)
 	bFrozen = bInFrozen;
 	if (bFrozen)
 	{
-		StrikeHeld = FlickHeld = JumpHeld = 0.0;
-		Swing.Reset();
-		bDribbling = false;
+		DropEverything();
 	}
+}
+
+void AFootballer::DropEverything()
+{
+	StrikeHeld = FlickHeld = JumpHeld = 0.0;
+	Swing.Reset();
+	bDribbling = false;
+	bPullingBall = false;
+}
+
+void AFootballer::SetPowers(const FPlayerPowers& NewPowers)
+{
+	if (NewPowers.Size != Powers.Size)
+	{
+		Avatar->Jiggle();
+	}
+	if (NewPowers.bIced && !Powers.bIced)
+	{
+		Lunge = ELunge::None;
+		DropEverything();
+		GetCharacterMovement()->StopMovementImmediately();
+	}
+	Powers = NewPowers;
 }
 
 void AFootballer::ResetAt(const FVector& Location, const FRotator& Rotation)
 {
 	Lunge = ELunge::None;
 	StumbleLeft = 0.0;
-	Stamina = UJustFootballSettings::Get().Footballer.MaxStamina;
+	KnockdownRespite = 0.0;
+	Stamina = Stats.MaxStamina;
 	bWinded = false;
-	StrikeHeld = FlickHeld = JumpHeld = 0.0;
-	Swing.Reset();
+	DropEverything();
 	Avatar->Play(EAvatarAction::None);
+
+	Size = Powers.Size;
+	SetActorScale3D(FVector(Size));
 
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
@@ -95,11 +121,27 @@ void AFootballer::Stumble()
 {
 	if (Lunge == ELunge::None)
 	{
-		StumbleLeft = UJustFootballSettings::Get().Footballer.StumbleTime;
-		StrikeHeld = FlickHeld = JumpHeld = 0.0;
-		Swing.Reset();
+		StumbleLeft = Stats.StumbleTime;
+		DropEverything();
 		Avatar->Play(EAvatarAction::Stumble);
 	}
+}
+
+bool AFootballer::KnockDown(const FVector& Launch)
+{
+	if (Powers.bIced || KnockdownRespite > 0.0)
+	{
+		return false;
+	}
+	const FPowerUpTuning& Tuning = UJustFootballSettings::Get().PowerUps;
+	Lunge = ELunge::None;
+	StumbleLeft = Tuning.KnockdownTime;
+	KnockdownRespite = Tuning.KnockdownTime + Tuning.KnockdownRespite;
+	DropEverything();
+	Avatar->Play(EAvatarAction::Stumble);
+	Avatar->Tumble(FVector::DotProduct(Launch, GetActorForwardVector()) >= 0.0);
+	LaunchCharacter(Launch, true, true);
+	return true;
 }
 
 void AFootballer::Celebrate(bool bWon)
@@ -121,14 +163,14 @@ FBallBody AFootballer::GetBallBody() const
 {
 	constexpr double SlidingHeight = 60.0;
 
-	const FFootballerTuning& Tuning = UJustFootballSettings::Get().Footballer;
 	FBallBody Body;
 	Body.Feet = GetFeet();
 	Body.Velocity = GetVelocity();
 	Body.Facing = GetActorForwardVector();
-	Body.Radius = Tuning.BodyRadius;
-	Body.Height = Lunge == ELunge::Slide ? SlidingHeight : Tuning.BodyHeight;
-	Body.bLegsClosed = Intent.bCloseControl || Lunge != ELunge::None || IsAirborne();
+	Body.Radius = Stats.BodyRadius;
+	Body.Height = Lunge == ELunge::Slide ? SlidingHeight * Size : Stats.BodyHeight;
+	Body.Size = Size;
+	Body.bLegsClosed = Intent.bCloseControl || Lunge != ELunge::None || IsAirborne() || Powers.bIced;
 	return Body;
 }
 
@@ -152,19 +194,45 @@ void AFootballer::Tick(float DeltaTime)
 		return;
 	}
 	StumbleLeft = FMath::Max(0.0, StumbleLeft - DeltaTime);
+	KnockdownRespite = FMath::Max(0.0, KnockdownRespite - DeltaTime);
 
+	TickPowers(DeltaTime);
 	TickStamina(DeltaTime);
 	TickMovement(DeltaTime);
 	TickJump(DeltaTime);
 	TickSwing(DeltaTime);
 	TickLunge(DeltaTime);
+	TickMagnet(DeltaTime);
 	TickDribble(DeltaTime);
+	TickTrample();
 	TickAvatar(DeltaTime);
+}
+
+void AFootballer::TickPowers(double DeltaTime)
+{
+	constexpr double GrowRate = 7.0;
+	constexpr double CloseEnough = 0.005;
+
+	if (Size != Powers.Size)
+	{
+		// Grow from the ground up, not from the middle.
+		const double Before = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		Size = FMath::IsNearlyEqual(Size, Powers.Size, CloseEnough) ? Powers.Size : FMath::FInterpTo(Size, Powers.Size, DeltaTime, GrowRate);
+		SetActorScale3D(FVector(Size));
+		AddActorWorldOffset(FVector(0.0, 0.0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - Before));
+	}
+
+	FPlayerPowers Eased = Powers;
+	Eased.Size = Size;
+	Stats = Eased.Apply(UJustFootballSettings::Get().Footballer, Ball->GetSwell());
+
+	GetCharacterMovement()->GravityScale = GravityScale * Powers.Gravity;
+	GetCharacterMovement()->MaxAcceleration = RunAcceleration * FMath::Max(1.0, Powers.Speed);
 }
 
 void AFootballer::TickStamina(double DeltaTime)
 {
-	const FFootballerTuning& Tuning = UJustFootballSettings::Get().Footballer;
+	const FFootballerTuning& Tuning = Stats;
 
 	const bool bCharging = StrikeHeld > 0.0 || FlickHeld > 0.0 || JumpHeld > 0.0;
 	bSprinting = Intent.bSprint && !Intent.bCloseControl && !bCharging && !bWinded && CanAct() && !Intent.Move.IsNearlyZero();
@@ -179,7 +247,7 @@ void AFootballer::TickMovement(double DeltaTime)
 	constexpr double StumbleSpeedScale = 0.3;
 	constexpr double TurnRate = 14.0;
 
-	const FFootballerTuning& Tuning = UJustFootballSettings::Get().Footballer;
+	const FFootballerTuning& Tuning = Stats;
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
 
 	double Speed = Intent.bCloseControl ? Tuning.CloseControlSpeed : bSprinting ? Tuning.SprintSpeed : Tuning.JogSpeed;
@@ -196,11 +264,11 @@ void AFootballer::TickMovement(double DeltaTime)
 	// Facing is locked in the air: jump with your back to goal and the strike is a bicycle kick.
 	Movement->bOrientRotationToMovement = !Intent.bCloseControl && !IsAirborne() && Lunge == ELunge::None;
 
-	if (bFrozen || Lunge != ELunge::None)
+	if (bFrozen || Lunge != ELunge::None || Powers.bIced)
 	{
 		return;
 	}
-	AddMovementInput(FVector(Intent.Move, 0.0));
+	AddMovementInput(FVector(GetHeading(), 0.0));
 
 	if (Intent.bCloseControl && !IsAirborne())
 	{
@@ -233,7 +301,7 @@ TOptional<FChargeReading> AFootballer::TickCharge(bool bButton, double DeltaTime
 void AFootballer::TickJump(double DeltaTime)
 {
 	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
-	const FFootballerTuning& Tuning = Settings.Footballer;
+	const FFootballerTuning& Tuning = Stats;
 
 	const bool bGrounded = !IsAirborne();
 	const TOptional<FChargeReading> Release = TickCharge(Intent.bJumpHeld && (bGrounded || JumpHeld > 0.0), DeltaTime, JumpHeld, Settings.JumpCharge);
@@ -258,11 +326,11 @@ void AFootballer::TickSwing(double DeltaTime)
 
 	if (const TOptional<FChargeReading> Strike = TickCharge(Intent.bStrikeHeld, DeltaTime, StrikeHeld, Settings.StrikeCharge))
 	{
-		Swing = FSwing{*Strike, Settings.Footballer.SwingWindow, false};
+		Swing = FSwing{*Strike, Stats.SwingWindow, false};
 	}
 	if (const TOptional<FChargeReading> Flick = TickCharge(Intent.bFlickHeld, DeltaTime, FlickHeld, Settings.StrikeCharge))
 	{
-		Swing = FSwing{*Flick, Settings.Footballer.SwingWindow, true};
+		Swing = FSwing{*Flick, Stats.SwingWindow, true};
 	}
 
 	if (!Swing.IsSet())
@@ -287,7 +355,7 @@ bool AFootballer::IsBallInReach() const
 {
 	constexpr double AboveHead = 25.0;
 
-	const FFootballerTuning& Tuning = UJustFootballSettings::Get().Footballer;
+	const FFootballerTuning& Tuning = Stats;
 	const FVector& BallAt = Ball->GetState().Position;
 	if (IsAirborne())
 	{
@@ -307,26 +375,26 @@ bool AFootballer::IsBallShielded() const
 	}
 	const FVector Flat(1.0, 1.0, 0.0);
 	const double Gap = FMath::PointDistToSegment(Rival->GetActorLocation() * Flat, GetActorLocation() * Flat, Ball->GetState().Position * Flat);
-	return Gap < UJustFootballSettings::Get().Footballer.BodyRadius * ShieldScale;
+	return Gap < Rival->Stats.BodyRadius * ShieldScale;
 }
 
 void AFootballer::PlayBall(const FSwing& InSwing)
 {
-	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
-
 	FTouchContext Context;
 	Context.Ball = Ball->GetState();
 	Context.AimPoint = Intent.AimPoint;
 	Context.Facing = GetActorForwardVector();
 	Context.Move = Intent.Move;
-	Context.BallHeight = Context.Ball.Position.Z - GetFeet().Z;
+	Context.BallHeight = Context.Ball.Position.Z - Ball->GetSwell() - GetFeet().Z;
 	Context.bAirborne = IsAirborne();
 	Context.Charge = InSwing.Charge;
 	Context.StyleChain = StyleChain;
+	Context.bFire = Powers.bFire;
 
+	const FTouchTuning TouchTuning = Powers.Apply(UJustFootballSettings::Get().Touch);
 	const FTouchResult Touch = InSwing.bFlick
-		? TouchSolver::Flick(Context, Settings.Touch, Settings.Ball)
-		: TouchSolver::Strike(Context, Settings.Touch, Settings.Ball);
+		? TouchSolver::Flick(Context, TouchTuning, Ball->GetTuning())
+		: TouchSolver::Strike(Context, TouchTuning, Ball->GetTuning());
 
 	if (Touch.Kind != ETouchKind::BicycleKick)
 	{
@@ -343,7 +411,7 @@ void AFootballer::PlayBall(const FSwing& InSwing)
 
 void AFootballer::TickLunge(double DeltaTime)
 {
-	const FFootballerTuning& Tuning = UJustFootballSettings::Get().Footballer;
+	const FFootballerTuning& Tuning = Stats;
 
 	const bool bPressed = Intent.bLungeHeld && !bLungeWasHeld;
 	bLungeWasHeld = Intent.bLungeHeld;
@@ -393,17 +461,15 @@ void AFootballer::StartLunge()
 	constexpr double DiveHighLift = 440.0;
 	constexpr double TooFar = 700.0;
 
-	const FFootballerTuning& Tuning = UJustFootballSettings::Get().Footballer;
+	const FFootballerTuning& Tuning = Stats;
 	const FBallState& State = Ball->GetState();
 
 	// Low ball: slide for it. High or hammered ball: dive for it.
-	const bool bDive = State.Position.Z > HighBall || (State.Velocity.Size() > FastBall && Ball->GetLastToucher() != this);
+	const bool bDive = State.Position.Z - Ball->GetSwell() > HighBall * Size || (State.Velocity.Size() > FastBall && Ball->GetLastToucher() != this);
 	Lunge = bDive ? ELunge::Dive : ELunge::Slide;
 	LungeTime = 0.0;
 	bLungeTouched = false;
-	bDribbling = false;
-	StrikeHeld = FlickHeld = JumpHeld = 0.0;
-	Swing.Reset();
+	DropEverything();
 
 	LungeRecovery = Stamina >= Tuning.LungeCost ? Tuning.LungeRecovery : Tuning.ExhaustedRecovery;
 	Stamina = FMath::Max(0.0, Stamina - Tuning.LungeCost);
@@ -429,7 +495,7 @@ FVector AFootballer::FindLungePoint(double Speed, double Duration) const
 {
 	constexpr double Slice = 1.0 / 60.0;
 
-	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
+	const FArenaTuning& Arena = UJustFootballSettings::Get().Arena;
 	FBallState Future = Ball->GetState();
 	FVector Best = Future.Position;
 	double BestGap = TNumericLimits<double>::Max();
@@ -445,7 +511,7 @@ FVector AFootballer::FindLungePoint(double Speed, double Duration) const
 		{
 			break;
 		}
-		BallPhysics::Advance(Future, Slice, Settings.Ball, Settings.Arena);
+		BallPhysics::Advance(Future, Slice, Ball->GetTuning(), Arena);
 	}
 	return Best;
 }
@@ -471,7 +537,7 @@ void AFootballer::PlayLungeTouch()
 	}
 
 	const bool bWonFromRival = bSlide && Rival.IsValid() && Ball->GetLastToucher() == Rival.Get()
-		&& FVector::Dist2D(Rival->GetActorLocation(), BallAt) < TackleRange;
+		&& FVector::Dist2D(Rival->GetActorLocation(), BallAt) < TackleRange * Rival->Size;
 
 	FTouchResult Touch;
 	Touch.Kind = bSlide ? ETouchKind::Slide : ETouchKind::Save;
@@ -484,6 +550,42 @@ void AFootballer::PlayLungeTouch()
 	}
 }
 
+void AFootballer::TickMagnet(double DeltaTime)
+{
+	/** A ball they have just kicked is let go for this long. */
+	constexpr double LetGo = 1.2;
+
+	const FPowerUpTuning& Tuning = UJustFootballSettings::Get().PowerUps;
+	const double Distance = FVector::Dist2D(Ball->GetState().Position, GetActorLocation());
+	const bool bOwnKick = Ball->GetLastToucher() == this && Ball->GetTimeSinceKick() < LetGo;
+	const bool bRivalHasIt = Rival.IsValid() && Rival->IsDribbling();
+
+	bPullingBall = Powers.bMagnet && CanAct() && !bDribbling && !bOwnKick && Distance < (bRivalHasIt ? Tuning.MagnetStealRange : Tuning.MagnetRange);
+	if (bPullingBall)
+	{
+		Ball->Attract(GetFeet() + FVector(0.0, 0.0, Ball->GetTuning().Radius), Tuning.MagnetPull, Tuning.MagnetSpeed, DeltaTime);
+	}
+}
+
+void AFootballer::TickTrample()
+{
+	constexpr double Slack = 14.0;
+	constexpr double Shove = 650.0;
+	constexpr double Lift = 420.0;
+
+	if (bFrozen || Powers.bIced || !Rival.IsValid() || !PowerUps::Tramples(Size, Rival->Size, UJustFootballSettings::Get().PowerUps))
+	{
+		return;
+	}
+	const FVector Gap = Rival->GetActorLocation() - GetActorLocation();
+	const bool bTouching = Gap.Size2D() < Stats.BodyRadius + Rival->Stats.BodyRadius + Slack
+		&& FMath::Abs(Rival->GetFeet().Z - GetFeet().Z) < Stats.BodyHeight;
+	if (bTouching && Rival->KnockDown(Gap.GetSafeNormal2D() * Shove + FVector(0.0, 0.0, Lift)))
+	{
+		OnTrampled.Broadcast(this, Rival.Get());
+	}
+}
+
 void AFootballer::TickDribble(double DeltaTime)
 {
 	constexpr double MaxBallHeight = 48.0;
@@ -491,7 +593,7 @@ void AFootballer::TickDribble(double DeltaTime)
 	constexpr double ContestMargin = 45.0;
 	constexpr double MovingSpeed = 60.0;
 
-	const FFootballerTuning& Tuning = UJustFootballSettings::Get().Footballer;
+	const FFootballerTuning& Tuning = Stats;
 	const FBallState& State = Ball->GetState();
 	const double Distance = FVector::Dist2D(State.Position, GetActorLocation());
 
@@ -499,9 +601,11 @@ void AFootballer::TickDribble(double DeltaTime)
 	const bool bRivalHasIt = Rival.IsValid() && Rival->IsDribbling()
 		&& FVector::Dist2D(State.Position, Rival->GetActorLocation()) < Tuning.ControlRadius + ContestMargin;
 
-	bDribbling = CanAct() && !IsAirborne() && !bJustKicked && !bRivalHasIt
+	const bool bPulledAway = Rival.IsValid() && Rival->IsPullingBall();
+
+	bDribbling = CanAct() && !IsAirborne() && !bJustKicked && !bRivalHasIt && !bPulledAway
 		&& Distance < Tuning.ControlRadius
-		&& State.Position.Z - GetFeet().Z < MaxBallHeight
+		&& State.Position.Z - Ball->GetSwell() - GetFeet().Z < MaxBallHeight * Size
 		&& (State.Velocity - GetVelocity()).Size2D() < Tuning.ControlMaxRelativeSpeed;
 	if (!bDribbling)
 	{
@@ -526,10 +630,12 @@ void AFootballer::TickDribble(double DeltaTime)
 void AFootballer::TickAvatar(double DeltaTime)
 {
 	const FTransform Body = GetActorTransform();
-	const FVector Eyes = GetFeet() + FVector(0.0, 0.0, UJustFootballSettings::Get().Footballer.BodyHeight * 0.8);
+	const FVector Eyes = GetFeet() + FVector(0.0, 0.0, Stats.BodyHeight * 0.8);
 
 	FAvatarMotion Motion;
-	Motion.LocalVelocity = Body.InverseTransformVectorNoScale(GetVelocity());
+
+	// In the model's own scale, so a giant takes giant strides and a tiny player scurries.
+	Motion.LocalVelocity = Body.InverseTransformVector(GetVelocity());
 	Motion.LocalBall = Body.InverseTransformVectorNoScale(Ball->GetState().Position - Eyes);
 	Motion.bAirborne = IsAirborne();
 	Motion.bCrouched = Intent.bCloseControl && !bFrozen;
@@ -543,7 +649,7 @@ void AFootballer::TickAvatar(double DeltaTime)
 	}
 	Motion.Foot = StrikingFoot();
 	Motion.bBackToAim = HasBackToAim();
-	Avatar->Animate(DeltaTime, Motion);
+	Avatar->Animate(Powers.bIced ? 0.0 : DeltaTime, Motion);
 }
 
 void AFootballer::ActOut(EAvatarAction Action)

@@ -3,6 +3,8 @@
 #include "Ball/MatchBall.h"
 #include "Core/FootballLook.h"
 #include "Core/JustFootballSettings.h"
+#include "Effects/PowerUpEffects.h"
+#include "Effects/PowerUpPickup.h"
 #include "Engine/World.h"
 #include "FootballGame.h"
 #include "Kismet/GameplayStatics.h"
@@ -19,6 +21,7 @@ namespace
 {
 	constexpr double PopupLife = 1.3;
 	constexpr double LiveHeadlineTime = 0.7;
+	constexpr double NoticeLife = 2.4;
 }
 
 AFootballMatch::AFootballMatch()
@@ -33,6 +36,7 @@ void AFootballMatch::InitGame(const FString& MapName, const FString& Options, FS
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 	bAutoplay = UGameplayStatics::HasOption(Options, TEXT("Autoplay"));
+	bNoPowerUps = UGameplayStatics::HasOption(Options, TEXT("NoPowerUps"));
 }
 
 void AFootballMatch::StartPlay()
@@ -49,7 +53,12 @@ void AFootballMatch::StartPlay()
 	Ball->OnTouched.AddUObject(this, &AFootballMatch::OnBallTouched);
 	Ball->OnBounced.AddUObject(this, &AFootballMatch::OnBallBounced);
 	Ball->OnNutmeg.AddUObject(this, &AFootballMatch::OnNutmeg);
+	Ball->OnBlasted.AddUObject(this, &AFootballMatch::OnBlasted);
 	Ball->OnGoal.AddUObject(this, &AFootballMatch::OnGoal);
+
+	PowerUps = FPowerUps(FMath::Rand());
+	Effects = GetWorld()->SpawnActor<APowerUpEffects>();
+	Effects->Watch(this);
 
 	GiveToAI(Away, Home, FMath::Rand());
 	AFootballPlayerController* Human = Cast<AFootballPlayerController>(GetWorld()->GetFirstPlayerController());
@@ -79,6 +88,7 @@ AFootballer* AFootballMatch::SpawnPlayer(EFootballTeam Team)
 	AFootballer* Player = GetWorld()->SpawnActor<AFootballer>(Start, FRotator::ZeroRotator, Parameters);
 	Player->Setup(Team, Ball);
 	Player->OnSuperJump.AddUObject(this, &AFootballMatch::OnSuperJump);
+	Player->OnTrampled.AddUObject(this, &AFootballMatch::OnTrampled);
 	Ball->AddPlayer(Player);
 	return Player;
 }
@@ -138,6 +148,7 @@ void AFootballMatch::Tick(float DeltaTime)
 	{
 		Rematch();
 	}
+	TickPowerUps(DeltaTime);
 	Home->SetStyleChain(Style.ValueFor(EFootballTeam::Home));
 	Away->SetStyleChain(Style.ValueFor(EFootballTeam::Away));
 
@@ -168,6 +179,8 @@ void AFootballMatch::EnterPhase()
 
 	case EMatchPhase::Finished:
 	{
+		PowerUps.Clear();
+		ApplyPowerUps();
 		const EFootballTeam Winner = Rules.GetWinner(UJustFootballSettings::Get().Match).Get(EFootballTeam::Home);
 		Headline = Winner == EFootballTeam::Home ? LOCTEXT("Win", "YOU WIN") : LOCTEXT("Lose", "YOU LOSE");
 		HeadlineColour = FootballLook::TeamColour(Winner);
@@ -191,6 +204,9 @@ void AFootballMatch::SetUpKickoff()
 
 	const EFootballTeam Taker = Rules.GetKickoffTeam();
 	Style.Reset();
+	PowerUps.Clear();
+	Notice.Reset();
+	ApplyPowerUps();
 	Ball->PlaceAt(FVector(-Football::AttackSign(Taker) * BallOffset, 0.0, 0.0));
 
 	for (AFootballer* Player : {Home.Get(), Away.Get()})
@@ -204,6 +220,116 @@ void AFootballMatch::SetUpKickoff()
 	{
 		Brain->ResetBrain();
 	}
+}
+
+void AFootballMatch::TickPowerUps(double DeltaTime)
+{
+	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
+
+	if (Notice.IsSet() && (Notice->Age += DeltaTime) > NoticeLife)
+	{
+		Notice.Reset();
+	}
+	if (Rules.GetPhase() == EMatchPhase::Playing)
+	{
+		if (bNoPowerUps)
+		{
+			PowerUps.WearOff(DeltaTime, Settings.PowerUps);
+		}
+		else
+		{
+			PowerUps.Tick(DeltaTime, Settings.PowerUps, Settings.Arena, {Home->GetFeet(), Away->GetFeet()});
+		}
+		TakePowerUps();
+	}
+	else if (Rules.GetPhase() == EMatchPhase::GoalScored)
+	{
+		PowerUps.WearOff(DeltaTime, Settings.PowerUps);
+	}
+	ApplyPowerUps();
+}
+
+void AFootballMatch::TakePowerUps()
+{
+	constexpr double BubbleRadius = 66.0;
+
+	const FPowerUpTuning& Tuning = UJustFootballSettings::Get().PowerUps;
+	const TArray<FPowerUpDrop> Waiting = PowerUps.GetDrops();
+	for (const FPowerUpDrop& Drop : Waiting)
+	{
+		const FVector Bubble = Drop.Location + FVector(0.0, 0.0, APowerUpPickup::FloatHeight);
+
+		// Run into it, or knock the ball into it.
+		TOptional<EFootballTeam> Taker;
+		double Nearest = TNumericLimits<double>::Max();
+		for (const AFootballer* Player : {Home.Get(), Away.Get()})
+		{
+			const FBallBody Body = Player->GetBallBody();
+			const double Gap = FVector::Dist2D(Body.Feet, Drop.Location);
+			const bool bLevel = Body.Feet.Z < Bubble.Z + BubbleRadius;
+			if (bLevel && Gap < Nearest && Gap < Tuning.TakeRadius + Body.Radius - UJustFootballSettings::Get().Footballer.BodyRadius)
+			{
+				Nearest = Gap;
+				Taker = Player->GetTeam();
+			}
+		}
+		if (!Taker.IsSet() && Ball->GetLastToucher() && FVector::Dist(Ball->GetState().Position, Bubble) < BubbleRadius + Ball->GetTuning().Radius)
+		{
+			Taker = Ball->GetLastToucher()->GetTeam();
+		}
+		if (!Taker.IsSet() || !PowerUps.Take(Drop.Id, *Taker, Tuning))
+		{
+			continue;
+		}
+
+		constexpr double TakeSlowScale = 0.3;
+		constexpr double TakeSlowTime = 0.18;
+		UE_LOG(LogJustFootball, Log, TEXT("%.1fs %s took %s"), Rules.GetPhaseTime(), *UEnum::GetValueAsString(*Taker), *UEnum::GetValueAsString(Drop.Kind));
+		Notice = FPowerUpNotice{Drop.Kind, *Taker};
+		Effects->Burst(Bubble, FootballLook::PowerUpColour(Drop.Kind));
+		SlowTime(TakeSlowScale, TakeSlowTime);
+		ShakeCamera(0.6);
+		PlaySfx(StyleSound, 1.0, 1.5);
+		PlaySfx(Drop.Kind == EPowerUp::Freeze ? PostSound : PowerKickSound, 0.7, Drop.Kind == EPowerUp::Freeze ? 1.8 : 0.7);
+	}
+}
+
+void AFootballMatch::ApplyPowerUps()
+{
+	const FPowerUpTuning& Tuning = UJustFootballSettings::Get().PowerUps;
+	Home->SetPowers(PowerUps.PowersOf(EFootballTeam::Home, Tuning));
+	Away->SetPowers(PowerUps.PowersOf(EFootballTeam::Away, Tuning));
+	Ball->SetPowers(PowerUps.PowersOfBall(Tuning));
+	ShowPickups();
+}
+
+void AFootballMatch::ShowPickups()
+{
+	const TArray<FPowerUpDrop>& Waiting = PowerUps.GetDrops();
+	for (auto Pickup = Pickups.CreateIterator(); Pickup; ++Pickup)
+	{
+		if (!Waiting.ContainsByPredicate([&Pickup](const FPowerUpDrop& Drop) { return Drop.Id == Pickup.Key(); }))
+		{
+			Pickup.Value()->Destroy();
+			Pickup.RemoveCurrent();
+		}
+	}
+	for (const FPowerUpDrop& Drop : Waiting)
+	{
+		TObjectPtr<APowerUpPickup>& Pickup = Pickups.FindOrAdd(Drop.Id);
+		if (!Pickup)
+		{
+			Pickup = GetWorld()->SpawnActor<APowerUpPickup>(Drop.Location, FRotator::ZeroRotator);
+			Pickup->Build(Drop.Kind);
+			PlaySfx(StyleSound, 0.4, 1.9);
+		}
+		Pickup->Show(Drop.Age, UJustFootballSettings::Get().PowerUps.Lifetime);
+	}
+}
+
+void AFootballMatch::DropPowerUp(EPowerUp Kind, const FVector& Location)
+{
+	PowerUps.Drop(Kind, Location);
 }
 
 void AFootballMatch::Rematch()
@@ -241,10 +367,6 @@ void AFootballMatch::AddStyle(EFootballTeam Team, TConstArrayView<EStyleMove> Mo
 	if (After > Before)
 	{
 		PlaySfx(StyleSound, 0.6, 0.9 + 0.15 * After);
-		if (Before < UJustFootballSettings::Get().Match.GolazoChain && Style.IsGolazo(Team, UJustFootballSettings::Get().Match))
-		{
-			AddPopup(LOCTEXT("GolazoReady", "GOLAZO ON!"), FootballLook::GoldColour, BallAt + FVector(0.0, 0.0, 60.0 + StackHeight * Shown));
-		}
 	}
 }
 
@@ -265,6 +387,14 @@ void AFootballMatch::SlowTime(double Scale, double RealSeconds)
 {
 	UGameplayStatics::SetGlobalTimeDilation(this, Scale);
 	SlowTimeLeft = RealSeconds;
+}
+
+void AFootballMatch::ShakeCamera(double Strength) const
+{
+	if (const AFootballPlayerController* Human = Cast<AFootballPlayerController>(GetWorld()->GetFirstPlayerController()))
+	{
+		Human->GetFootballCamera()->Shake(Strength);
+	}
 }
 
 void AFootballMatch::OnBallTouched(const FBallTouch& Touch)
@@ -294,7 +424,15 @@ void AFootballMatch::OnBallTouched(const FBallTouch& Touch)
 	{
 		AddPopup(Football::TouchName(Touch.Kind), FootballLook::TeamColour(Team), BallAt + FVector(0.0, 0.0, 60.0));
 	}
-	PlaySfx(Touch.bPerfect ? PowerKickSound : KickSound, FMath::Clamp(Speed / 2200.0, 0.35, 1.0), FMath::FRandRange(0.94, 1.06));
+
+	// Big players boom and tiny ones squeak.
+	const bool bPowerful = Touch.bPerfect || Ball->GetState().bOnFire;
+	PlaySfx(bPowerful ? PowerKickSound : KickSound, FMath::Clamp(Speed / 2200.0, 0.35, 1.0), FMath::FRandRange(0.94, 1.06) / FMath::Sqrt(Touch.Player->GetSize()));
+	if (Ball->GetState().bOnFire)
+	{
+		Effects->Burst(BallAt, FootballLook::PowerUpColour(EPowerUp::Fireball), 0.6);
+		ShakeCamera(0.7);
+	}
 
 	if (Touch.bPerfect)
 	{
@@ -302,10 +440,7 @@ void AFootballMatch::OnBallTouched(const FBallTouch& Touch)
 		constexpr double HitStopTime = 0.07;
 		SlowTime(HitStopScale, HitStopTime);
 		AddPopup(LOCTEXT("Perfect", "PERFECT"), FootballLook::GoldColour, BallAt + FVector(0.0, 0.0, 20.0));
-		if (const AFootballPlayerController* Human = Cast<AFootballPlayerController>(GetWorld()->GetFirstPlayerController()))
-		{
-			Human->GetFootballCamera()->Shake(0.8);
-		}
+		ShakeCamera(0.8);
 	}
 }
 
@@ -342,22 +477,48 @@ void AFootballMatch::OnNutmeg(AFootballer* Attacker, AFootballer* Victim)
 	}
 }
 
+void AFootballMatch::OnBlasted(AFootballer* Attacker, AFootballer* Victim)
+{
+	constexpr double Shove = 900.0;
+	constexpr double Lift = 480.0;
+
+	if (Rules.GetPhase() != EMatchPhase::Playing)
+	{
+		return;
+	}
+	const FVector At = Victim->GetActorLocation();
+	const FLinearColor Colour = FootballLook::PowerUpColour(EPowerUp::Fireball);
+	Effects->Burst(At, Colour, 0.8);
+	PlaySfx(PowerKickSound, 1.0, 0.6);
+	ShakeCamera(0.9);
+	if (Victim->KnockDown(Ball->GetState().Velocity.GetSafeNormal2D() * Shove + FVector(0.0, 0.0, Lift)))
+	{
+		AddPopup(LOCTEXT("Blasted", "BLASTED!"), Colour, At + FVector(0.0, 0.0, 90.0));
+	}
+}
+
+void AFootballMatch::OnTrampled(AFootballer* Trampler, AFootballer* Victim)
+{
+	const FLinearColor Colour = FootballLook::PowerUpColour(EPowerUp::Giant);
+	Effects->Shockwave(Victim->GetFeet(), Colour, 200.0);
+	AddPopup(LOCTEXT("Flattened", "FLATTENED!"), Colour, Victim->GetActorLocation() + FVector(0.0, 0.0, 90.0));
+	PlaySfx(KickSound, 1.0, 0.55);
+	ShakeCamera(0.7);
+}
+
 void AFootballMatch::OnGoal(EFootballTeam Scorer)
 {
 	constexpr double GoalSlowScale = 0.3;
 	constexpr double GoalSlowTime = 0.9;
 
-	const FMatchTuning& Tuning = UJustFootballSettings::Get().Match;
-	const bool bGolazo = Style.IsGolazo(Scorer, Tuning);
 	const double LiveTime = Rules.GetPhaseTime();
-	const int32 Points = Rules.ScoreGoal(Scorer, bGolazo, Tuning);
-	if (Points == 0)
+	if (!Rules.ScoreGoal(Scorer))
 	{
 		return;
 	}
 
-	Headline = bGolazo ? LOCTEXT("Golazo", "GOLAZO!  +2") : LOCTEXT("Goal", "GOAL!");
-	HeadlineColour = bGolazo ? FootballLook::GoldColour : FootballLook::TeamColour(Scorer);
+	Headline = LOCTEXT("Goal", "GOAL!");
+	HeadlineColour = FootballLook::TeamColour(Scorer);
 	SlowTime(GoalSlowScale, GoalSlowTime);
 	PlaySfx(GoalSound);
 
@@ -371,8 +532,8 @@ void AFootballMatch::OnGoal(EFootballTeam Scorer)
 	{
 		Moves.Add(Football::StyleMoveName(Move).ToString());
 	}
-	UE_LOG(LogJustFootball, Log, TEXT("Goal for %s (+%d) [%s] after %.1fs. Home %d - %d Away"),
-		Scorer == EFootballTeam::Home ? TEXT("Home") : TEXT("Away"), Points,
+	UE_LOG(LogJustFootball, Log, TEXT("Goal for %s [%s] after %.1fs. Home %d - %d Away"),
+		Scorer == EFootballTeam::Home ? TEXT("Home") : TEXT("Away"),
 		Style.GetOwner() == Scorer ? *FString::Join(Moves, TEXT(", ")) : TEXT(""), LiveTime,
 		Rules.GetScore(EFootballTeam::Home), Rules.GetScore(EFootballTeam::Away));
 }

@@ -111,6 +111,37 @@ void FFootballBrainSpec::Define()
 		TestTrue("retreats toward +X", Brain.Think(View, UJustFootballSettings::Get()).Move.X > 0.5);
 	});
 
+	It("goes for a power-up when it can get there first", [this]()
+	{
+		FBrainView View = OpenPlay();
+		View.Self.Feet = FVector(500, 300, 0);
+		View.PowerUp = FVector(500, 600, 0);
+		FFootballBrain Brain(1);
+		TestTrue("runs to it", Brain.Think(View, UJustFootballSettings::Get()).Move.Y > 0.9);
+	});
+
+	It("leaves a power-up alone when its goal is in danger", [this]()
+	{
+		FBrainView View = OpenPlay();
+		View.Self.Feet = FVector(1100, 0, 0);
+		View.Rival.Feet = FVector(700, 0, 0);
+		View.Ball.Position = FVector(760, 0, 18);
+		View.Possession = EFootballTeam::Home;
+		View.PowerUp = FVector(1100, 500, 0);
+		FFootballBrain Brain(1);
+		TestTrue("stays central", FMath::Abs(Brain.Think(View, UJustFootballSettings::Get()).Move.Y) < 0.5);
+	});
+
+	It("shoots rather than wandering off for a power-up", [this]()
+	{
+		FBrainView View = OpenPlay();
+		View.Self.Feet = FVector(-800, 0, 0);
+		View.Ball.Position = FVector(-860, 0, 18);
+		View.Possession = EFootballTeam::Away;
+		View.PowerUp = FVector(-800, 400, 0);
+		TestTrue("shoots", EverDoes(View, 1.0, [](const FFootballerIntent& Intent) { return Intent.bStrikeHeld; }));
+	});
+
 	It("never asks to move faster than full tilt", [this]()
 	{
 		TestFalse("move is a unit vector at most", EverDoes(OpenPlay(), 2.0, [](const FFootballerIntent& Intent)

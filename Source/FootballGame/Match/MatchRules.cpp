@@ -25,24 +25,23 @@ bool FMatchRules::Tick(double DeltaTime, const FMatchTuning& Tuning)
 	return false;
 }
 
-int32 FMatchRules::ScoreGoal(EFootballTeam Team, bool bGolazo, const FMatchTuning& Tuning)
+bool FMatchRules::ScoreGoal(EFootballTeam Team)
 {
 	if (Phase != EMatchPhase::Playing)
 	{
-		return 0;
+		return false;
 	}
-	const int32 Points = bGolazo ? Tuning.GolazoPoints : Tuning.GoalPoints;
-	Scores[Football::TeamIndex(Team)] += Points;
+	++Scores[Football::TeamIndex(Team)];
 	KickoffTeam = Football::Opponent(Team);
 	EnterPhase(EMatchPhase::GoalScored);
-	return Points;
+	return true;
 }
 
 TOptional<EFootballTeam> FMatchRules::GetWinner(const FMatchTuning& Tuning) const
 {
 	for (const EFootballTeam Team : {EFootballTeam::Home, EFootballTeam::Away})
 	{
-		if (GetScore(Team) >= Tuning.PointsToWin)
+		if (GetScore(Team) >= Tuning.GoalsToWin())
 		{
 			return Team;
 		}

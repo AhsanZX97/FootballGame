@@ -40,8 +40,3 @@ int32 FStyleChain::Value() const
 	// A bicycle kick is hard enough to be worth two.
 	return Moves.Num() + (Moves.Contains(EStyleMove::BicycleKick) ? 1 : 0);
 }
-
-bool FStyleChain::IsGolazo(EFootballTeam ScoringTeam, const FMatchTuning& Tuning) const
-{
-	return ValueFor(ScoringTeam) >= Tuning.GolazoChain;
-}

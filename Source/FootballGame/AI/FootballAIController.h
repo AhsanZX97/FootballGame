@@ -23,6 +23,9 @@ public:
 	virtual void Tick(float DeltaTime) override;
 
 private:
+	/** The nearest one on the pitch, if there are any. */
+	TOptional<FVector> FindPowerUp() const;
+
 	UPROPERTY() TObjectPtr<AFootballer> Self;
 	UPROPERTY() TObjectPtr<AFootballer> Rival;
 	UPROPERTY() TObjectPtr<AMatchBall> Ball;

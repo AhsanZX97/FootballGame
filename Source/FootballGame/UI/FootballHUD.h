@@ -9,7 +9,7 @@ class AFootballer;
 class AFootballMatch;
 class UFont;
 
-/** Draws the score, the aiming and timing aids on the pitch, and the style chain. */
+/** Draws the score, the aiming and timing aids on the pitch, the style chain and the power-ups. */
 UCLASS()
 class FOOTBALLGAME_API AFootballHUD : public AHUD
 {
@@ -32,6 +32,21 @@ private:
 	void DrawLanding(const AFootballMatch& Match);
 	void DrawPlayerAids(const AFootballer& Player);
 	void DrawPopups(const AFootballMatch& Match);
+
+	/** Names over the power-ups waiting, held at the edge of the screen when they are out of sight. */
+	void DrawPickups(const AFootballMatch& Match);
+
+	/** Coloured rings round the feet of anyone powered up. */
+	void DrawPowerRings(const AFootballMatch& Match, const AFootballer& Player);
+
+	/** What is in force, whose it is and how long is left. */
+	void DrawActivePowerUps(const AFootballMatch& Match);
+
+	/** The banner when one is taken. */
+	void DrawNotice(const AFootballMatch& Match);
+
+	/** Colour creeping in from the edges while something is acting on the player. */
+	void DrawEdgeGlow(const AFootballMatch& Match);
 	void DrawScore(const AFootballMatch& Match);
 	void DrawStyle(const AFootballMatch& Match);
 	void DrawStamina(const AFootballer& Player);

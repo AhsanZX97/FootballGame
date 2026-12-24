@@ -67,10 +67,16 @@ void AFootballCamera::GetGoalView(FVector& OutLocation, FRotator& OutRotation) c
 	Focus.Y = FMath::Clamp(Focus.Y, -Arena.HalfWidth * 0.6, Arena.HalfWidth * 0.6);
 	Focus.Z = 90.0 + FMath::Max(0.0, BallAt.Z - 250.0) * 0.25;
 
+	// Normal jumps stay in shot. Follow the ones on the moon.
+	Focus.Z += FMath::Max(0.0, Player->GetFeet().Z - 200.0) * 0.8;
+
 	// A ball behind the player would drop off the bottom of the screen, so back off.
 	const double Behind = FMath::Max(0.0, (PlayerAt.X - BallAt.X) * Forward);
 	const double Spread = FVector::Dist2D(PlayerAt, BallAt);
-	const double Distance = (BaseDistance + Spread * 0.22 + Behind * 0.6) * Zoom;
+
+	// Step back from a giant, or there is nothing to see but their back.
+	const double Huge = FMath::Max(0.0, Player->GetSize() - 1.0) * 260.0;
+	const double Distance = (BaseDistance + Spread * 0.22 + Behind * 0.6 + Huge) * Zoom;
 
 	OutRotation = FRotator(Pitch, Forward > 0.0 ? 0.0 : 180.0, 0.0);
 	OutLocation = Focus - OutRotation.Vector() * Distance;
@@ -93,6 +99,12 @@ void AFootballCamera::Tick(float DeltaTime)
 	GetGoalView(Location, Rotation);
 	SmoothLocation = FMath::VInterpTo(SmoothLocation, Location, DeltaTime, FollowRate);
 	SmoothRotation = FMath::RInterpTo(SmoothRotation, Rotation, DeltaTime, FollowRate);
+
+	constexpr double MoodRate = 4.0;
+	SmoothMood = FMath::CInterpTo(SmoothMood, Mood, DeltaTime, MoodRate);
+	FPostProcessSettings& Picture = GetCameraComponent()->PostProcessSettings;
+	Picture.bOverride_SceneColorTint = true;
+	Picture.SceneColorTint = SmoothMood;
 
 	ShakeAmount = FMath::Max(0.0, ShakeAmount - ShakeDecay * DeltaTime);
 	ShakeTime += DeltaTime;

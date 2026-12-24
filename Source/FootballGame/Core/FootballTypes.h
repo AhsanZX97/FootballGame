@@ -50,6 +50,46 @@ enum class EMatchPhase : uint8
 	Finished
 };
 
+/** Things to run into on the pitch. Each does something silly for a few seconds. */
+UENUM(BlueprintType)
+enum class EPowerUp : uint8
+{
+	/** Double size: longer reach, and flattens whoever is in the way. */
+	Giant,
+
+	/** Very fast, and never tires. */
+	Turbo,
+
+	/** Shots catch fire and blast through people. */
+	Fireball,
+
+	/** The ball comes to them. */
+	Magnet,
+
+	/** The rival is stuck in a block of ice. */
+	Freeze,
+
+	/** The rival is half size. */
+	Shrink,
+
+	/** The rival runs backwards. */
+	Dizzy,
+
+	/** A huge bouncy ball, for everybody. */
+	BeachBall,
+
+	/** Everybody floats. */
+	MoonGravity
+};
+
+/** Who a power-up acts on. */
+enum class EPowerUpTarget : uint8
+{
+	Finder,
+	Rival,
+	Everyone
+};
+
 using FStyleMoves = TArray<EStyleMove, TInlineAllocator<4>>;
 
 namespace Football
@@ -72,6 +112,21 @@ namespace Football
 
 	FOOTBALLGAME_API FText StyleMoveName(EStyleMove Move);
 	FOOTBALLGAME_API FText TouchName(ETouchKind Kind);
+
+	constexpr int32 PowerUpCount = static_cast<int32>(EPowerUp::MoonGravity) + 1;
+
+	FOOTBALLGAME_API EPowerUpTarget PowerUpTarget(EPowerUp Kind);
+	FOOTBALLGAME_API FText PowerUpName(EPowerUp Kind);
+
+	/** One line on what it does. bGood is whether the reader is the one who benefits. */
+	FOOTBALLGAME_API FText PowerUpBlurb(EPowerUp Kind, bool bGood);
+
+	/** Whether a power-up found by one team acts on the other. */
+	inline bool PowerUpActsOn(EPowerUp Kind, EFootballTeam Finder, EFootballTeam Team)
+	{
+		const EPowerUpTarget Target = PowerUpTarget(Kind);
+		return Target == EPowerUpTarget::Everyone || (Target == EPowerUpTarget::Finder) == (Finder == Team);
+	}
 }
 
 /**

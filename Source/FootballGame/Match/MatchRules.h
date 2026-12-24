@@ -4,7 +4,7 @@
 #include "Core/FootballTypes.h"
 #include "Core/JustFootballSettings.h"
 
-/** The match loop: kickoff, play, goal, repeat, until someone reaches the target. */
+/** The match loop: kickoff, play, goal, repeat, until someone has won most of the goals on offer. */
 struct FOOTBALLGAME_API FMatchRules
 {
 	void Start(EFootballTeam FirstKickoff);
@@ -12,8 +12,8 @@ struct FOOTBALLGAME_API FMatchRules
 	/** Returns true when the phase has just changed. */
 	bool Tick(double DeltaTime, const FMatchTuning& Tuning);
 
-	/** Returns the points awarded. Zero if the ball was not in play. */
-	int32 ScoreGoal(EFootballTeam Team, bool bGolazo, const FMatchTuning& Tuning);
+	/** Returns false, and changes nothing, if the ball was not in play. */
+	bool ScoreGoal(EFootballTeam Team);
 
 	EMatchPhase GetPhase() const { return Phase; }
 	double GetPhaseTime() const { return PhaseTime; }

@@ -13,6 +13,11 @@ namespace
 		double Time = 0.0;
 	};
 
+	double TouchRangeOf(const FBrainPlayer& Player)
+	{
+		return TouchRange * Player.Size;
+	}
+
 	FVector OwnGoal(EFootballTeam Team, const FArenaTuning& Arena)
 	{
 		return FVector(-Football::AttackSign(Team) * Arena.HalfLength, 0.0, 0.0);
@@ -24,7 +29,7 @@ namespace
 	}
 
 	/** The first moment a player running flat out could meet the ball at a playable height. */
-	FIntercept FindIntercept(const FBrainPlayer& Player, FBallState Ball, const UJustFootballSettings& Settings)
+	FIntercept FindIntercept(const FBrainPlayer& Player, FBallState Ball, const FBallTuning& BallTuning, const UJustFootballSettings& Settings)
 	{
 		constexpr double Slice = 0.1;
 		constexpr double Horizon = 2.5;
@@ -32,11 +37,11 @@ namespace
 		for (double Time = 0.0; Time < Horizon; Time += Slice)
 		{
 			const double Distance = FMath::Max(0.0, FVector::Dist2D(Player.Feet, Ball.Position) - Settings.Footballer.DribbleDistance);
-			if (Ball.Position.Z < PlayableHeight && Distance <= Settings.Footballer.SprintSpeed * Time + 1.0)
+			if (Ball.Position.Z < PlayableHeight && Distance <= Settings.Footballer.SprintSpeed * Player.Speed * Time + 1.0)
 			{
 				return {Ball.Position, Time};
 			}
-			BallPhysics::Advance(Ball, Slice, Settings.Ball, Settings.Arena);
+			BallPhysics::Advance(Ball, Slice, BallTuning, Settings.Arena);
 		}
 		return {Ball.Position, Horizon};
 	}
@@ -60,15 +65,20 @@ void FFootballBrain::Reset()
 
 FFootballerIntent FFootballBrain::Think(const FBrainView& View, const UJustFootballSettings& Settings)
 {
-	const FIntercept Mine = FindIntercept(View.Self, View.Ball, Settings);
-	const FIntercept Theirs = FindIntercept(View.Rival, View.Ball, Settings);
+	const FIntercept Mine = FindIntercept(View.Self, View.Ball, View.BallTuning, Settings);
+	const FIntercept Theirs = FindIntercept(View.Rival, View.Ball, View.BallTuning, Settings);
 
 	const bool bRivalOnBall = View.Possession == Football::Opponent(View.Team)
-		&& FVector::Dist2D(View.Rival.Feet, View.Ball.Position) < TouchRange * 1.4;
-	const bool bOnBall = View.Possession == View.Team && FVector::Dist2D(View.Self.Feet, View.Ball.Position) < TouchRange;
+		&& FVector::Dist2D(View.Rival.Feet, View.Ball.Position) < TouchRangeOf(View.Rival) * 1.4;
+	const bool bOnBall = View.Possession == View.Team && FVector::Dist2D(View.Self.Feet, View.Ball.Position) < TouchRangeOf(View.Self);
 	const bool bAttack = bOnBall || (!bRivalOnBall && Mine.Time <= Theirs.Time);
 
 	FFootballerIntent Intent = bAttack ? Attack(View, Mine.Point, Settings) : Defend(View, Settings);
+	if (Play == EPlay::None && !View.Self.bBusy && WantsPowerUp(View, bOnBall, Settings))
+	{
+		Intent.Move = DirectionTo(View.Self.Feet, *View.PowerUp);
+		Intent.bSprint = View.Self.Stamina > 25.0;
+	}
 	if (Play == EPlay::None && !View.Self.bBusy)
 	{
 		TrySave(View, Settings, Intent);
@@ -86,7 +96,7 @@ FFootballerIntent FFootballBrain::Attack(const FBrainView& View, const FVector& 
 	FFootballerIntent Intent;
 	Intent.AimPoint = Goal;
 
-	if (BallDistance > TouchRange || Ball.Z > PlayableHeight)
+	if (BallDistance > TouchRangeOf(View.Self) || Ball.Z > PlayableHeight)
 	{
 		Intent.Move = DirectionTo(View.Self.Feet, MeetPoint);
 		if (FVector::Dist2D(View.Self.Feet, MeetPoint) < 30.0)
@@ -180,7 +190,7 @@ FFootballerIntent FFootballBrain::Defend(const FBrainView& View, const UJustFoot
 	NextDecision = View.Now + Settings.Opponent.ReactionTime + Random.FRandRange(0.0, 0.2);
 
 	const bool bGoalSide = FVector::Dist2D(View.Self.Feet, Home) < BallToGoal;
-	if (BallDistance < TouchRange && Ball.Z < PlayableHeight)
+	if (BallDistance < TouchRangeOf(View.Self) && Ball.Z < PlayableHeight)
 	{
 		StartPlay(EPlay::Poke, -Home, TapHold, View.Now);
 	}
@@ -190,6 +200,27 @@ FFootballerIntent FFootballBrain::Defend(const FBrainView& View, const UJustFoot
 		StartPlay(EPlay::Lunge, -Home, TapHold, View.Now);
 	}
 	return Intent;
+}
+
+bool FFootballBrain::WantsPowerUp(const FBrainView& View, bool bOnBall, const UJustFootballSettings& Settings) const
+{
+	constexpr double DetourWithBall = 420.0;
+	constexpr double Detour = 800.0;
+	constexpr double DangerZone = 1000.0;
+
+	if (!View.PowerUp.IsSet())
+	{
+		return false;
+	}
+	const FVector Home = OwnGoal(View.Team, Settings.Arena);
+	const double Run = FVector::Dist2D(View.Self.Feet, *View.PowerUp);
+	if (bOnBall)
+	{
+		// A chance to shoot is worth more.
+		return Run < DetourWithBall && FVector::Dist2D(View.Ball.Position, -Home) > Settings.Opponent.ShootingRange;
+	}
+	const bool bInDanger = View.Possession == Football::Opponent(View.Team) && FVector::Dist2D(View.Ball.Position, Home) < DangerZone;
+	return !bInDanger && Run < Detour && Run / View.Self.Speed < FVector::Dist2D(View.Rival.Feet, *View.PowerUp) / View.Rival.Speed;
 }
 
 void FFootballBrain::TrySave(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent)
@@ -219,8 +250,8 @@ void FFootballBrain::TrySave(const FBrainView& View, const UJustFootballSettings
 			PassesMe = Ball.Position;
 			PassTime = Time;
 		}
-		BallPhysics::Advance(Ball, Slice, Settings.Ball, Settings.Arena);
-		bOnTarget = BallPhysics::GoalFor(Ball, Settings.Ball, Settings.Arena).IsSet();
+		BallPhysics::Advance(Ball, Slice, View.BallTuning, Settings.Arena);
+		bOnTarget = BallPhysics::GoalFor(Ball, View.BallTuning, Settings.Arena).IsSet();
 	}
 	if (!bOnTarget || !PassesMe.IsSet() || PassTime <= 0.0)
 	{

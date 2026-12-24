@@ -22,6 +22,9 @@ struct FTouchContext
 
 	/** Current style chain value, which adds power. */
 	int32 StyleChain = 0;
+
+	/** The player has a fireball. */
+	bool bFire = false;
 };
 
 struct FTouchResult
@@ -31,6 +34,9 @@ struct FTouchResult
 	FVector Spin = FVector::ZeroVector;
 	double Knuckle = 0.0;
 	bool bPerfect = false;
+
+	/** The ball leaves in flames. */
+	bool bOnFire = false;
 	FStyleMoves Moves;
 };
 

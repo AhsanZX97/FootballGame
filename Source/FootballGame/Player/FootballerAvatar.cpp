@@ -1,6 +1,7 @@
 #include "Player/FootballerAvatar.h"
 #include "Animation/AnimSequence.h"
 #include "Core/FootballLook.h"
+#include "Core/JustFootballSettings.h"
 #include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Player/DribbleFoot.h"
@@ -11,6 +12,9 @@ namespace
 {
 	/** Below this speed the player counts as standing still. */
 	constexpr double MovingSpeed = 220.0;
+
+	/** The model was made facing +Y. */
+	const FRotator Upright(0.0, -90.0, 0.0);
 
 	/** The paint for each part of the model, by material slot. */
 	UMaterialInterface* PaintFor(FName Slot, EFootballTeam Team, UObject* Outer)
@@ -49,8 +53,7 @@ UFootballerAvatar::UFootballerAvatar()
 	SetGenerateOverlapEvents(false);
 	VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
-	// The model was made facing +Y.
-	SetRelativeRotation(FRotator(0.0, -90.0, 0.0));
+	SetRelativeRotation(Upright);
 }
 
 void UFootballerAvatar::Build(EFootballTeam Team)
@@ -102,6 +105,33 @@ void UFootballerAvatar::Animate(double DeltaTime, const FAvatarMotion& Motion)
 	AddMoves(DeltaTime);
 	TurnHead(DeltaTime, Motion.LocalBall);
 	MakeFaces(DeltaTime, Motion);
+	Contort(DeltaTime);
+}
+
+void UFootballerAvatar::Tumble(bool bForwards)
+{
+	SinceTumble = 0.0;
+	TumbleSign = bForwards ? -1.0 : 1.0;
+}
+
+void UFootballerAvatar::Contort(double DeltaTime)
+{
+	constexpr double JiggleSize = 0.3;
+	constexpr double JiggleRate = 26.0;
+	constexpr double JiggleFade = 4.5;
+	constexpr double TumbleTime = 0.62;
+
+	SinceJiggle += DeltaTime;
+	SinceTumble += DeltaTime;
+
+	const double Stretch = JiggleSize * FMath::Sin(SinceJiggle * JiggleRate) * FMath::Exp(-SinceJiggle * JiggleFade);
+	SetRelativeScale3D(FVector(1.0 - Stretch * 0.5, 1.0 - Stretch * 0.5, 1.0 + Stretch));
+
+	// Round the middle of the body rather than the feet.
+	const double Turned = 360.0 * TumbleSign * FMath::SmoothStep(0.0, TumbleTime, SinceTumble);
+	const FQuat Spin = FRotator(Turned, 0.0, 0.0).Quaternion();
+	const FVector Feet(0.0, 0.0, -UJustFootballSettings::Get().Footballer.BodyHeight * 0.5);
+	SetRelativeLocationAndRotation(Spin.RotateVector(Feet), Spin * Upright.Quaternion());
 }
 
 const UAnimSequence* UFootballerAvatar::Find(FName Clip) const
