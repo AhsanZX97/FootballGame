@@ -27,14 +27,14 @@ Select-String Saved\Logs\*.log -Pattern 'Test Completed\. Result=|LogAutomationC
 ```
 
 - `JustFootball` on its own runs every logic test. Play tests only run with `-game`.
-- `JustFootball.Play` also runs the power-up play tests, `JustFootball.PlayPowerUps`. The other play tests open the map with `?game=Match?NoPowerUps`, so a power-up cannot upset them.
+- `JustFootball.Play` also runs the power-up play tests, `JustFootball.PlayPowerUps`. The other play tests open the map with `?game=Match?NoPowerUps`, so a power-up cannot upset them. It runs `JustFootball.PlayLocker` too, which clicks through the customize screen and then checks the match for what it picked.
 - `-JFShots` is optional and saves screenshots at the key moments of each play test. It has to be a forward-slash path.
 - The game opens on the main menu. To go straight into a match, open `/Game/Maps/Arena1v1?game=Match` with `-game`, or type `open Arena1v1?game=Match` in the console during Play In Editor.
 - AI vs AI: open `/Game/Maps/Arena1v1?game=Match?Autoplay` with `-game`. It rematches forever, so the process has to be stopped. Add `-LogCmds="LogJustFootball Verbose"` to log every touch. After gameplay changes, compare runs at `-UseFixedTimeStep -FPS=30` and `-FPS=120`: frame-rate-dependent bugs have happened here before.
 
 ## Architecture
 
-**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
+**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`, `FLockerSession`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
 
 **One frame of play:**
 1. `AFootballPlayerController` (human) or `AFootballAIController` → `FFootballBrain` (AI) fills an `FFootballerIntent`. This is the only way to control a player, so the AI gets no abilities a human lacks. Keep it that way.
@@ -48,9 +48,15 @@ Select-String Saved\Logs\*.log -Pattern 'Test Completed\. Result=|LogAutomationC
 
 **Tuning** lives in `UJustFootballSettings` (Project Settings > Game > Just Football). Units are cm and seconds. Home attacks +X; use `Football::AttackSign` rather than assuming a direction.
 
-**Characters.** `UFootballerAvatar` is purely visual and must never affect the rules. There is no animation blueprint: each frame it stacks `FPoseLayer`s (running, stances, one-off moves), which `UFootballerAnimInstance` blends on a worker thread. The ball leaves on the frame a move starts, so strike clips must reach contact about 0.06 s in; the `FootballerClips` spec checks the ground strikes and the volley.
+**Characters.** `UFootballerAvatar` is purely visual and must never affect the rules. It wears an `FAppearance`: the head is the leader mesh, clothes are skinned parts that follow its pose, and hair, hats and the like are static meshes hung on bones. Faces are drawn by `M_Face` from the cells of `T_Face`. To put a material over a whole footballer use `Cover`, not `SetOverlayMaterial`, which only reaches the head. There is no animation blueprint: each frame it stacks `FPoseLayer`s (running, stances, one-off moves), which `UFootballerAnimInstance` blends on a worker thread. The ball leaves on the frame a move starts, so strike clips must reach contact about 0.06 s in; the `FootballerClips` spec checks the ground strikes and the volley.
 
 **The game starts on the main menu.** `AMainMenuMode` is the default game mode (`GlobalDefaultGameMode` in `Config/DefaultEngine.ini`) and runs on the arena map: `AMainMenuStage` is the scene behind it and `SMainMenu` the Slate screen, in the logo's sticker style (`SStickerButton`). Play Now reopens the map as `AFootballMatch`. Any map URL that should go straight into a match needs `?game=Match`.
+
+**Customizing.** Customize on the main menu opens `SLocker`, modelled on Just Volleyball's locker. Everything is unlocked.
+- `FAppearance` is everything about a look, and `Wardrobe` lists the items. `FLockerSession` holds the changes with undo and redo, and `ULockerSave` stores the look being worn and 12 presets.
+- Presets can be shared as `LookCode` strings, which only hold what differs from a blank `FAppearance`. So never change the defaults in that struct, rename an item's id or reorder an enum: old codes would come out differently.
+- `FLockerControls` builds the rows and cards on each page, `AMainMenuStage` moves the camera, and `APictureBooth` photographs items for the cards.
+- To add an item: sculpt it in `wardrobe.py` (or draw it in `draw_textures.py`), rebuild as below, and give it a line in `Wardrobe.cpp`. The card, the saving and the tests follow from that.
 
 **Content is loaded by path from C++**, as are the materials, sounds and clips. A new content folder needs a `DirectoriesToAlwaysCook` entry in `Config/DefaultGame.ini`, or it will be missing from packaged builds. The arena, HUD and input mappings are built in code; the map only holds the arena actor and lighting.
 
@@ -66,4 +72,8 @@ Select-String Saved\Logs\*.log -Pattern 'Test Completed\. Result=|LogAutomationC
 
 ## Rebuilding the characters
 
-`Art/Footballer/scripts` generates both footballers with Blender 5.2 and needs `mocap.npz`. In Git Bash run `go.sh model`, `go.sh anim`, then `go.sh export`; then run `characters.ps1` to import them, which overwrites `Content/Characters/Footballer`. Body shape is in `model.py`, football moves in `moves.py`.
+`Art/Footballer/scripts` generates both footballers with Blender 5.2 and needs `mocap.npz`. In Git Bash run `go.sh model`, `go.sh anim`, then `go.sh export`; then run `characters.ps1` to import them, which overwrites `Content/Characters/Footballer`. Body and clothes are in `model.py`, football moves in `moves.py`. After changing only shapes, `go.sh parts` is enough in place of the last two, and does not need `mocap.npz`.
+
+## Rebuilding the locker's items
+
+Hair, hats, beards and accessories are sculpted by `wardrobe.py`: in Git Bash run `Art/Footballer/scripts/go.sh wardrobe`, adding `hair`, `face`, `head` or `body` for only one group, or setting `JF_PARTS=Cap,Crown` for only those. Eyes, brows, mouths, cheeks and shirt numbers are drawn by `Art/Locker/draw_textures.py`. Then run `Art/Locker/locker.ps1` to import them into `Content/Locker`; `-Only materials` or `-Only Cap,Crown` is quicker.

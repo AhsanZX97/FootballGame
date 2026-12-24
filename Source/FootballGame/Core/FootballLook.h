@@ -5,6 +5,7 @@
 
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UMeshComponent;
 class UStaticMesh;
 
 /** Colours and basic-shape lookups shared by everything that is drawn. */
@@ -38,8 +39,33 @@ namespace FootballLook
 	/** Opaque painted surface. Glow above zero makes it emissive. */
 	FOOTBALLGAME_API UMaterialInstanceDynamic* Paint(UObject* Outer, const FLinearColor& Colour, float Glow = 0.f, float Roughness = 0.75f);
 
-	/** Skin, hair and kit for the footballers. Stripes only show on the shirt, and only when a stripe colour is given. */
-	FOOTBALLGAME_API UMaterialInstanceDynamic* Cloth(UObject* Outer, const FLinearColor& Colour, float Roughness, TOptional<FLinearColor> Stripe = {});
+	/** What the parts of a footballer are painted with. */
+	enum class ECoat : uint8
+	{
+		/** One plain colour, on anything that bends. */
+		Plain,
+
+		/** Patterns and numbers. */
+		Kit,
+
+		/** Skin with a face drawn on it. */
+		Face,
+
+		/** Something worn, which can fade to a second colour. */
+		Item,
+
+		/** The same, and can be cut short to fit under a hat. */
+		Hair
+	};
+
+	/** The paint on one part of a model, by material slot. Puts it on if it is not there yet. Null if there is no such slot. */
+	FOOTBALLGAME_API UMaterialInstanceDynamic* Coat(UMeshComponent& Mesh, FName Slot, ECoat Coat);
+
+	/** Paints a slot one plain colour. */
+	FOOTBALLGAME_API void Dye(UMeshComponent& Mesh, FName Slot, const FLinearColor& Colour, float Roughness);
+
+	/** Draws one of the pictures that faces are made of, for the screen. */
+	FOOTBALLGAME_API UMaterialInstanceDynamic* FaceIcon();
 
 	/** See-through surface for the cage walls. */
 	FOOTBALLGAME_API UMaterialInstanceDynamic* Glass(UObject* Outer, const FLinearColor& Colour, float Opacity);

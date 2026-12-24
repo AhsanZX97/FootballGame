@@ -14,6 +14,7 @@ class AMatchBall;
 class APowerUpEffects;
 class APowerUpPickup;
 class USoundBase;
+struct FAppearance;
 struct FBallStep;
 struct FBallTouch;
 
@@ -69,7 +70,7 @@ public:
 	AFootballer* GetPlayer(EFootballTeam Team) const { return Team == EFootballTeam::Home ? Home : Away; }
 
 private:
-	AFootballer* SpawnPlayer(EFootballTeam Team);
+	AFootballer* SpawnPlayer(EFootballTeam Team, const FAppearance& Look);
 	void GiveToAI(AFootballer* Self, AFootballer* Rival, int32 Seed);
 	void LoadSounds();
 

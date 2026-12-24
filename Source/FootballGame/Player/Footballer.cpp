@@ -60,11 +60,11 @@ AFootballer::AFootballer(const FObjectInitializer& ObjectInitializer)
 	Stats = Tuning;
 }
 
-void AFootballer::Setup(EFootballTeam InTeam, AMatchBall* InBall)
+void AFootballer::Setup(EFootballTeam InTeam, AMatchBall* InBall, const FAppearance& Look)
 {
 	Team = InTeam;
 	Ball = InBall;
-	Avatar->Build(Team);
+	Avatar->Build(Look);
 }
 
 void AFootballer::SetFrozen(bool bInFrozen)

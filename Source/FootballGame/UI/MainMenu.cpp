@@ -93,7 +93,7 @@ TSharedRef<SWidget> SMainMenu::MakeButtons(const FArguments& Args)
 	using StickerLook::Hex;
 	const FStickerPaint Gold = {Hex(0xFFDC1A), Hex(0xFFA800), Hex(0xF86800), FLinearColor::White};
 	const FStickerPaint Blue = {Hex(0x2BA6FF), Hex(0x0A78DC), Hex(0x0A4E9E), FLinearColor::White};
-	const FStickerPaint Grey = {Hex(0xA9AFBD), Hex(0x8D94A5), Hex(0x646B7D), Hex(0xDDE1E9), Hex(0x4A5163)};
+	const FStickerPaint Green = {Hex(0x7BE04A), Hex(0x35B52F), Hex(0x1C7F22), FLinearColor::White};
 
 	const auto Add = [this](EMainMenuButton Button, const FText& Label, const FStickerPaint& Paint, int32 FontSize, const FSimpleDelegate& OnChosen)
 	{
@@ -103,9 +103,8 @@ TSharedRef<SWidget> SMainMenu::MakeButtons(const FArguments& Args)
 	};
 
 	const TSharedRef<SWidget> Play = Add(EMainMenuButton::Play, LOCTEXT("PlayNow", "Play Now"), Gold, 52, Args._OnPlay);
-	const TSharedRef<SWidget> Customize = Add(EMainMenuButton::Customize, LOCTEXT("Customize", "Customize"), Grey, 32, FSimpleDelegate());
+	const TSharedRef<SWidget> Customize = Add(EMainMenuButton::Customize, LOCTEXT("Customize", "Customize"), Green, 32, Args._OnCustomize);
 	const TSharedRef<SWidget> Exit = Add(EMainMenuButton::Exit, LOCTEXT("Exit", "Exit"), Blue, 32, Args._OnExit);
-	Customize->SetEnabled(false);
 
 	return SNew(SBox)
 		.WidthOverride(ButtonsWidth)

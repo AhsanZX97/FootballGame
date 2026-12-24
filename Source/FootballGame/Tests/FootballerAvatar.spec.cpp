@@ -1,9 +1,8 @@
 #include "Animation/AnimSequence.h"
-#include "Animation/MorphTarget.h"
 #include "Animation/Skeleton.h"
-#include "Core/FootballTypes.h"
 #include "Core/JustFootballSettings.h"
 #include "Engine/SkeletalMesh.h"
+#include "Locker/Wardrobe.h"
 #include "Misc/AutomationTest.h"
 #include "Player/DribbleFoot.h"
 #include "Player/FootballerClips.h"
@@ -108,23 +107,15 @@ void FFootballerClipsSpec::Define()
 	const TArray<EAvatarAction> Moves = {EAvatarAction::Kick, EAvatarAction::Pass, EAvatarAction::Volley, EAvatarAction::Header, EAvatarAction::BicycleKick,
 		EAvatarAction::Flick, EAvatarAction::Slide, EAvatarAction::Dive, EAvatarAction::Stumble, EAvatarAction::Celebrate, EAvatarAction::Despair};
 
-	It("has a body for each team that fits the space the rules give it", [this]()
+	It("has a body that fits the space the rules give it", [this]()
 	{
-		for (const EFootballTeam Team : {EFootballTeam::Home, EFootballTeam::Away})
+		const USkeletalMesh* Head = Wardrobe::LoadPart(TEXT("Body"));
+		const USkeletalMesh* Boots = Wardrobe::LoadPart(EWardrobe::Boots, "Classic");
+		if (TestNotNull("head", Head) && TestNotNull("boots", Boots))
 		{
-			const USkeletalMesh* Body = FootballerClips::LoadBody(Team);
-			if (!TestNotNull("body", Body))
-			{
-				continue;
-			}
-			const FBoxSphereBounds Bounds = Body->GetImportedBounds();
-			const FFootballerTuning Tuning;
-			TestTrue("as tall as the player", FMath::Abs(Bounds.Origin.Z + Bounds.BoxExtent.Z - Tuning.BodyHeight) < 12.0);
-			TestTrue("standing on the ground", FMath::Abs(Bounds.Origin.Z - Bounds.BoxExtent.Z) < 2.0);
-			for (const TCHAR* Face : {TEXT("Blink"), TEXT("Happy"), TEXT("Shout"), TEXT("Frown"), TEXT("Focus")})
-			{
-				TestNotNull(FString(TEXT("face: ")) + Face, Body->FindMorphTarget(Face));
-			}
+			const FBox Bounds = Head->GetImportedBounds().GetBox() + Boots->GetImportedBounds().GetBox();
+			TestTrue("as tall as the player", FMath::Abs(Bounds.Max.Z - FFootballerTuning().BodyHeight) < 12.0);
+			TestTrue("standing on the ground", FMath::Abs(Bounds.Min.Z) < 2.0);
 		}
 	});
 
@@ -148,7 +139,7 @@ void FFootballerClipsSpec::Define()
 				if (TestNotNull(Name.ToString(), Clip))
 				{
 					TestTrue("a sensible length", Clip->GetPlayLength() > 0.25 && Clip->GetPlayLength() < 4.0);
-					TestTrue("on the same skeleton as the body", Clip->GetSkeleton() == FootballerClips::LoadBody(EFootballTeam::Home)->GetSkeleton());
+					TestTrue("on the same skeleton as the body", Clip->GetSkeleton() == Wardrobe::LoadPart(TEXT("Body"))->GetSkeleton());
 				}
 			}
 		}

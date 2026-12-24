@@ -2,9 +2,11 @@
 
 #include "Animation/AnimInstance.h"
 #include "CoreMinimal.h"
+#include "Player/FootballerStyling.h"
 #include "FootballerAnimInstance.generated.h"
 
 class UAnimSequence;
+struct FReferenceSkeleton;
 
 /** One clip laid over whatever is beneath it. */
 struct FPoseLayer
@@ -17,7 +19,7 @@ struct FPoseLayer
 	bool bUpperBodyOnly = false;
 };
 
-/** Stacks up the clips it is given, bottom first, then turns the head. Has no animation blueprint. */
+/** Stacks up the clips it is given, bottom first, then turns the head and stretches the body. Has no animation blueprint. */
 UCLASS(Transient, NotBlueprintable)
 class FOOTBALLGAME_API UFootballerAnimInstance : public UAnimInstance
 {
@@ -28,6 +30,12 @@ public:
 
 	/** How far to turn the head, in the mesh's own space. */
 	FQuat Look = FQuat::Identity;
+
+	/** Taller or shorter, broader or slighter. Heads, hands and feet stay the size they are. */
+	FPhysique Physique;
+
+	/** How much bigger that makes a bone along each of its own axes, not those of the body. */
+	static FVector StretchOf(const FReferenceSkeleton& Skeleton, FName Bone, const FPhysique& Physique);
 
 protected:
 	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;

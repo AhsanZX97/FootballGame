@@ -1,13 +1,9 @@
 #include "Player/FootballerClips.h"
 #include "Animation/AnimSequence.h"
-#include "Core/FootballTypes.h"
-#include "Engine/SkeletalMesh.h"
 #include "Player/DribbleFoot.h"
 
 namespace
 {
-	const TCHAR* Folder = TEXT("/Game/Characters/Footballer/");
-
 	/** Moves made with one foot have a clip for each. */
 	const TCHAR* FootedClip(EAvatarAction Action)
 	{
@@ -51,11 +47,5 @@ FName FootballerClips::ForAction(EAvatarAction Action, double Foot)
 
 UAnimSequence* FootballerClips::Load(FName Clip)
 {
-	return Clip.IsNone() ? nullptr : LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("%sA_%s.A_%s"), Folder, *Clip.ToString(), *Clip.ToString()));
-}
-
-USkeletalMesh* FootballerClips::LoadBody(EFootballTeam Team)
-{
-	const TCHAR* Name = Team == EFootballTeam::Home ? TEXT("SKM_Footballer_Home") : TEXT("SKM_Footballer_Away");
-	return LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("%s%s.%s"), Folder, Name, Name));
+	return Clip.IsNone() ? nullptr : LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("/Game/Characters/Footballer/A_%s.A_%s"), *Clip.ToString(), *Clip.ToString()));
 }

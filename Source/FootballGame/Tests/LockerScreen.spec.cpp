@@ -1,0 +1,435 @@
+#include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Kismet/GameplayStatics.h"
+#include "Locker/LockerSave.h"
+#include "Locker/LockerSession.h"
+#include "Locker/Wardrobe.h"
+#include "Match/FootballMatch.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Player/Footballer.h"
+#include "Player/FootballerAvatar.h"
+#include "Tests/AutomationCommon.h"
+#include "UI/Locker.h"
+#include "UI/MainMenu.h"
+#include "UI/MainMenuMode.h"
+#include "UI/PictureBooth.h"
+#include "UnrealClient.h"
+#include "Widgets/Input/SEditableTextBox.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+BEGIN_DEFINE_SPEC(FLockerScreenSpec, "JustFootball.LockerScreen",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	TSharedPtr<FLockerSession> Session;
+	TStrongObjectPtr<ULockerSave> Save;
+	TSharedPtr<SLocker> Locker;
+	TArray<EStageView> Views;
+	int32 Closed = 0;
+
+	void Press(const TCHAR* Name)
+	{
+		const TSharedPtr<SWidget> Widget = Locker->Find(Name);
+		if (TestTrue(FString::Printf(TEXT("%s is on the page"), Name), Widget.IsValid()))
+		{
+			const FKeyEvent Enter(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
+			Widget->OnKeyDown(FGeometry(), Enter);
+			Widget->OnKeyUp(FGeometry(), Enter);
+		}
+	}
+
+	const FAppearance& Look() const { return Session->Get(); }
+END_DEFINE_SPEC(FLockerScreenSpec)
+
+void FLockerScreenSpec::Define()
+{
+	BeforeEach([this]()
+	{
+		UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0);
+		Save.Reset(ULockerSave::Load());
+		Session = MakeShared<FLockerSession>(Save->Worn);
+		Views.Reset();
+		Closed = 0;
+		SAssignNew(Locker, SLocker)
+			.Session(Session)
+			.Save(Save.Get())
+			.OnView_Lambda([this](EStageView View) { Views.Add(View); })
+			.OnClosed_Lambda([this]() { ++Closed; });
+	});
+	AfterEach([this]()
+	{
+		Locker.Reset();
+		Session.Reset();
+		Save.Reset();
+		UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0);
+	});
+
+	It("has a card for everything in the wardrobe", [this]()
+	{
+		struct FPlace
+		{
+			EWardrobe Kind;
+			const TCHAR* Name;
+			ELockerSection Section;
+			int32 Tab;
+		};
+		const FPlace Places[] = {
+			{EWardrobe::Eyes, TEXT("Eyes"), ELockerSection::Face, 0}, {EWardrobe::Brows, TEXT("Brows"), ELockerSection::Face, 1}, {EWardrobe::Nose, TEXT("Nose"), ELockerSection::Face, 2},
+			{EWardrobe::Mouth, TEXT("Mouth"), ELockerSection::Face, 3}, {EWardrobe::Cheeks, TEXT("Cheeks"), ELockerSection::Face, 4}, {EWardrobe::Jaw, TEXT("Jaw"), ELockerSection::Body, 0}, {EWardrobe::Ears, TEXT("Ears"), ELockerSection::Body, 0},
+			{EWardrobe::Hair, TEXT("Hair"), ELockerSection::Hair, 0}, {EWardrobe::Beard, TEXT("Beard"), ELockerSection::Hair, 1}, {EWardrobe::HeadItem, TEXT("HeadItem"), ELockerSection::Accessories, 0},
+			{EWardrobe::FaceItem, TEXT("FaceItem"), ELockerSection::Accessories, 1}, {EWardrobe::BodyItem, TEXT("BodyItem"), ELockerSection::Accessories, 2}, {EWardrobe::Pattern, TEXT("Pattern"), ELockerSection::Kit, 0},
+			{EWardrobe::Shirt, TEXT("Shirt"), ELockerSection::Kit, 0}, {EWardrobe::Shorts, TEXT("Shorts"), ELockerSection::Kit, 1}, {EWardrobe::Socks, TEXT("Socks"), ELockerSection::Kit, 2}, {EWardrobe::Boots, TEXT("Boots"), ELockerSection::Kit, 3}, {EWardrobe::Knees, TEXT("Knees"), ELockerSection::Kit, 4}};
+		TestEqual("every kind has a page", UE_ARRAY_COUNT(Places), UE_ARRAY_COUNT(Wardrobe::Kinds));
+		for (const FPlace& Place : Places)
+		{
+			Locker->Open(Place.Section, Place.Tab);
+			for (const FWardrobeItem& Item : Wardrobe::Items(Place.Kind))
+			{
+				const FString Card = FString::Printf(TEXT("%s.%s"), Place.Name, *Item.Id.ToString());
+				Press(*Card);
+			}
+			const FString None = FString::Printf(TEXT("%s.None"), Place.Name);
+			TestEqual(None, Locker->Find(*None).IsValid(), Wardrobe::IsOptional(Place.Kind));
+		}
+
+		// Each of those was put on, and the last of each kind is still on.
+		TestTrue("eyes", Look().Eyes.Style == Wardrobe::Items(EWardrobe::Eyes).Last().Id);
+		TestTrue("hat", Look().HeadItems[0].Item == Wardrobe::Items(EWardrobe::HeadItem).Last().Id);
+		TestTrue("knees", Look().Knees == Wardrobe::Items(EWardrobe::Knees).Last().Id);
+	});
+
+	It("wears an accessory in each of the three slots", [this]()
+	{
+		Press(TEXT("Section.Accessories"));
+		Press(TEXT("HeadItem.Cap"));
+		Press(TEXT("Slot.1"));
+		Press(TEXT("HeadItem.Halo"));
+		Press(TEXT("Slot.2"));
+		Press(TEXT("HeadItem.Horns"));
+		Press(TEXT("Slot.1"));
+		Press(TEXT("HeadItem.None"));
+		TestTrue("first", Look().HeadItems[0].Item == FName("Cap"));
+		TestTrue("second taken off again", Look().HeadItems[1].Item.IsNone());
+		TestTrue("third", Look().HeadItems[2].Item == FName("Horns"));
+	});
+
+	It("keeps an accessory the way it was when its card is picked again", [this]()
+	{
+		Locker->Open(ELockerSection::Accessories);
+		Press(TEXT("HeadItem.Cap"));
+		Session->Change([](FAppearance& Changed) { Changed.HeadItems[0].Fit.Up = 0.5f; });
+		Press(TEXT("HeadItem.Cap"));
+		TestEqual("still moved", Look().HeadItems[0].Fit.Up, 0.5f);
+	});
+
+	It("shows the part that is being changed", [this]()
+	{
+		Locker->Open(ELockerSection::Kit, 3);
+		TestTrue("boots", Views.Last() == EStageView::Legs);
+		Locker->Open(ELockerSection::Accessories, 2);
+		Press(TEXT("BodyItem.Wings"));
+		TestTrue("wings from behind", Views.Last() == EStageView::Behind);
+		Press(TEXT("BodyItem.Medal"));
+		TestTrue("a medal from the front", Views.Last() == EStageView::Whole);
+	});
+
+	It("counts shirt numbers round from 0 to 99", [this]()
+	{
+		Locker->Open(ELockerSection::Kit);
+		for (int32 Count = 0; Count < Looks::Default(EFootballTeam::Home).Number; ++Count)
+		{
+			Press(TEXT("Number.Down"));
+		}
+		TestEqual("lowest", Look().Number, 0);
+		Press(TEXT("Number.Down"));
+		TestEqual("round to the highest", Look().Number, 99);
+		Press(TEXT("Number.Up10"));
+		TestEqual("and back", Look().Number, 9);
+	});
+
+	It("undoes, redoes, randomizes and resets", [this]()
+	{
+		Press(TEXT("Randomize"));
+		const FAppearance Rolled = Look();
+		TestFalse("different", Rolled == Save->Worn);
+		Press(TEXT("Undo"));
+		TestTrue("undone", Look() == Save->Worn);
+		Press(TEXT("Redo"));
+		TestTrue("redone", Look() == Rolled);
+		Press(TEXT("Reset"));
+		TestTrue("reset", Look() == Looks::Default(EFootballTeam::Home));
+	});
+
+	It("closes straight away when nothing has changed", [this]()
+	{
+		Press(TEXT("Exit"));
+		TestEqual("closed", Closed, 1);
+	});
+
+	It("asks before throwing changes away", [this]()
+	{
+		Press(TEXT("Randomize"));
+		Press(TEXT("Exit"));
+		TestEqual("still open", Closed, 0);
+		Press(TEXT("Question.Stay"));
+		TestEqual("still open", Closed, 0);
+		Press(TEXT("Exit"));
+		Press(TEXT("Question.Discard"));
+		TestEqual("closed", Closed, 1);
+		TestTrue("nothing was saved", ULockerSave::Load()->Worn == Looks::Default(EFootballTeam::Home));
+	});
+
+	It("saves on the way out", [this]()
+	{
+		Press(TEXT("Randomize"));
+		const FAppearance Rolled = Look();
+		Press(TEXT("Save"));
+		TestEqual("closed", Closed, 1);
+		TestTrue("saved", ULockerSave::Load()->Worn == Rolled);
+	});
+
+	It("keeps looks in presets, and checks before replacing or clearing one", [this]()
+	{
+		Press(TEXT("Randomize"));
+		const FAppearance First = Look();
+		Press(TEXT("Section.Presets"));
+		Press(TEXT("Preset.2"));
+		Press(TEXT("Preset.Keep"));
+		TestTrue("kept on disk", ULockerSave::Load()->Presets[2].Look == First);
+
+		Press(TEXT("Reset"));
+		Press(TEXT("Preset.Keep"));
+		TestTrue("not replaced yet", Save->Presets[2].Look == First);
+		Press(TEXT("Preset.Wear"));
+		TestTrue("worn again", Look() == First);
+
+		Press(TEXT("Preset.Clear"));
+		TestTrue("not cleared yet", Save->Presets[2].bUsed);
+		Press(TEXT("Preset.Clear"));
+		TestFalse("cleared", ULockerSave::Load()->Presets[2].bUsed);
+	});
+
+	It("wears a look from a code, and takes no notice of a bad one", [this]()
+	{
+		FRandomStream Dice(5);
+		const FAppearance Friend = Looks::Random(Dice);
+		Locker->Open(ELockerSection::Presets);
+		const TSharedPtr<SEditableTextBox> Box = StaticCastSharedPtr<SEditableTextBox>(Locker->Find("Code"));
+		Box->SetText(FText::FromString(LookCode::Write(Friend)));
+		Press(TEXT("Code.Use"));
+		TestTrue("worn", Look().Hair == Friend.Hair && Look().ShirtColour == Friend.ShirtColour);
+
+		const FAppearance Before = Look();
+		Box->SetText(FText::FromString(TEXT("not a code")));
+		Press(TEXT("Code.Use"));
+		TestTrue("unchanged", Look() == Before);
+	});
+}
+
+namespace LockerPlay
+{
+	AMainMenuController* FindController()
+	{
+		const UWorld* World = AutomationCommon::GetAnyGameWorld();
+		return World ? Cast<AMainMenuController>(World->GetFirstPlayerController()) : nullptr;
+	}
+
+	TSharedPtr<SLocker> FindLocker()
+	{
+		const AMainMenuController* Controller = FindController();
+		return Controller ? Controller->GetLocker() : nullptr;
+	}
+
+	bool ArePicturesReady()
+	{
+		const APictureBooth* Booth = Cast<APictureBooth>(UGameplayStatics::GetActorOfClass(AutomationCommon::GetAnyGameWorld(), APictureBooth::StaticClass()));
+		return Booth && Booth->IsIdle();
+	}
+
+	/** A spot on a widget, from 0,0 at the top left to 1,1 at the bottom right. */
+	FVector2D SpotOn(const SWidget& Target, double Across, double Down = 0.5)
+	{
+		return FVector2D(Target.GetTickSpaceGeometry().GetAbsolutePositionAtCoordinates(FVector2D(Across, Down)));
+	}
+
+	/** Holds the mouse button down from one place to the other. */
+	void Drag(const FVector2D& From, const FVector2D& To)
+	{
+		constexpr int32 Steps = 8;
+
+		FSlateApplication& Slate = FSlateApplication::Get();
+		const TSet<FKey> Held = {EKeys::LeftMouseButton};
+		const FModifierKeysState NoModifiers;
+		Slate.SetCursorPos(From);
+		Slate.ProcessMouseMoveEvent(FPointerEvent(0, From, From, TSet<FKey>(), EKeys::Invalid, 0.f, NoModifiers));
+		Slate.ProcessMouseButtonDownEvent(nullptr, FPointerEvent(0, From, From, Held, EKeys::LeftMouseButton, 0.f, NoModifiers));
+		for (int32 Step = 1; Step <= Steps && From != To; ++Step)
+		{
+			Slate.ProcessMouseMoveEvent(FPointerEvent(0, FMath::Lerp(From, To, static_cast<double>(Step) / Steps), FMath::Lerp(From, To, (Step - 1.0) / Steps), Held, EKeys::Invalid, 0.f, NoModifiers));
+		}
+		Slate.ProcessMouseButtonUpEvent(FPointerEvent(0, To, To, TSet<FKey>(), EKeys::LeftMouseButton, 0.f, NoModifiers));
+	}
+
+	void Click(const TSharedPtr<SWidget>& Target)
+	{
+		if (Target)
+		{
+			Drag(SpotOn(*Target, 0.5), SpotOn(*Target, 0.5));
+		}
+	}
+
+	void Scroll(const FVector2D& At, float Notches)
+	{
+		FSlateApplication::Get().SetCursorPos(At);
+		FSlateApplication::Get().ProcessMouseWheelOrGestureEvent(FPointerEvent(0, At, At, TSet<FKey>(), EKeys::MouseWheelAxis, Notches, FModifierKeysState()), nullptr);
+	}
+
+	void Capture(const FString& Name)
+	{
+		FString Folder;
+		if (FParse::Value(FCommandLine::Get(), TEXT("JFShots="), Folder))
+		{
+			FScreenshotRequest::RequestScreenshot(Folder / Name + TEXT(".png"), true, false);
+		}
+	}
+}
+
+/** Drives the real locker with a simulated mouse, then plays a match in the result. Needs -game, like the other play tests. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayLockerTest, "JustFootball.PlayLocker.dresses the player and wears it in a match",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FPlayLockerTest::RunTest(const FString&)
+{
+	using namespace LockerPlay;
+
+	const auto Do = [](float Wait, TFunction<void()> Step)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(Wait));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Step]() { Step(); return true; }));
+	};
+	const auto Until = [this](const TCHAR* What, TFunction<bool()> Ready)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([Ready]() { return Ready(); }, [this, What]() { AddError(FString::Printf(TEXT("never happened: %s"), What)); return true; }, 60.f));
+	};
+	const auto Press = [this](const TCHAR* Name)
+	{
+		const TSharedPtr<SLocker> Locker = FindLocker();
+		const TSharedPtr<SWidget> Widget = Locker ? Locker->Find(Name) : nullptr;
+		TestTrue(FString::Printf(TEXT("%s can be clicked"), Name), Widget.IsValid());
+		Click(Widget);
+	};
+	const auto Shoot = [Do, Until](const TCHAR* Name)
+	{
+		Do(1.2f, []() {});
+		Until(TEXT("pictures"), []() { return ArePicturesReady(); });
+		Do(0.2f, [Name]() { Capture(Name); });
+		Do(0.2f, []() {});
+	};
+	const auto Go = [Do, Shoot](ELockerSection Section, int32 Tab, const TCHAR* Shot)
+	{
+		Do(0.f, [Section, Tab]() { if (const TSharedPtr<SLocker> Locker = FindLocker()) { Locker->Open(Section, Tab); } });
+		Shoot(Shot);
+	};
+
+	UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0);
+	AutomationOpenMap(TEXT("/Game/Maps/Arena1v1"), true);
+	Until(TEXT("the menu"), []() { return FindController() && FindController()->GetMenu(); });
+	Do(2.f, []() { Click(FindController()->GetMenu()->GetButton(EMainMenuButton::Customize)); });
+	Until(TEXT("the locker"), []() { return FindLocker().IsValid(); });
+	Shoot(TEXT("locker_01_eyes"));
+
+	Go(ELockerSection::Hair, 0, TEXT("locker_02_hair"));
+	Do(0.f, [Press]() { Press(TEXT("Hair.Spiky")); });
+	Go(ELockerSection::Accessories, 0, TEXT("locker_03_head"));
+	Do(0.f, [Press]() { Press(TEXT("HeadItem.Cap")); });
+	Do(0.2f, [this]()
+	{
+		const UFootballerAvatar* Player = FindController()->GetStage()->GetPlayer();
+		TestTrue("the player on stage puts it on", Player->GetWorn().HeadItems[0].Item == FName("Cap") && Player->GetWorn().Hair == FName("Spiky"));
+	});
+	Shoot(TEXT("locker_04_cap"));
+
+	// The rows under the cards have to be scrolled to. That must not zoom in on the player as well.
+	Do(0.f, []() { Scroll(SpotOn(*FindLocker(), 0.8, 0.4), -20.f); });
+	Do(0.8f, [Press]() { Press(TEXT("Colour 1")); });
+	Do(0.3f, []() { Scroll(SpotOn(*FindLocker(), 0.8, 0.4), -20.f); });
+	Do(0.8f, [Press]() { Press(TEXT("Adjust")); });
+	Do(0.3f, []() { Scroll(SpotOn(*FindLocker(), 0.8, 0.4), -20.f); });
+	Shoot(TEXT("locker_04_cap_adjust"));
+	const auto CapSize = []() { return FindController()->GetStage()->GetPlayer()->GetWorn().HeadItems[0].Fit.Size; };
+	Do(0.f, [this]()
+	{
+		const TSharedPtr<SWidget> Dial = FindLocker()->Find("Size");
+		if (TestTrue("there is a size slider", Dial.IsValid()))
+		{
+			Drag(SpotOn(*Dial, 0.5), SpotOn(*Dial, 0.9));
+		}
+	});
+	Do(0.2f, [this, CapSize, Press]()
+	{
+		TestTrue(FString::Printf(TEXT("dragging it makes the cap bigger: %.2f"), CapSize()), CapSize() > 0.5f);
+		Press(TEXT("Undo"));
+	});
+	Do(0.2f, [this, CapSize]() { TestEqual("and one undo takes the whole drag back", CapSize(), 0.f); });
+
+	const TSharedRef<double> Facing = MakeShared<double>(0.0);
+	const auto Yaw = []() { return FindController()->GetStage()->GetPlayer()->GetComponentRotation().Yaw; };
+	Do(0.f, [Facing, Yaw]()
+	{
+		*Facing = Yaw();
+		Drag(SpotOn(*FindLocker(), 0.4), SpotOn(*FindLocker(), 0.55));
+	});
+	Do(1.f, [this, Facing, Yaw]()
+	{
+		const double Turned = FMath::Abs(FRotator::NormalizeAxis(Yaw() - *Facing));
+		TestTrue(FString::Printf(TEXT("dragging the background turns the player: %.0f degrees"), Turned), Turned > 20.0);
+	});
+	Go(ELockerSection::Accessories, 1, TEXT("locker_05_face_items"));
+	Go(ELockerSection::Accessories, 2, TEXT("locker_06_body_items"));
+	Do(0.f, [Press]() { Press(TEXT("BodyItem.Wings")); });
+	Shoot(TEXT("locker_07_wings"));
+	Go(ELockerSection::Kit, 0, TEXT("locker_08_shirt"));
+	Go(ELockerSection::Kit, 1, TEXT("locker_09_shorts"));
+	Go(ELockerSection::Kit, 2, TEXT("locker_10_socks"));
+	Go(ELockerSection::Kit, 3, TEXT("locker_11_boots"));
+	Do(0.f, [Press]() { Press(TEXT("Boots.HighTop")); });
+	Go(ELockerSection::Kit, 4, TEXT("locker_12_extras"));
+	Go(ELockerSection::Body, 0, TEXT("locker_13_body"));
+	Go(ELockerSection::Face, 3, TEXT("locker_14_mouth"));
+	Do(0.f, []() { FindLocker()->Open(ELockerSection::Presets); });
+	Do(0.3f, [Press]() { Press(TEXT("Preset.Keep")); });
+	Shoot(TEXT("locker_15_presets"));
+
+	Do(0.f, [Press]() { Press(TEXT("Exit")); });
+	Do(0.3f, [this]()
+	{
+		TestTrue("asks before leaving", FindLocker().IsValid());
+		Capture(TEXT("locker_16_question"));
+	});
+	Do(0.3f, [Press]() { Press(TEXT("Question.Save")); });
+	Do(1.5f, [this]()
+	{
+		TestFalse("the locker has closed", FindLocker().IsValid());
+		TestTrue("back on the menu", FindController()->GetStage()->GetView() == EStageView::Menu);
+		Capture(TEXT("locker_17_menu"));
+	});
+	Do(0.3f, []() { Click(FindController()->GetMenu()->GetButton(EMainMenuButton::Play)); });
+
+	const auto FindMatch = []()
+	{
+		const UWorld* World = AutomationCommon::GetAnyGameWorld();
+		return World ? World->GetAuthGameMode<AFootballMatch>() : nullptr;
+	};
+	Until(TEXT("the match"), [FindMatch]() { return FindMatch() && FindMatch()->GetRules().GetPhase() == EMatchPhase::Playing; });
+	Do(0.f, [this, FindMatch]()
+	{
+		const FAppearance& Worn = FindMatch()->GetPlayer(EFootballTeam::Home)->GetAvatar()->GetWorn();
+		TestTrue("they play in what was saved", Worn == ULockerSave::Load()->Worn);
+		TestTrue("cap and wings", Worn.HeadItems[0].Item == FName("Cap") && Worn.BodyItems[0].Item == FName("Wings"));
+		Capture(TEXT("locker_18_match"));
+	});
+	Do(0.3f, []() { UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0); });
+	return true;
+}
+
+#endif

@@ -14,6 +14,12 @@ namespace StickerLook
 
 	/** The near-black navy that everything in the logo is outlined with. */
 	inline const FLinearColor Ink = Hex(0x000E20);
+
+	/** Fat outlined lettering, like the logo's. */
+	TSharedRef<SWidget> Lettering(const FText& Text, int32 Size, const FLinearColor& Colour, const FLinearColor& Outline = Ink);
+
+	/** For buttons that do all their own drawing. */
+	const FButtonStyle& BlankStyle();
 }
 
 /** The colours of one button. */
@@ -50,8 +56,6 @@ public:
 	virtual const FSlateBrush* GetFocusBrush() const override { return nullptr; }
 
 private:
-	TSharedRef<SWidget> MakeLabel(const FText& Text, int32 Size) const;
-
 	FStickerPaint Paint;
 	TSharedPtr<SWidget> Label;
 

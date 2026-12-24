@@ -22,7 +22,9 @@ struct FAfterimage
 {
 	GENERATED_BODY()
 
-	UPROPERTY() TObjectPtr<UPoseableMeshComponent> Body;
+	/** One for each part of them that bends, and one for each thing they have on. */
+	UPROPERTY() TArray<TObjectPtr<UPoseableMeshComponent>> Bodies;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Pieces;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Paint;
 	double Age = 10.0;
 };
@@ -71,6 +73,7 @@ public:
 
 private:
 	void Dress(FPowerUpOutfit& Outfit, AFootballer* Player);
+	void MakeAfterimage(FAfterimage& Image, const AFootballer& Player);
 
 	void TickPlayer(FPowerUpOutfit& Outfit, double DeltaTime);
 	void TickAura(FPowerUpOutfit& Outfit);

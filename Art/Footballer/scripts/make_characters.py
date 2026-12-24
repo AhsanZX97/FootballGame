@@ -1,4 +1,4 @@
-"""Imports the footballers and their clips into /Game/Characters/Footballer and makes their material."""
+"""Imports the footballer's parts and clips into /Game/Characters/Footballer and makes their material."""
 import glob, os, unreal
 SRC = os.environ['JF_FBX']; DEST = '/Game/Characters/Footballer'
 tools = unreal.AssetToolsHelpers.get_asset_tools(); lib = unreal.EditorAssetLibrary; mel = unreal.MaterialEditingLibrary
@@ -29,24 +29,25 @@ mel.recompile_material(mat); lib.save_loaded_asset(mat)
 
 def run(file, name, ui):
     t = unreal.AssetImportTask(); t.filename = file; t.destination_path = DEST; t.destination_name = name; t.automated = True; t.replace_existing = True; t.save = True; t.options = ui; tools.import_asset_tasks([t]); return [str(p) for p in t.get_editor_property('imported_object_paths')]
-skeleton = None
+SKELETON = DEST + '/SKM_Footballer_Home_Skeleton'      # named after the body it first came with. Every clip is tied to it, so it stays
+skeleton = unreal.load_asset(SKELETON) if lib.does_asset_exist(SKELETON) else None
 ONLY = [n for n in os.environ.get('JF_ONLY', '').split(',') if n]      # just these clips, leaving the bodies alone
-if ONLY: skeleton = unreal.load_asset(DEST + '/SKM_Footballer_Home').skeleton
-for who in () if ONLY else ('Home', 'Away'):
+for file in () if ONLY else sorted(glob.glob(SRC + '/SKM_*.fbx')):
+    name = os.path.splitext(os.path.basename(file))[0]
     ui = unreal.FbxImportUI(); ui.automated_import_should_detect_type = False; ui.import_mesh = True; ui.import_as_skeletal = True; ui.mesh_type_to_import = unreal.FBXImportType.FBXIT_SKELETAL_MESH; ui.import_animations = False; ui.import_materials = False; ui.import_textures = False; ui.create_physics_asset = False
     d = ui.skeletal_mesh_import_data
     for k, v in dict(import_morph_targets=True, use_t0_as_ref_pose=False, normal_import_method=unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS, import_meshes_in_bone_hierarchy=False).items():
         try: d.set_editor_property(k, v)
         except Exception as e: print('JF option', k, 'not settable:', str(e)[:90])
     if skeleton: ui.skeleton = skeleton
-    print('JF', who, run('%s/SKM_Footballer_%s.fbx' % (SRC, who), 'SKM_Footballer_' + who, ui))
-    mesh = unreal.load_asset('%s/SKM_Footballer_%s' % (DEST, who)); skeleton = mesh.skeleton
+    run(file, name, ui); mesh = unreal.load_asset(DEST + '/' + name); skeleton = skeleton or mesh.skeleton
     parts = list(mesh.materials)
-    for m in parts: m.set_editor_property('material_slot_name', str(m.material_slot_name).split('_')[-1]); m.set_editor_property('material_interface', mat)
+    for m in parts: m.set_editor_property('material_interface', mat)
     mesh.set_editor_property('materials', parts); b = mesh.get_bounds()
-    print('JF mesh', who, 'origin', b.origin, 'extent', b.box_extent, 'slots', [str(m.material_slot_name) for m in mesh.materials], 'morphs', [str(m.get_name()) for m in mesh.morph_targets])
+    print('JF part %-20s z %.0f..%.0f slots %s morphs %s' % (name, b.origin.z - b.box_extent.z, b.origin.z + b.box_extent.z, [str(m.material_slot_name) for m in mesh.materials], [str(m.get_name()) for m in mesh.morph_targets]))
     lib.save_loaded_asset(mesh)
-lib.save_loaded_asset(skeleton); print('JF skeleton', skeleton.get_path_name())
+if not lib.does_asset_exist(SKELETON): lib.save_loaded_asset(skeleton)      # saving it again would unsettle every clip
+print('JF skeleton', skeleton.get_path_name())
 for f in sorted(glob.glob(SRC + '/A_*.fbx')):
     name = os.path.splitext(os.path.basename(f))[0]
     if ONLY and name not in ONLY: continue

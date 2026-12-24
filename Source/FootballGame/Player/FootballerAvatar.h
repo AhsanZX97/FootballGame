@@ -1,13 +1,16 @@
 #pragma once
 
 #include "Components/SkeletalMeshComponent.h"
-#include "Core/FootballTypes.h"
 #include "CoreMinimal.h"
+#include "Locker/Appearance.h"
 #include "Player/FootballerClips.h"
+#include "Player/FootballerStyling.h"
 #include "FootballerAvatar.generated.h"
 
 class UAnimSequence;
 class UFootballerAnimInstance;
+class UStaticMeshComponent;
+enum class EWardrobe : uint8;
 
 /** What the body is doing this frame, apart from one-off moves. */
 struct FAvatarMotion
@@ -30,7 +33,11 @@ struct FAvatarMotion
 	bool bBackToAim = false;
 };
 
-/** The footballer you see. Works out which clips to play from what the player is doing. Never affects the rules. */
+/**
+ * The footballer you see. Works out which clips to play from what the player is doing. Never affects the rules.
+ * This component is the head, which everything else moves with: clothes bend with its bones, and hair, hats and
+ * the rest hang from them.
+ */
 UCLASS(ClassGroup = (Football))
 class FOOTBALLGAME_API UFootballerAvatar : public USkeletalMeshComponent
 {
@@ -39,7 +46,18 @@ class FOOTBALLGAME_API UFootballerAvatar : public USkeletalMeshComponent
 public:
 	UFootballerAvatar();
 
-	void Build(EFootballTeam Team);
+	void Build(const FAppearance& Look);
+
+	/** Changes into another look. Cheap enough to do every frame while somebody drags a slider. */
+	void Wear(const FAppearance& Look);
+	const FAppearance& GetWorn() const { return Worn; }
+
+	/** Lays a see-through material over the whole footballer. Null takes it off. */
+	void Cover(UMaterialInterface* Material);
+
+	/** The clothes, and the things that hang from bones, that are on at the moment. */
+	TArray<USkeletalMeshComponent*> GetClothes() const;
+	TArray<UStaticMeshComponent*> GetPieces() const;
 
 	/** Acts out a move at once. None drops whatever is playing. */
 	void Play(EAvatarAction NewAction, double Foot = 1.0);
@@ -77,8 +95,24 @@ private:
 
 	const UAnimSequence* Find(FName Clip) const;
 
+	void WearClothes(const FAppearance& Look);
+	void WearHair(const FAppearance& Look);
+	void WearItems(TConstArrayView<FWornItem> Items, EWardrobe Kind);
+	void DrawFace(const FExpression& Expression);
+	void SpreadCover();
+
+	/** Puts a model in one of the places for them, or takes it out if there is no model. Returns it if there is one. */
+	USkeletalMeshComponent* PutOn(FName Place, USkeletalMesh* Model);
+	UStaticMeshComponent* Hang(FName Place, UStaticMesh* Model, FName Bone, const FTransform& Where);
+
 	UPROPERTY() TMap<FName, TObjectPtr<UAnimSequence>> Clips;
 	UPROPERTY() TObjectPtr<UFootballerAnimInstance> Pose;
+
+	/** By the place they are worn. */
+	UPROPERTY() TMap<FName, TObjectPtr<USkeletalMeshComponent>> Clothes;
+	UPROPERTY() TMap<FName, TObjectPtr<UStaticMeshComponent>> Pieces;
+	UPROPERTY() TObjectPtr<UMaterialInterface> Covering;
+	UPROPERTY() FAppearance Worn;
 
 	FMove Current;
 	FMove Previous;
@@ -105,6 +139,6 @@ private:
 	double StrikeFoot = 1.0;
 	bool bOverhead = false;
 	bool bWasAirborne = false;
-	FRotator Look = FRotator::ZeroRotator;
-	TMap<FName, double> Face;
+	FRotator Gaze = FRotator::ZeroRotator;
+	FExpression Face;
 };

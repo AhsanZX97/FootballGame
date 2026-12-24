@@ -1,4 +1,5 @@
 #include "Core/FootballLook.h"
+#include "Components/MeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -55,18 +56,49 @@ UMaterialInstanceDynamic* FootballLook::Paint(UObject* Outer, const FLinearColor
 	return Material;
 }
 
-UMaterialInstanceDynamic* FootballLook::Cloth(UObject* Outer, const FLinearColor& Colour, float Roughness, TOptional<FLinearColor> Stripe)
+UMaterialInstanceDynamic* FootballLook::Coat(UMeshComponent& Mesh, FName Slot, ECoat Coat)
 {
-	/** Lifts the players' own colours out of the green light coming off the grass. */
-	constexpr float Fill = 0.2f;
+	const int32 Index = Mesh.GetMaterialIndex(Slot);
+	if (Index == INDEX_NONE)
+	{
+		return nullptr;
+	}
+	const auto Base = [Coat]()
+	{
+		switch (Coat)
+		{
+		case ECoat::Kit: return LoadMaterial(TEXT("/Game/Materials/M_Kit.M_Kit"));
+		case ECoat::Face: return LoadMaterial(TEXT("/Game/Materials/M_Face.M_Face"));
+		case ECoat::Item: return LoadMaterial(TEXT("/Game/Materials/M_Item.M_Item"));
+		case ECoat::Hair: return LoadMaterial(TEXT("/Game/Materials/M_Hair.M_Hair"));
+		default: return LoadMaterial(TEXT("/Game/Materials/M_Footballer.M_Footballer"));
+		}
+	}();
+	UMaterialInstanceDynamic* Paint = Cast<UMaterialInstanceDynamic>(Mesh.GetMaterial(Index));
+	if (!Paint || Paint->Parent != Base)
+	{
+		/** Lifts the players' own colours out of the green light coming off the grass. */
+		constexpr float Fill = 0.2f;
 
-	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(LoadMaterial(TEXT("/Game/Materials/M_Footballer.M_Footballer")), Outer);
-	Material->SetScalarParameterValue(TEXT("Glow"), Fill);
-	Material->SetVectorParameterValue(TEXT("Colour"), Colour);
-	Material->SetVectorParameterValue(TEXT("Accent"), Stripe.Get(Colour));
-	Material->SetScalarParameterValue(TEXT("Stripes"), Stripe.IsSet() ? 1.f : 0.f);
-	Material->SetScalarParameterValue(TEXT("Roughness"), Roughness);
-	return Material;
+		Paint = UMaterialInstanceDynamic::Create(Base, &Mesh);
+		Paint->SetScalarParameterValue(TEXT("Glow"), Fill);
+		Mesh.SetMaterial(Index, Paint);
+	}
+	return Paint;
+}
+
+void FootballLook::Dye(UMeshComponent& Mesh, FName Slot, const FLinearColor& Colour, float Roughness)
+{
+	if (UMaterialInstanceDynamic* Paint = Coat(Mesh, Slot, ECoat::Plain))
+	{
+		Paint->SetVectorParameterValue(TEXT("Colour"), Colour);
+		Paint->SetScalarParameterValue(TEXT("Roughness"), Roughness);
+	}
+}
+
+UMaterialInstanceDynamic* FootballLook::FaceIcon()
+{
+	return UMaterialInstanceDynamic::Create(LoadMaterial(TEXT("/Game/Materials/M_FaceIcon.M_FaceIcon")), GetTransientPackage());
 }
 
 UMaterialInstanceDynamic* FootballLook::Glass(UObject* Outer, const FLinearColor& Colour, float Opacity)

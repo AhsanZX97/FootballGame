@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "FootballGame.h"
 #include "Kismet/GameplayStatics.h"
+#include "Locker/LockerSave.h"
 #include "Misc/App.h"
 #include "Player/FootballCamera.h"
 #include "Player/Footballer.h"
@@ -45,8 +46,9 @@ void AFootballMatch::StartPlay()
 	LoadSounds();
 
 	Ball = GetWorld()->SpawnActor<AMatchBall>();
-	Home = SpawnPlayer(EFootballTeam::Home);
-	Away = SpawnPlayer(EFootballTeam::Away);
+	const FAppearance Look = ULockerSave::Load()->Worn;
+	Home = SpawnPlayer(EFootballTeam::Home, Look);
+	Away = SpawnPlayer(EFootballTeam::Away, Looks::RivalOf(Look));
 	Home->SetRival(Away);
 	Away->SetRival(Home);
 
@@ -79,14 +81,14 @@ void AFootballMatch::StartPlay()
 	}
 }
 
-AFootballer* AFootballMatch::SpawnPlayer(EFootballTeam Team)
+AFootballer* AFootballMatch::SpawnPlayer(EFootballTeam Team, const FAppearance& Look)
 {
 	FActorSpawnParameters Parameters;
 	Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	const FVector Start(-Football::AttackSign(Team) * 600.0, 0.0, 100.0);
 
 	AFootballer* Player = GetWorld()->SpawnActor<AFootballer>(Start, FRotator::ZeroRotator, Parameters);
-	Player->Setup(Team, Ball);
+	Player->Setup(Team, Ball, Look);
 	Player->OnSuperJump.AddUObject(this, &AFootballMatch::OnSuperJump);
 	Player->OnTrampled.AddUObject(this, &AFootballMatch::OnTrampled);
 	Ball->AddPlayer(Player);

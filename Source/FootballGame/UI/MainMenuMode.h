@@ -6,7 +6,11 @@
 #include "MainMenuMode.generated.h"
 
 class AMainMenuStage;
+class APictureBooth;
+class FLockerSession;
+class SLocker;
 class SMainMenu;
+class ULockerSave;
 class UTexture2D;
 
 /** Puts the main menu on screen and carries out what is chosen on it. */
@@ -21,6 +25,10 @@ public:
 	void OpenMenu(AMainMenuStage* InStage);
 	TSharedPtr<SMainMenu> GetMenu() const { return Menu; }
 
+	/** Null unless it is open. */
+	TSharedPtr<SLocker> GetLocker() const { return Locker; }
+	AMainMenuStage* GetStage() const { return Stage; }
+
 	virtual void PlayerTick(float DeltaTime) override;
 
 protected:
@@ -28,17 +36,26 @@ protected:
 
 private:
 	void PlayMatch();
+	void OpenLocker();
+	void CloseLocker();
+	void ShowOnScreen(const TSharedRef<SWidget>& Widget);
 	void ExitGame();
 
 	UPROPERTY() TObjectPtr<UTexture2D> Logo;
 	UPROPERTY() TObjectPtr<AMainMenuStage> Stage;
+	UPROPERTY() TObjectPtr<APictureBooth> Booth;
 	TSharedPtr<SMainMenu> Menu;
+
+	TSharedPtr<SLocker> Locker;
+	TSharedPtr<FLockerSession> Session;
+
+	/** The change to the look that the player on stage was last dressed for. */
+	uint32 DressedFor = 0;
 };
 
 /**
- * Shows the main menu on the arena map instead of a match. The game does not start here yet: open the map
- * with ?game=Menu to see it. To make it the first thing players see, set GlobalDefaultGameMode in
- * Config/DefaultEngine.ini to this class.
+ * Shows the main menu on the arena map instead of a match. The game starts here, because GlobalDefaultGameMode in
+ * Config/DefaultEngine.ini is set to this class.
  */
 UCLASS()
 class FOOTBALLGAME_API AMainMenuMode : public AGameModeBase

@@ -3,8 +3,6 @@
 #include "CoreMinimal.h"
 
 class UAnimSequence;
-class USkeletalMesh;
-enum class EFootballTeam : uint8;
 
 /** One-off moves a footballer can act out. */
 enum class EAvatarAction : uint8
@@ -23,7 +21,7 @@ enum class EAvatarAction : uint8
 	Despair
 };
 
-/** Finds the footballers' models and animation. */
+/** Finds the footballers' animation. */
 namespace FootballerClips
 {
 	/** Every clip that is not a one-off move. */
@@ -33,5 +31,4 @@ namespace FootballerClips
 	FOOTBALLGAME_API FName ForAction(EAvatarAction Action, double Foot);
 
 	FOOTBALLGAME_API UAnimSequence* Load(FName Clip);
-	FOOTBALLGAME_API USkeletalMesh* LoadBody(EFootballTeam Team);
 }

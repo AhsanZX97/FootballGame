@@ -1,4 +1,4 @@
-"""Writes one FBX per footballer and one per clip."""
+"""Writes one FBX per part of the footballer and one per clip."""
 import bpy, sys, os
 out = sys.argv[-1] + '/out'; os.makedirs(out, exist_ok=True); sc = bpy.context.scene; arm = bpy.data.objects['Armature']
 common = dict(use_selection=True, global_scale=1.0, apply_unit_scale=True, apply_scale_options='FBX_SCALE_NONE', axis_forward='-Z', axis_up='Y', add_leaf_bones=False, use_armature_deform_only=False, use_mesh_modifiers=False, mesh_smooth_type='FACE', path_mode='STRIP')

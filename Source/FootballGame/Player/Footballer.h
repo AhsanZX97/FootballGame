@@ -11,6 +11,7 @@
 
 class AMatchBall;
 class UFootballerAvatar;
+struct FAppearance;
 enum class EAvatarAction : uint8;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnSuperJump, AFootballer*);
@@ -28,7 +29,7 @@ class FOOTBALLGAME_API AFootballer : public ACharacter
 public:
 	explicit AFootballer(const FObjectInitializer& ObjectInitializer);
 
-	void Setup(EFootballTeam InTeam, AMatchBall* InBall);
+	void Setup(EFootballTeam InTeam, AMatchBall* InBall, const FAppearance& Look);
 	void SetRival(AFootballer* InRival) { Rival = InRival; }
 	void SetIntent(const FFootballerIntent& NewIntent) { Intent = NewIntent; }
 	void SetStyleChain(int32 Value) { StyleChain = Value; }

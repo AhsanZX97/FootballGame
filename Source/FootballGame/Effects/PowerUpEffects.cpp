@@ -38,7 +38,7 @@ namespace
 		return FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0) * Radius * FMath::Sqrt(FMath::FRand());
 	}
 
-	void Prepare(UStaticMeshComponent* Shape, USceneComponent* Parent)
+	void Prepare(UMeshComponent* Shape, USceneComponent* Parent)
 	{
 		Shape->SetupAttachment(Parent);
 		Shape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -110,19 +110,39 @@ void APowerUpEffects::Dress(FPowerUpOutfit& Outfit, AFootballer* Player)
 
 	for (int32 Index = 0; Index < AfterimageCount; ++Index)
 	{
-		FAfterimage& Image = Outfit.Afterimages.AddDefaulted_GetRef();
-		Image.Paint = FootballLook::Aura(this, FootballLook::PowerUpColour(EPowerUp::Turbo), 2.2f, 0.35f, 0.8f);
-		Image.Body = NewObject<UPoseableMeshComponent>(this);
-		Image.Body->SetupAttachment(RootComponent);
-		Image.Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Image.Body->SetCastShadow(false);
-		Image.Body->SetSkinnedAssetAndUpdate(Player->GetAvatar()->GetSkeletalMeshAsset());
-		for (int32 Slot = 0; Slot < Image.Body->GetNumMaterials(); ++Slot)
+		MakeAfterimage(Outfit.Afterimages.AddDefaulted_GetRef(), *Player);
+	}
+}
+
+void APowerUpEffects::MakeAfterimage(FAfterimage& Image, const AFootballer& Player)
+{
+	Image.Paint = FootballLook::Aura(this, FootballLook::PowerUpColour(EPowerUp::Turbo), 2.2f, 0.35f, 0.8f);
+	const auto Ready = [this, &Image](UMeshComponent& Part)
+	{
+		Prepare(&Part, RootComponent);
+		for (int32 Slot = 0; Slot < Part.GetNumMaterials(); ++Slot)
 		{
-			Image.Body->SetMaterial(Slot, Image.Paint);
+			Part.SetMaterial(Slot, Image.Paint);
 		}
-		Image.Body->SetVisibility(false);
-		Image.Body->RegisterComponent();
+		Part.SetVisibility(false);
+		Part.RegisterComponent();
+	};
+
+	TArray<USkeletalMeshComponent*> Bending = Player.GetAvatar()->GetClothes();
+	Bending.Insert(Player.GetAvatar(), 0);
+	for (const USkeletalMeshComponent* Part : Bending)
+	{
+		UPoseableMeshComponent* Body = NewObject<UPoseableMeshComponent>(this);
+		Body->SetSkinnedAssetAndUpdate(Part->GetSkeletalMeshAsset());
+		Ready(*Body);
+		Image.Bodies.Add(Body);
+	}
+	for (const UStaticMeshComponent* Part : Player.GetAvatar()->GetPieces())
+	{
+		UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
+		Piece->SetStaticMesh(Part->GetStaticMesh());
+		Ready(*Piece);
+		Image.Pieces.Add(Piece);
 	}
 }
 
@@ -252,7 +272,7 @@ void APowerUpEffects::TickAura(FPowerUpOutfit& Outfit)
 	const bool bFlashedOff = Worn && Worn->TimeLeft < WarningTime && FMath::Frac(Worn->TimeLeft * WarningRate) < 0.4;
 	if (!Worn || bFlashedOff)
 	{
-		Outfit.Player->GetAvatar()->SetOverlayMaterial(nullptr);
+		Outfit.Player->GetAvatar()->Cover(nullptr);
 		return;
 	}
 	const double Pulse = 0.5 + 0.5 * FMath::Sin(Now * PulseRate);
@@ -260,7 +280,7 @@ void APowerUpEffects::TickAura(FPowerUpOutfit& Outfit)
 	Outfit.Aura->SetScalarParameterValue(TEXT("Glow"), static_cast<float>(2.2 + 1.6 * Pulse));
 	Outfit.Aura->SetScalarParameterValue(TEXT("Fill"), 0.06 + 0.08 * Pulse);
 	Outfit.Aura->SetScalarParameterValue(TEXT("Rim"), 1.1f);
-	Outfit.Player->GetAvatar()->SetOverlayMaterial(Outfit.Aura);
+	Outfit.Player->GetAvatar()->Cover(Outfit.Aura);
 }
 
 void APowerUpEffects::TickIce(FPowerUpOutfit& Outfit, double DeltaTime)
@@ -369,13 +389,28 @@ void APowerUpEffects::TickAfterimages(FPowerUpOutfit& Outfit, double DeltaTime)
 	{
 		Outfit.SinceAfterimage = 0.0;
 		Oldest->Age = 0.0;
-		Oldest->Body->SetWorldTransform(Player.GetAvatar()->GetComponentTransform());
-		Oldest->Body->CopyPoseFromSkeletalComponent(Player.GetAvatar());
+		for (UPoseableMeshComponent* Body : Oldest->Bodies)
+		{
+			Body->SetWorldTransform(Player.GetAvatar()->GetComponentTransform());
+			Body->CopyPoseFromSkeletalComponent(Player.GetAvatar());
+		}
+		const TArray<UStaticMeshComponent*> Worn = Player.GetAvatar()->GetPieces();
+		for (int32 Index = 0; Index < FMath::Min(Worn.Num(), Oldest->Pieces.Num()); ++Index)
+		{
+			Oldest->Pieces[Index]->SetWorldTransform(Worn[Index]->GetComponentTransform());
+		}
 	}
 	for (FAfterimage& Image : Outfit.Afterimages)
 	{
 		const double Left = 1.0 - Image.Age / AfterimageLife;
-		Image.Body->SetVisibility(Left > 0.0);
+		for (UPoseableMeshComponent* Body : Image.Bodies)
+		{
+			Body->SetVisibility(Left > 0.0);
+		}
+		for (UStaticMeshComponent* Piece : Image.Pieces)
+		{
+			Piece->SetVisibility(Left > 0.0);
+		}
 		Image.Paint->SetScalarParameterValue(TEXT("Opacity"), FMath::Max(0.0, Left) * 0.6);
 	}
 

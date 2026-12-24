@@ -4,9 +4,13 @@
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Locker/LockerSave.h"
+#include "Locker/LockerSession.h"
 #include "Match/FootballMatch.h"
+#include "UI/Locker.h"
 #include "UI/MainMenu.h"
 #include "UI/MainMenuStage.h"
+#include "UI/PictureBooth.h"
 
 AMainMenuController::AMainMenuController()
 {
@@ -23,28 +27,77 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage)
 	SAssignNew(Menu, SMainMenu)
 		.Logo(Logo)
 		.OnPlay_UObject(this, &AMainMenuController::PlayMatch)
+		.OnCustomize_UObject(this, &AMainMenuController::OpenLocker)
 		.OnExit_UObject(this, &AMainMenuController::ExitGame);
-	GetWorld()->GetGameViewport()->AddViewportWidgetContent(Menu.ToSharedRef());
+	ShowOnScreen(Menu.ToSharedRef());
+}
+
+void AMainMenuController::ShowOnScreen(const TSharedRef<SWidget>& Widget)
+{
+	GetWorld()->GetGameViewport()->AddViewportWidgetContent(Widget);
 
 	FInputModeUIOnly InputMode;
-	InputMode.SetWidgetToFocus(Menu);
+	InputMode.SetWidgetToFocus(Widget);
 	SetInputMode(InputMode);
+}
+
+void AMainMenuController::OpenLocker()
+{
+	ULockerSave* Save = ULockerSave::Load();
+	Session = MakeShared<FLockerSession>(Save->Worn);
+	DressedFor = Session->GetRevision();
+	if (!Booth)
+	{
+		Booth = GetWorld()->SpawnActor<APictureBooth>();
+	}
+
+	GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Menu.ToSharedRef());
+	SAssignNew(Locker, SLocker)
+		.Session(Session)
+		.Save(Save)
+		.Pictures(Booth)
+		.OnView_UObject(Stage.Get(), &AMainMenuStage::Show)
+		.OnTurn_UObject(Stage.Get(), &AMainMenuStage::Turn)
+		.OnZoom_UObject(Stage.Get(), &AMainMenuStage::Zoom)
+		.OnSpin_UObject(Stage.Get(), &AMainMenuStage::SetSpinning)
+		.OnClosed_UObject(this, &AMainMenuController::CloseLocker);
+	ShowOnScreen(Locker.ToSharedRef());
+}
+
+void AMainMenuController::CloseLocker()
+{
+	GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Locker.ToSharedRef());
+	Locker.Reset();
+	Session.Reset();
+
+	Stage->Show(EStageView::Menu);
+	Stage->Dress(ULockerSave::Load()->Worn);
+	ShowOnScreen(Menu.ToSharedRef());
 }
 
 void AMainMenuController::EndPlay(const EEndPlayReason::Type Reason)
 {
 	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-	if (Menu && Viewport)
+	for (const TSharedPtr<SWidget>& Widget : {TSharedPtr<SWidget>(Menu), TSharedPtr<SWidget>(Locker)})
 	{
-		Viewport->RemoveViewportWidgetContent(Menu.ToSharedRef());
+		if (Widget && Viewport)
+		{
+			Viewport->RemoveViewportWidgetContent(Widget.ToSharedRef());
+		}
 	}
 	Menu.Reset();
+	Locker.Reset();
 	Super::EndPlay(Reason);
 }
 
 void AMainMenuController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	if (Session && DressedFor != Session->GetRevision())
+	{
+		DressedFor = Session->GetRevision();
+		Stage->Dress(Session->Get());
+	}
 
 	FVector Origin;
 	FVector Direction;

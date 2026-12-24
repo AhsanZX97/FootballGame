@@ -24,6 +24,7 @@ public:
 		/** Slate does not keep this alive, so the owner has to. */
 		SLATE_ARGUMENT(UTexture2D*, Logo)
 		SLATE_EVENT(FSimpleDelegate, OnPlay)
+		SLATE_EVENT(FSimpleDelegate, OnCustomize)
 		SLATE_EVENT(FSimpleDelegate, OnExit)
 	SLATE_END_ARGS()
 

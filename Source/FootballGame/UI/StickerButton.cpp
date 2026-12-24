@@ -17,19 +17,35 @@ namespace
 	constexpr float ShadowDrop = 9.f;
 	constexpr float FaceInset = EdgeWidth + OutlineWidth;
 	constexpr float FaceRadius = CornerRadius - FaceInset;
+}
 
-	/** Nothing drawn and no padding of its own, because the sticker does all of that. */
-	const FButtonStyle& BlankStyle()
+const FButtonStyle& StickerLook::BlankStyle()
+{
+	static const FButtonStyle Style = FButtonStyle()
+		.SetNormal(FSlateNoResource())
+		.SetHovered(FSlateNoResource())
+		.SetPressed(FSlateNoResource())
+		.SetDisabled(FSlateNoResource())
+		.SetNormalPadding(FMargin(0.f))
+		.SetPressedPadding(FMargin(0.f));
+	return Style;
+}
+
+TSharedRef<SWidget> StickerLook::Lettering(const FText& Text, int32 Size, const FLinearColor& Colour, const FLinearColor& Outline)
+{
+	/** Thickening each letter with an outline of its own colour rounds its corners off, like the lettering in the logo. */
+	const int32 Rounding = FMath::Max(1, Size / 14);
+	const int32 InkWidth = Rounding + Size / 7;
+
+	const auto Layer = [&Text, Size](const FLinearColor& Tint, int32 Width)
 	{
-		static const FButtonStyle Style = FButtonStyle()
-			.SetNormal(FSlateNoResource())
-			.SetHovered(FSlateNoResource())
-			.SetPressed(FSlateNoResource())
-			.SetDisabled(FSlateNoResource())
-			.SetNormalPadding(FMargin(0.f))
-			.SetPressedPadding(FMargin(0.f));
-		return Style;
-	}
+		FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", Size, FFontOutlineSettings(Width, Tint));
+		Font.LetterSpacing = 130;
+		return SNew(STextBlock).Text(Text).Font(Font).ColorAndOpacity(Tint);
+	};
+	return SNew(SOverlay)
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[Layer(Outline, InkWidth)]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[Layer(Colour, Rounding)];
 }
 
 void SStickerButton::Construct(const FArguments& Args)
@@ -43,7 +59,7 @@ void SStickerButton::Construct(const FArguments& Args)
 
 	const FSimpleDelegate Chosen = Args._OnChosen;
 	SButton::Construct(SButton::FArguments()
-		.ButtonStyle(&BlankStyle())
+		.ButtonStyle(&StickerLook::BlankStyle())
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		.ContentPadding(FMargin(0.f, 0.f, 0.f, LipHeight * 0.5f)) // Slate centres content, then moves it by the whole padding.
@@ -54,28 +70,11 @@ void SStickerButton::Construct(const FArguments& Args)
 		})
 		[
 			SAssignNew(Label, SOverlay)
-			+ SOverlay::Slot()[MakeLabel(Args._Label, Args._FontSize)]
+			+ SOverlay::Slot()[StickerLook::Lettering(Args._Label, Args._FontSize, Paint.Label, Paint.LabelOutline)]
 		]);
 
 	SetCanTick(true);
 	SetRenderTransformPivot(FVector2D(0.5, 0.5));
-}
-
-TSharedRef<SWidget> SStickerButton::MakeLabel(const FText& Text, int32 Size) const
-{
-	/** Thickening each letter with an outline of its own colour rounds its corners off, like the lettering in the logo. */
-	const int32 Rounding = FMath::Max(1, Size / 14);
-	const int32 InkWidth = Rounding + Size / 7;
-
-	const auto Layer = [&Text, Size](const FLinearColor& Colour, int32 Width)
-	{
-		FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle("Bold", Size, FFontOutlineSettings(Width, Colour));
-		Font.LetterSpacing = 130;
-		return SNew(STextBlock).Text(Text).Font(Font).ColorAndOpacity(Colour);
-	};
-	return SNew(SOverlay)
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[Layer(Paint.LabelOutline, InkWidth)]
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)[Layer(Paint.Label, Rounding)];
 }
 
 void SStickerButton::Tick(const FGeometry& Geometry, const double CurrentTime, const float DeltaTime)

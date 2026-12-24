@@ -76,6 +76,7 @@ BEGIN_DEFINE_SPEC(FMainMenuSpec, "JustFootball.MainMenu",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 	int32 Plays = 0;
 	int32 Exits = 0;
+	int32 Customizes = 0;
 	TSharedPtr<SMainMenu> Menu;
 
 	void PressEnterOn(EMainMenuButton Button)
@@ -92,8 +93,10 @@ void FMainMenuSpec::Define()
 	{
 		Plays = 0;
 		Exits = 0;
+		Customizes = 0;
 		SAssignNew(Menu, SMainMenu)
 			.OnPlay_Lambda([this]() { ++Plays; })
+			.OnCustomize_Lambda([this]() { ++Customizes; })
 			.OnExit_Lambda([this]() { ++Exits; });
 	});
 	AfterEach([this]() { Menu.Reset(); });
@@ -112,11 +115,11 @@ void FMainMenuSpec::Define()
 		TestEqual("exits", Exits, 1);
 	});
 
-	It("greys out Customize and nothing else", [this]()
+	It("opens the locker when Customize is pressed", [this]()
 	{
-		TestTrue("play", Menu->GetButton(EMainMenuButton::Play)->IsEnabled());
-		TestFalse("customize", Menu->GetButton(EMainMenuButton::Customize)->IsEnabled());
-		TestTrue("exit", Menu->GetButton(EMainMenuButton::Exit)->IsEnabled());
+		PressEnterOn(EMainMenuButton::Customize);
+		TestEqual("customizes", Customizes, 1);
+		TestEqual("plays", Plays, 0);
 	});
 }
 
@@ -149,15 +152,13 @@ bool FPlayMenuTest::RunTest(const FString&)
 		}
 
 		const TSharedRef<SWidget> Play = Menu->GetButton(EMainMenuButton::Play);
-		const TSharedRef<SWidget> Exit = Menu->GetButton(EMainMenuButton::Exit);
+		const TSharedRef<SWidget> Customize = Menu->GetButton(EMainMenuButton::Customize);
 		TestTrue("Play Now is picked to start with", Play->HasKeyboardFocus());
 		Tap(EKeys::Down);
-		TestTrue("down skips Customize and picks Exit", Exit->HasKeyboardFocus());
+		TestTrue("down picks Customize", Customize->HasKeyboardFocus());
 		Tap(EKeys::Up);
 		TestTrue("up goes back to Play Now", Play->HasKeyboardFocus());
 
-		Click(*Menu->GetButton(EMainMenuButton::Customize));
-		TestTrue("clicking Customize does nothing", FindMenu() == Menu && Play->HasKeyboardFocus());
 		Capture(TEXT("menu"));
 		return true;
 	}));
