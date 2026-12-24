@@ -1,0 +1,59 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Just Football: 1v1 cage football in Unreal Engine 5.9, inspired by *Just Volleyball*. The cursor aims every touch, and three different tricks in one possession make the next goal a Golazo, worth 2. One C++ module (`Source/FootballGame`), no Blueprints.
+
+## Commands
+
+PowerShell, from the repo root. The build fails with "Unable to build while Live Coding is active" if the editor is open: ask the user to close it rather than killing it. Tests run fine alongside it.
+
+```powershell
+$ue = 'C:\Program Files\Epic Games\UE_5.9\Engine'
+$proj = "$PWD\FootballGame.uproject"
+$cmd = "$ue\Binaries\Win64\UnrealEditor-Cmd.exe"
+
+# Build
+& "$ue\Build\BatchFiles\Build.bat" FootballGameEditor Win64 Development "-Project=$proj" -WaitMutex
+
+# Logic tests, headless (~15 s). Join filters with +; a filter can be a group or one full test name
+& $cmd $proj "-ExecCmds=Automation RunTests JustFootball.Gait+JustFootball.TouchSolver;Quit" -unattended -nullrhi -nosplash -nosound "-abslog=$PWD\Saved\Logs\test.log" | Out-Null
+
+# Play tests (~40 s): the real map driven through simulated keys and mouse. Need -game and rendering
+& $cmd $proj /Game/Maps/Arena1v1 -game "-ExecCmds=Automation RunTests JustFootball.Play;Quit" -unattended -nosplash -nosound -RenderOffScreen -windowed -ResX=1600 -ResY=900 -UseFixedTimeStep -FPS=60 "-JFShots=$($PWD.Path -replace '\\','/')/Saved/Shots" "-abslog=$PWD\Saved\Logs\play.log" | Out-Null
+
+# Results
+Select-String Saved\Logs\*.log -Pattern 'Test Completed\. Result=|LogAutomationController: Error'
+```
+
+- `JustFootball` on its own runs every logic test. Play tests only run with `-game`.
+- `-JFShots` is optional and saves screenshots at the key moments of each play test. It has to be a forward-slash path.
+- AI vs AI: open `/Game/Maps/Arena1v1?Autoplay` with `-game`. It rematches forever, so the process has to be stopped. Add `-LogCmds="LogJustFootball Verbose"` to log every touch. After gameplay changes, compare runs at `-UseFixedTimeStep -FPS=30` and `-FPS=120`: frame-rate-dependent bugs have happened here before.
+
+## Architecture
+
+**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FFootballBrain`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
+
+**One frame of play:**
+1. `AFootballPlayerController` (human) or `AFootballAIController` → `FFootballBrain` (AI) fills an `FFootballerIntent`. This is the only way to control a player, so the AI gets no abilities a human lacks. Keep it that way.
+2. `AFootballer` turns the intent into movement, charge meters, lunges and dribbling. Releasing strike or flick opens a short swing window; if the ball comes within reach, `TouchSolver` turns the context (aim, facing, charge, move keys, ball height) into velocity, spin and style moves.
+3. `AMatchBall::Strike` applies that and broadcasts `OnTouched`, `OnBounced`, `OnNutmeg` and `OnGoal`.
+4. `AFootballMatch` (the game mode) listens, drives `FMatchRules` and `FStyleChain`, and owns sounds, popups, headlines and slow motion. `AFootballHUD` only reads from it.
+
+**The ball is not a Chaos body.** `BallPhysics` steps it at 240 Hz, and the same code solves launches onto the cursor (`SolveLaunch`), predicts landings and lets the AI and lunges look ahead. A change to flight or bounce belongs there, or aiming and prediction will disagree with what the ball does.
+
+**Tuning** lives in `UJustFootballSettings` (Project Settings > Game > Just Football). Units are cm and seconds. Home attacks +X; use `Football::AttackSign` rather than assuming a direction.
+
+**Characters.** `UFootballerAvatar` is purely visual and must never affect the rules. There is no animation blueprint: each frame it stacks `FPoseLayer`s (running, stances, one-off moves), which `UFootballerAnimInstance` blends on a worker thread. The ball leaves on the frame a move starts, so strike clips must reach contact about 0.06 s in; the `FootballerClips` spec checks the ground strikes and the volley.
+
+**Content is loaded by path from C++**, as are the materials, sounds and clips. A new content folder needs a `DirectoriesToAlwaysCook` entry in `Config/DefaultGame.ini`, or it will be missing from packaged builds. The arena, HUD and input mappings are built in code; the map only holds the arena actor and lighting.
+
+## Repo rules
+
+- Binaries (`.uasset`, `.umap`, `.blend`, ...) are in Git LFS.
+- The repo is public. The idle, walk, jog and sprint clips, `mocap.npz` and `Art/Footballer/local/` are adapted from Epic's motion capture, so they are gitignored and exist only on the owner's machine. Never commit or delete them. Without them, running is not animated and the clip tests fail.
+- Leave `SecurityToken=` empty in `Config/DefaultEngine.ini`. If the line is removed, the editor generates a token and writes it back.
+
+## Rebuilding the characters
+
+`Art/Footballer/scripts` generates both footballers with Blender 5.2 and needs `mocap.npz`. In Git Bash run `go.sh model`, `go.sh anim`, then `go.sh export`; then run `characters.ps1` to import them, which overwrites `Content/Characters/Footballer`. Body shape is in `model.py`, football moves in `moves.py`.
