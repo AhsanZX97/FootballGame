@@ -1,0 +1,22 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "{E71CACDB-4A6A-29AD-3B47-338E1850B6FF}",
+	"Category": "",
+	"Description": "Just Football: 1v1 cage football where the cursor aims every touch.",
+	"Modules": [
+		{
+			"Name": "FootballGame",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "ModelingToolsEditorMode",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
+		}
+	]
+}

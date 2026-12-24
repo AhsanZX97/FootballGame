@@ -1,0 +1,104 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Ball/BallPhysics.h"
+#include "GameFramework/Actor.h"
+#include "Player/TouchSolver.h"
+#include "MatchBall.generated.h"
+
+class AFootballer;
+class UStaticMeshComponent;
+
+/** Something a player did to the ball. */
+struct FBallTouch
+{
+	AFootballer* Player = nullptr;
+	ETouchKind Kind = ETouchKind::Body;
+	bool bPerfect = false;
+	FStyleMoves Moves;
+
+	/** Kicks and tackles are deliberate. Dribbling and being hit by the ball are not. */
+	bool bDeliberate = false;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnBallTouched, const FBallTouch&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnBallBounced, const FBallStep&);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBallNutmeg, AFootballer* /*Attacker*/, AFootballer* /*Victim*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnBallInGoal, EFootballTeam /*Scorer*/);
+
+/**
+ * The ball. It runs its own simulation instead of Chaos, so shots can be solved to land
+ * on the cursor and the AI can look ahead with exactly the same maths.
+ */
+UCLASS()
+class FOOTBALLGAME_API AMatchBall : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AMatchBall();
+
+	virtual void Tick(float DeltaTime) override;
+
+	void AddPlayer(AFootballer* Player);
+
+	/** Puts the ball down, dead, with nobody in possession. */
+	void PlaceAt(const FVector& Location);
+
+	/** A deliberate touch: the ball leaves with the solved velocity and spin. */
+	void Strike(AFootballer* Player, const FTouchResult& Touch);
+
+	/** Gently herds the ball toward Goal at up to Grip cm/s^2. */
+	void Dribble(AFootballer* Player, const FVector& Goal, double Grip, double DeltaTime);
+
+	const FBallState& GetState() const { return State; }
+	AFootballer* GetLastToucher() const { return LastToucher.Get(); }
+
+	/** Seconds since the last deliberate touch. */
+	double GetTimeSinceKick() const { return TimeSinceKick; }
+
+	bool HasLanding() const { return bHasLanding; }
+	const FVector& GetLanding() const { return Landing; }
+	double GetLandingTime() const { return LandingTime; }
+
+	/** Recent positions, newest last. */
+	const TArray<FVector>& GetTrail() const { return Trail; }
+
+	FOnBallTouched OnTouched;
+	FOnBallBounced OnBounced;
+	FOnBallNutmeg OnNutmeg;
+	FOnBallInGoal OnGoal;
+
+protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
+
+private:
+	void CollideWithPlayers();
+	void UpdateLook(double DeltaTime);
+
+	UPROPERTY(VisibleAnywhere, Category = "Ball")
+	TObjectPtr<USceneComponent> Pivot;
+
+	UPROPERTY(VisibleAnywhere, Category = "Ball")
+	TObjectPtr<UStaticMeshComponent> Skin;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> Patches;
+
+	TArray<TWeakObjectPtr<AFootballer>> Players;
+	TWeakObjectPtr<AFootballer> LastToucher;
+
+	/** A nutmegged player cannot touch the ball again until it is clear of them. */
+	TWeakObjectPtr<AFootballer> Nutmegged;
+	double NutmegTime = 0.0;
+
+	FBallState State;
+	double TimeSinceKick = 10.0;
+	bool bWallSinceKick = false;
+	bool bInGoal = false;
+
+	bool bHasLanding = false;
+	FVector Landing = FVector::ZeroVector;
+	double LandingTime = 0.0;
+	TArray<FVector> Trail;
+};

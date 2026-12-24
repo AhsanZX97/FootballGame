@@ -1,0 +1,73 @@
+# Unreal build output and caches, all recreated by the editor
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+
+# Generated project files and personal editor settings
+*.sln
+*.slnx
+*.suo
+*.sdf
+*.opensdf
+*.opendb
+*.VC.db
+*.xcodeproj
+*.xcworkspace
+.vs/
+.vsconfig
+.vscode/
+.idea/
+.claude/
+
+# Secrets: keys, certificates, credentials, local settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+*.cer
+id_rsa*
+id_ed25519*
+credentials*.json
+client_secret*.json
+service-account*.json
+secrets.*
+Config/UserEngine.ini
+Config/UserGame.ini
+Config/UserInput.ini
+# Holds the packaging encryption and signing keys, if they are ever turned on
+Config/DefaultCrypto.ini
+
+# Scratch
+__pycache__/
+*.pyc
+*.blend[0-9]*
+*.log
+*.dmp
+*.tmp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Rebuilt by Art/Footballer/scripts
+Art/Footballer/scripts/out/
+Art/Footballer/scripts/*.blend
+Art/Footballer/scripts/*.png
+
+# Adapted from Epic's motion capture, which is not ours to publish. Kept on disk only.
+Art/Footballer/local/
+Art/Footballer/scripts/mocap.npz
+Content/Characters/Footballer/A_Idle.uasset
+Content/Characters/Footballer/A_Walk_*.uasset
+Content/Characters/Footballer/A_Jog_*.uasset
+Content/Characters/Footballer/A_Sprint.uasset

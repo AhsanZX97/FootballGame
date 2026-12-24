@@ -1,0 +1,71 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Ball/BallPhysics.h"
+#include "Core/FootballTypes.h"
+#include "Core/JustFootballSettings.h"
+
+/** A footballer as the AI sees them. */
+struct FBrainPlayer
+{
+	FVector Feet = FVector::ZeroVector;
+	FVector Velocity = FVector::ZeroVector;
+	bool bAirborne = false;
+	bool bBusy = false;
+	double Stamina = 100.0;
+};
+
+struct FBrainView
+{
+	EFootballTeam Team = EFootballTeam::Away;
+	FBrainPlayer Self;
+	FBrainPlayer Rival;
+	FBallState Ball;
+
+	/** Team that touched the ball last, unset at kickoff. */
+	TOptional<EFootballTeam> Possession;
+	double Now = 0.0;
+};
+
+/** Decides what the AI footballer does. Produces the same intent a human's controls would. */
+class FOOTBALLGAME_API FFootballBrain
+{
+public:
+	explicit FFootballBrain(int32 Seed = 0) : Random(Seed) {}
+
+	FFootballerIntent Think(const FBrainView& View, const UJustFootballSettings& Settings);
+	void Reset();
+
+private:
+	/** A button the AI has committed to holding, and for how long. */
+	enum class EPlay : uint8
+	{
+		None,
+		Shoot,
+		Flick,
+		Poke,
+		Lunge
+	};
+
+	FFootballerIntent Attack(const FBrainView& View, const FVector& MeetPoint, const UJustFootballSettings& Settings);
+	FFootballerIntent Defend(const FBrainView& View, const UJustFootballSettings& Settings);
+
+	/** Reads an incoming shot and gets in its way, lunging if there is no time to run. */
+	void TrySave(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
+
+	void StartPlay(EPlay NewPlay, const FVector& Aim, double HoldTime, double Now);
+	void ContinuePlay(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
+	FVector PickShotTarget(const FBrainView& View, const UJustFootballSettings& Settings);
+
+	FRandomStream Random;
+	EPlay Play = EPlay::None;
+	FVector PlayAim = FVector::ZeroVector;
+	FVector2D PlayTilt = FVector2D::ZeroVector;
+	double PlayEnds = 0.0;
+
+	/** Until then the move keys only shape the strike just released. */
+	double FollowThroughEnds = -1.0;
+	double NextDecision = 0.0;
+	double ShotSeenAt = -1.0;
+	double WeaveSign = 1.0;
+};

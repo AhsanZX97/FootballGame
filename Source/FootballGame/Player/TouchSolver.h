@@ -1,0 +1,50 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Ball/BallPhysics.h"
+#include "Core/FootballTypes.h"
+#include "Core/JustFootballSettings.h"
+#include "Player/ChargeMeter.h"
+
+struct FTouchContext
+{
+	FBallState Ball;
+	FVector AimPoint = FVector::ZeroVector;
+	FVector Facing = FVector::ForwardVector;
+
+	/** Move keys held at contact, in world space. They shape the ball's flight. */
+	FVector2D Move = FVector2D::ZeroVector;
+
+	/** Ball centre above the player's feet. */
+	double BallHeight = 0.0;
+	bool bAirborne = false;
+	FChargeReading Charge;
+
+	/** Current style chain value, which adds power. */
+	int32 StyleChain = 0;
+};
+
+struct FTouchResult
+{
+	ETouchKind Kind = ETouchKind::Pass;
+	FVector Velocity = FVector::ZeroVector;
+	FVector Spin = FVector::ZeroVector;
+	double Knuckle = 0.0;
+	bool bPerfect = false;
+	FStyleMoves Moves;
+};
+
+/** Turns "what the player did" into "what the ball does". */
+namespace TouchSolver
+{
+	/** Turned far enough from Direction that a strike in the air goes overhead. */
+	FOOTBALLGAME_API bool HasBackTo(const FVector& Facing, const FVector& Direction);
+
+	/** Which strike this is: pass, shot, volley, header or bicycle kick. */
+	FOOTBALLGAME_API ETouchKind ClassifyStrike(const FTouchContext& Context, const FTouchTuning& Tuning);
+
+	FOOTBALLGAME_API FTouchResult Strike(const FTouchContext& Context, const FTouchTuning& Tuning, const FBallTuning& BallTuning);
+
+	/** The "set": lifts the ball toward the cursor so it can be attacked. */
+	FOOTBALLGAME_API FTouchResult Flick(const FTouchContext& Context, const FTouchTuning& Tuning, const FBallTuning& BallTuning);
+}
