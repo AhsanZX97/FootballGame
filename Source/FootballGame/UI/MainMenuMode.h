@@ -10,6 +10,7 @@ class APictureBooth;
 class FLockerSession;
 class SLocker;
 class SMainMenu;
+class SVersus;
 class ULockerSave;
 class UTexture2D;
 
@@ -28,6 +29,7 @@ public:
 
 	/** Null unless it is open. */
 	TSharedPtr<SLocker> GetLocker() const { return Locker; }
+	TSharedPtr<SVersus> GetVersus() const { return Versus; }
 	AMainMenuStage* GetStage() const { return Stage; }
 
 	virtual void PlayerTick(float DeltaTime) override;
@@ -39,6 +41,13 @@ private:
 	void PlayMatch();
 	void OpenLocker();
 	void CloseLocker();
+	void OpenVersus();
+	void CloseVersus();
+	void HostLobby();
+	void JoinLobby(const FString& Address, const FString& Password);
+
+	/** Keeps the list of lobbies fresh, and notices when nothing has come of joining one. */
+	void TickVersus();
 	void ShowOnScreen(const TSharedRef<SWidget>& Widget);
 	void ExitGame();
 
@@ -49,6 +58,10 @@ private:
 
 	TSharedPtr<SLocker> Locker;
 	TSharedPtr<FLockerSession> Session;
+	TSharedPtr<SVersus> Versus;
+
+	/** When to look for lobbies again. */
+	double NextSearch = 0.0;
 
 	bool bThumbs = false;
 

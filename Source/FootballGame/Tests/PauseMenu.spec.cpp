@@ -66,6 +66,15 @@ void FPauseMenuSpec::Define()
 		TestEqual("resumes", Resumes, 0);
 	});
 
+	It("only offers the lobby to somebody who can go back to one", [this]()
+	{
+		TestFalse("against the computer", Menu->HasButton(EPauseMenuButton::Lobby));
+		int32 Returns = 0;
+		SAssignNew(Menu, SPauseMenu).Online(true).OnLobby_Lambda([&Returns]() { ++Returns; });
+		PressEnterOn(EPauseMenuButton::Lobby);
+		TestEqual("returns", Returns, 1);
+	});
+
 	It("fits a phone, with buttons big enough for a thumb", [this]()
 	{
 		Open(true);

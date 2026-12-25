@@ -129,6 +129,12 @@ void FPowerUps::Give(EPowerUp Kind, EFootballTeam To, const FPowerUpTuning& Tuni
 	Active.Add({Kind, To, Duration, Duration});
 }
 
+void FPowerUps::Mirror(const TArray<FPowerUpDrop>& NewDrops, const TArray<FActivePowerUp>& NewActive)
+{
+	Drops = NewDrops;
+	Active = NewActive;
+}
+
 FPlayerPowers FPowerUps::PowersOf(EFootballTeam Team, const FPowerUpTuning& Tuning) const
 {
 	FPlayerPowers Powers;

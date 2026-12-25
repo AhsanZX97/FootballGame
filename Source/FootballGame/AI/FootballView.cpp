@@ -1,7 +1,7 @@
 #include "AI/FootballView.h"
 #include "Ball/MatchBall.h"
 #include "Engine/World.h"
-#include "Match/FootballMatch.h"
+#include "Match/MatchState.h"
 #include "Player/Footballer.h"
 
 namespace
@@ -24,7 +24,7 @@ namespace
 	TOptional<FVector> FindPowerUp(const AFootballer& Player)
 	{
 		TOptional<FVector> Nearest;
-		if (const AFootballMatch* Match = Player.GetWorld()->GetAuthGameMode<AFootballMatch>())
+		if (const AMatchState* Match = AMatchState::In(&Player))
 		{
 			for (const FPowerUpDrop& Waiting : Match->GetPowerUps().GetDrops())
 			{

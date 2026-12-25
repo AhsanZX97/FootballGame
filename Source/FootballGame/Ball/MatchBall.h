@@ -4,12 +4,14 @@
 #include "Ball/BallPhysics.h"
 #include "GameFramework/Actor.h"
 #include "Match/PowerUps.h"
+#include "Online/PastMoments.h"
 #include "Player/TouchSolver.h"
 #include "MatchBall.generated.h"
 
 class AFootballer;
 class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
+struct FBallSnapshot;
 
 /** Something a player did to the ball. */
 struct FBallTouch
@@ -57,6 +59,14 @@ public:
 	/** Draws the ball toward a point, for a player with a magnet. */
 	void Attract(const FVector& Point, double Pull, double TopSpeed, double DeltaTime);
 
+	FBallSnapshot Report() const;
+
+	/** For the joiner: takes on what the host says the ball is doing, Lead seconds after the snapshot. Drawn gliding there. */
+	void Adopt(const FBallSnapshot& Snapshot, const FBallState& Now, double Lead);
+
+	/** Moves the ball a little without anybody touching it. */
+	void Nudge(const FVector& By);
+
 	void SetPowers(const FBallPowers& NewPowers) { Powers = NewPowers; }
 
 	/** How the ball behaves right now. Anything that looks ahead has to use this, not the settings. */
@@ -92,6 +102,7 @@ private:
 	void CollideWithPlayers();
 	void PaintPatches(bool bRainbow);
 	void UpdateLook(double DeltaTime);
+	AFootballer* FindPlayer(TOptional<EFootballTeam> Team) const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Ball")
 	TObjectPtr<USceneComponent> Pivot;
@@ -117,6 +128,7 @@ private:
 	bool bIsRainbow = false;
 
 	FBallState State;
+	FGlide Glide;
 	double TimeSinceKick = 10.0;
 	bool bWallSinceKick = false;
 	bool bInGoal = false;

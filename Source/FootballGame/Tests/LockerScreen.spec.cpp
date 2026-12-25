@@ -603,6 +603,7 @@ bool FPlayLockerTest::RunTest(const FString&)
 		Capture(TEXT("locker_17_menu"));
 	});
 	Do(0.3f, []() { Click(FindController()->GetMenu()->GetButton(EMainMenuButton::Play)); });
+	Do(0.3f, []() { Click(FindController()->GetMenu()->GetButton(EMainMenuButton::VsComputer)); });
 
 	const auto FindMatch = []()
 	{
@@ -745,6 +746,7 @@ bool FPlayLockerThumbsTest::RunTest(const FString&)
 		TestFalse("the locker has closed", FindLocker().IsValid());
 		Tap(FindController()->GetMenu()->GetButton(EMainMenuButton::Play));
 	});
+	Do(0.5f, []() { Tap(FindController()->GetMenu()->GetButton(EMainMenuButton::VsComputer)); });
 	const auto FindMatch = []()
 	{
 		const UWorld* World = AutomationCommon::GetAnyGameWorld();

@@ -7,12 +7,16 @@
 #include "Locker/LockerSave.h"
 #include "Locker/LockerSession.h"
 #include "Match/FootballMatch.h"
+#include "Online/EpicLogin.h"
+#include "Online/MatchLobbies.h"
+#include "Online/LobbySave.h"
 #include "Player/FootballPlayerController.h"
 #include "UI/Locker.h"
 #include "UI/LockerWidgets.h"
 #include "UI/MainMenu.h"
 #include "UI/MainMenuStage.h"
 #include "UI/PictureBooth.h"
+#include "UI/Versus.h"
 
 AMainMenuController::AMainMenuController()
 {
@@ -31,10 +35,17 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 	SAssignNew(Menu, SMainMenu)
 		.Logo(Logo)
 		.Thumbs(bThumbs)
-		.OnPlay_UObject(this, &AMainMenuController::PlayMatch)
+		.OnVsComputer_UObject(this, &AMainMenuController::PlayMatch)
+		.OnVsHuman_UObject(this, &AMainMenuController::OpenVersus)
 		.OnCustomize_UObject(this, &AMainMenuController::OpenLocker)
 		.OnExit_UObject(this, &AMainMenuController::ExitGame);
 	ShowOnScreen(Menu.ToSharedRef());
+
+	// Whoever has just left a lobby, or not got into one, is likely to want another.
+	if (UMatchLobbies::Get(this).TakeWasOnline())
+	{
+		OpenVersus();
+	}
 }
 
 void AMainMenuController::ShowOnScreen(const TSharedRef<SWidget>& Widget)
@@ -81,10 +92,83 @@ void AMainMenuController::CloseLocker()
 	ShowOnScreen(Menu.ToSharedRef());
 }
 
+void AMainMenuController::OpenVersus()
+{
+	const ULobbySave* Save = ULobbySave::Load();
+	UMatchLobbies& Lobbies = UMatchLobbies::Get(this);
+	GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Menu.ToSharedRef());
+	SAssignNew(Versus, SVersus)
+		.Thumbs(bThumbs)
+		.PlayerName(Save->PlayerName)
+		.Address(Save->Address)
+		.Message(Lobbies.TakeMessage())
+		.OnNamed_Lambda([](const FString& Name)
+		{
+			ULobbySave* Named = ULobbySave::Load();
+			Named->PlayerName = Lobby::TidyName(Name, Named->PlayerName);
+			Named->Store();
+		})
+		.OnHost_UObject(this, &AMainMenuController::HostLobby)
+		.OnJoin_UObject(this, &AMainMenuController::JoinLobby)
+		.OnStopJoining_Lambda([this]() { UMatchLobbies::Get(this).StopJoining(); })
+		.OnBack_UObject(this, &AMainMenuController::CloseVersus);
+	ShowOnScreen(Versus.ToSharedRef());
+	NextSearch = 0.0;
+	UEpicLogin::Get(this).SignIn();
+	Versus->ShowOnline(UEpicLogin::Get(this).IsHopeful());
+
+	if (const FString Locked = Lobbies.TakeLockedAddress(); !Locked.IsEmpty())
+	{
+		Versus->AskPassword(Locked);
+	}
+}
+
+void AMainMenuController::CloseVersus()
+{
+	GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Versus.ToSharedRef());
+	Versus.Reset();
+	ShowOnScreen(Menu.ToSharedRef());
+}
+
+void AMainMenuController::HostLobby()
+{
+	SetInputMode(FInputModeGameOnly());
+	UMatchLobbies::Get(this).Host(bThumbs);
+}
+
+void AMainMenuController::JoinLobby(const FString& Address, const FString& Password)
+{
+	UMatchLobbies& Lobbies = UMatchLobbies::Get(this);
+	if (Lobby::TidyAddress(Address) && !Lobbies.GetFound().ContainsByPredicate([&Address](const FFoundLobby& Lobby) { return Lobby.Address == Address; }))
+	{
+		// Typed in, so worth keeping.
+		ULobbySave* Save = ULobbySave::Load();
+		Save->Address = Address;
+		Save->Store();
+	}
+	Lobbies.Join(Address, Password, bThumbs);
+}
+
+void AMainMenuController::TickVersus()
+{
+	constexpr double SearchEvery = 3.0;
+
+	UMatchLobbies& Lobbies = UMatchLobbies::Get(this);
+	const bool bJoining = Lobbies.IsJoining();
+	Versus->ShowOnline(UEpicLogin::Get(this).IsHopeful());
+	Versus->ShowJoining(bJoining);
+	if (!bJoining && GetWorld()->GetRealTimeSeconds() > NextSearch)
+	{
+		NextSearch = GetWorld()->GetRealTimeSeconds() + SearchEvery;
+		Lobbies.Search();
+	}
+	Versus->ShowLobbies(Lobbies.GetFound());
+}
+
 void AMainMenuController::EndPlay(const EEndPlayReason::Type Reason)
 {
 	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-	for (const TSharedPtr<SWidget>& Widget : {TSharedPtr<SWidget>(Menu), TSharedPtr<SWidget>(Locker)})
+	for (const TSharedPtr<SWidget>& Widget : {TSharedPtr<SWidget>(Menu), TSharedPtr<SWidget>(Locker), TSharedPtr<SWidget>(Versus)})
 	{
 		if (Widget && Viewport)
 		{
@@ -93,12 +177,17 @@ void AMainMenuController::EndPlay(const EEndPlayReason::Type Reason)
 	}
 	Menu.Reset();
 	Locker.Reset();
+	Versus.Reset();
 	Super::EndPlay(Reason);
 }
 
 void AMainMenuController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	if (Versus)
+	{
+		TickVersus();
+	}
 	if (Session && DressedFor != Session->GetRevision())
 	{
 		DressedFor = Session->GetRevision();

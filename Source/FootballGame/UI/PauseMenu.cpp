@@ -33,6 +33,7 @@ void SPauseMenu::Construct(const FArguments& Args)
 	using StickerLook::Hex;
 	static const FSlateColorBrush Shade(StickerLook::Ink.CopyWithNewOpacity(0.6f));
 	const FStickerPaint Gold = {Hex(0xFFDC1A), Hex(0xFFA800), Hex(0xF86800), FLinearColor::White};
+	const FStickerPaint Green = {Hex(0x7BE04A), Hex(0x35B52F), Hex(0x1C7F22), FLinearColor::White};
 	const FStickerPaint Blue = {Hex(0x2BA6FF), Hex(0x0A78DC), Hex(0x0A4E9E), FLinearColor::White};
 
 	OnResume = Args._OnResume;
@@ -45,6 +46,25 @@ void SPauseMenu::Construct(const FArguments& Args)
 		Buttons.Add(Button, Widget);
 		return SNew(SBox).WidthOverride(Sizes.Width).HeightOverride(Sizes.Height)[Widget];
 	};
+
+	const TSharedRef<SVerticalBox> Column = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, TitleGap)
+		[
+			StickerLook::Lettering(Args._Online ? LOCTEXT("StillGoing", "Still playing!") : LOCTEXT("Paused", "Paused"), TitleText, FLinearColor::White)
+		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+		[
+			Add(EPauseMenuButton::Resume, LOCTEXT("KeepPlaying", "Keep Playing"), Gold, Args._OnResume)
+		];
+	const auto AddBelow = [&Column](const TSharedRef<SWidget>& Button)
+	{
+		Column->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, ButtonGap, 0.f, 0.f)[Button];
+	};
+	if (Args._OnLobby.IsBound())
+	{
+		AddBelow(Add(EPauseMenuButton::Lobby, LOCTEXT("ToLobby", "Back to Lobby"), Green, Args._OnLobby));
+	}
+	AddBelow(Add(EPauseMenuButton::MainMenu, Args._Online ? LOCTEXT("LeaveMatch", "Leave") : LOCTEXT("MainMenu", "Main Menu"), Blue, Args._OnMainMenu));
 
 	ChildSlot
 	[
@@ -61,19 +81,7 @@ void SPauseMenu::Construct(const FArguments& Args)
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
 				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, TitleGap)
-					[
-						StickerLook::Lettering(LOCTEXT("Paused", "Paused"), TitleText, FLinearColor::White)
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, ButtonGap)
-					[
-						Add(EPauseMenuButton::Resume, LOCTEXT("KeepPlaying", "Keep Playing"), Gold, Args._OnResume)
-					]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						Add(EPauseMenuButton::MainMenu, LOCTEXT("MainMenu", "Main Menu"), Blue, Args._OnMainMenu)
-					]
+					Column
 				]
 			]
 		]

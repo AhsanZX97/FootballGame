@@ -3,10 +3,14 @@
 #include "CoreMinimal.h"
 #include "Core/FootballTypes.h"
 #include "Core/JustFootballSettings.h"
+#include "MatchRules.generated.h"
 
 /** The match loop: kickoff, play, goal, repeat, until someone has won most of the goals on offer. */
+USTRUCT()
 struct FOOTBALLGAME_API FMatchRules
 {
+	GENERATED_BODY()
+
 	void Start(EFootballTeam FirstKickoff);
 
 	/** Returns true when the phase has just changed. */
@@ -26,8 +30,8 @@ struct FOOTBALLGAME_API FMatchRules
 private:
 	void EnterPhase(EMatchPhase NewPhase);
 
-	EMatchPhase Phase = EMatchPhase::Kickoff;
-	double PhaseTime = 0.0;
-	int32 Scores[2] = {0, 0};
-	EFootballTeam KickoffTeam = EFootballTeam::Home;
+	UPROPERTY() EMatchPhase Phase = EMatchPhase::Kickoff;
+	UPROPERTY() double PhaseTime = 0.0;
+	UPROPERTY() int32 Scores[2] = {0, 0};
+	UPROPERTY() EFootballTeam KickoffTeam = EFootballTeam::Home;
 };

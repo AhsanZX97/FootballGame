@@ -3,13 +3,17 @@
 #include "CoreMinimal.h"
 #include "Core/FootballTypes.h"
 #include "Core/JustFootballSettings.h"
+#include "StyleChain.generated.h"
 
 /**
  * Counts the different tricks one team strings together before the other team wins the ball.
  * Each link adds a little shot power. Repeating a trick adds nothing: it has to be a different one.
  */
+USTRUCT()
 struct FOOTBALLGAME_API FStyleChain
 {
+	GENERATED_BODY()
+
 	/** Records a deliberate touch. A touch by the other team starts a new chain. */
 	void AddTouch(EFootballTeam Team, TConstArrayView<EStyleMove> NewMoves);
 
@@ -25,7 +29,7 @@ struct FOOTBALLGAME_API FStyleChain
 	EFootballTeam GetOwner() const { return Owner; }
 
 private:
-	TArray<EStyleMove> Moves;
-	EFootballTeam Owner = EFootballTeam::Home;
-	double IdleTime = 0.0;
+	UPROPERTY() TArray<EStyleMove> Moves;
+	UPROPERTY() EFootballTeam Owner = EFootballTeam::Home;
+	UPROPERTY() double IdleTime = 0.0;
 };

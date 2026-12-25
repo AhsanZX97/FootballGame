@@ -175,6 +175,11 @@ void Looks::PutOn(FWornItem& Slot, EWardrobe Kind, FName Item)
 
 FAppearance Looks::RivalOf(const FAppearance& Player)
 {
+	return InAwayKit(Default(EFootballTeam::Away), Player);
+}
+
+FAppearance Looks::InAwayKit(const FAppearance& Look, const FAppearance& Other)
+{
 	/** Different enough to tell apart from the far end of the pitch. */
 	constexpr double Distinct = 1.0;
 
@@ -183,14 +188,14 @@ FAppearance Looks::RivalOf(const FAppearance& Player)
 		FColor Shirt;
 		FColor Shorts;
 	};
-	FAppearance Rival = Default(EFootballTeam::Away);
+	FAppearance Rival = Look;
 	const FKit Kits[] = {{Rival.ShirtColour, Rival.ShortsColour}, {FColor(245, 245, 248), FColor(40, 40, 48)}, {FColor(255, 205, 40), FColor(30, 90, 60)}, {FColor(40, 40, 48), FColor(245, 245, 248)}};
 
 	const FKit* Best = &Kits[0];
 	double Furthest = 0.0;
 	for (const FKit& Kit : Kits)
 	{
-		const double Gap = Difference(Kit.Shirt, Player.ShirtColour);
+		const double Gap = Difference(Kit.Shirt, Other.ShirtColour);
 		if (Gap >= Distinct)
 		{
 			Best = &Kit;

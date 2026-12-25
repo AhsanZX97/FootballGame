@@ -10,8 +10,11 @@
 class AFootballCamera;
 class AFootballer;
 class AMatchBall;
+class AMatchState;
+class SLobby;
 class SPauseMenu;
 class UFootballInput;
+class UMatchLink;
 
 /**
  * Turns keyboard and mouse into a footballer's intent, with the cursor as the aim. On a touchscreen
@@ -25,8 +28,19 @@ class FOOTBALLGAME_API AFootballPlayerController : public APlayerController
 public:
 	AFootballPlayerController();
 
-	/** Watches Subject, and controls them too if they are the pawn. */
+	/** Controls this player from here on. */
+	void Play(AFootballer* InFootballer);
+
+	/** Null if they are only watching. */
+	AFootballer* GetFootballer() const { return Footballer; }
+
+	/** Watches Subject. */
 	void Follow(AFootballer* Subject, AMatchBall* Ball);
+
+	/** Carries what the two of them do between the computers when playing somebody else. */
+	UMatchLink* GetLink() const { return Link; }
+
+	virtual void Tick(float DeltaTime) override;
 
 	virtual void PlayerTick(float DeltaTime) override;
 
@@ -51,6 +65,10 @@ public:
 
 	/** Null unless it is open. */
 	TSharedPtr<SPauseMenu> GetPauseMenu() const { return PauseMenu; }
+	TSharedPtr<SLobby> GetLobby() const { return Lobby; }
+
+	/** For testing: does what this returns in place of what the keys say. */
+	TFunction<FFootballerIntent()> Script;
 
 protected:
 	virtual void BeginPlay() override;
@@ -64,10 +82,23 @@ private:
 	void Resume();
 	void GoToMainMenu();
 
+	/** Somebody joining has to find their player once the match has arrived. */
+	void JoinIn(const AMatchState& Match);
+
+	/** Shows the lobby for as long as the match is in it. */
+	void TickLobby(const AMatchState& Match);
+	void OpenLobby(const AMatchState& Match);
+	void CloseLobby();
+	void ChangeLobby(const struct FLobbySettings& Settings, const FString& Password);
+	void StartFromLobby();
+	void ReturnToLobby();
+	void LeaveLobby();
+
 	FVector2D ReadMove(const FVector2D& Stick);
 	FVector ReadAim() const;
+	FFootballerIntent ReadIntent();
 	FFootballerIntent ReadKeys();
-	FFootballerIntent ReadThumbs(const AFootballer& Footballer);
+	FFootballerIntent ReadThumbs();
 
 	/** Keeps the on-screen controls the shape of the window. */
 	void FitTouchscreen();
@@ -83,6 +114,8 @@ private:
 	void OnRematch();
 	void OnToggleTouchscreen();
 
+	UPROPERTY(VisibleAnywhere, Category = "Football") TObjectPtr<UMatchLink> Link;
+	UPROPERTY() TObjectPtr<AFootballer> Footballer;
 	UPROPERTY() TObjectPtr<UFootballInput> Input;
 	UPROPERTY() TObjectPtr<AFootballCamera> FootballCamera;
 	TWeakObjectPtr<AMatchBall> MatchBall;
@@ -91,6 +124,10 @@ private:
 	bool bHelpVisible = true;
 
 	TSharedPtr<SPauseMenu> PauseMenu;
+	TSharedPtr<SLobby> Lobby;
+
+	/** What the lobby tells the host to give to a friend. */
+	FString OwnAddress;
 
 	/** Opened on the next tick, because the viewport takes the focus back once it has dealt with a touch. */
 	bool bPausePressed = false;

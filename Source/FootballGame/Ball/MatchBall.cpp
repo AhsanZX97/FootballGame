@@ -1,6 +1,7 @@
 #include "Ball/MatchBall.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/FootballLook.h"
+#include "Online/MatchSnapshot.h"
 #include "Player/Footballer.h"
 
 namespace
@@ -114,7 +115,57 @@ void AMatchBall::PlaceAt(const FVector& Location)
 	bInGoal = false;
 	bHasLanding = false;
 	Trail.Reset();
+	Glide = FGlide();
 	SetActorLocation(State.Position);
+}
+
+FBallSnapshot AMatchBall::Report() const
+{
+	const auto TeamOf = [](const TWeakObjectPtr<AFootballer>& Player)
+	{
+		return Football::MaybeTeam(Player.IsValid() ? Player->GetTeam() : TOptional<EFootballTeam>());
+	};
+	FBallSnapshot Snapshot;
+	Snapshot.Position = State.Position;
+	Snapshot.Velocity = State.Velocity;
+	Snapshot.Spin = State.Spin;
+	Snapshot.Knuckle = State.Knuckle;
+	Snapshot.KnuckleTime = State.KnuckleTime;
+	Snapshot.bOnFire = State.bOnFire;
+	Snapshot.Toucher = TeamOf(LastToucher);
+	Snapshot.Beaten = BeatenTime < BeatenGrace ? TeamOf(Beaten) : EMaybeTeam::Nobody;
+	Snapshot.SinceKick = TimeSinceKick;
+	return Snapshot;
+}
+
+void AMatchBall::Adopt(const FBallSnapshot& Snapshot, const FBallState& Now, double Lead)
+{
+	const FVector Shown = GetActorLocation();
+	State = Now;
+	Glide.Begin(Shown, State.Position);
+	LastToucher = FindPlayer(Football::TeamFrom(Snapshot.Toucher));
+	Beaten = FindPlayer(Football::TeamFrom(Snapshot.Beaten));
+	BeatenTime = 0.0;
+	TimeSinceKick = Snapshot.SinceKick + Lead;
+	bWallSinceKick = false;
+}
+
+void AMatchBall::Nudge(const FVector& By)
+{
+	State.Position += By;
+	Glide.Offset -= By;
+}
+
+AFootballer* AMatchBall::FindPlayer(TOptional<EFootballTeam> Team) const
+{
+	for (const TWeakObjectPtr<AFootballer>& Player : Players)
+	{
+		if (Team.IsSet() && Player.IsValid() && Player->GetTeam() == *Team)
+		{
+			return Player.Get();
+		}
+	}
+	return nullptr;
 }
 
 void AMatchBall::Strike(AFootballer* Player, const FTouchResult& Touch)
@@ -284,7 +335,9 @@ void AMatchBall::CollideWithPlayers()
 
 void AMatchBall::UpdateLook(double DeltaTime)
 {
-	SetActorLocation(State.Position);
+	Glide.Tick(DeltaTime);
+	const FVector Shown = State.Position + Glide.Offset;
+	SetActorLocation(Shown);
 
 	// Roll the skin along the direction of travel.
 	const FVector Axis = FVector::CrossProduct(FVector::UpVector, State.Velocity);
@@ -294,7 +347,7 @@ void AMatchBall::UpdateLook(double DeltaTime)
 		Pivot->SetWorldRotation(FQuat(Axis.GetSafeNormal(), FMath::Min(Turn, 0.6)) * Pivot->GetComponentQuat());
 	}
 
-	Trail.Add(State.Position);
+	Trail.Add(Shown);
 	if (Trail.Num() > TrailLength)
 	{
 		Trail.RemoveAt(0);

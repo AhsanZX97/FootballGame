@@ -12,6 +12,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "OnlineServicesEOSGS",
+			"Enabled": true
+		},
+		{
 			"Name": "ModelingToolsEditorMode",
 			"Enabled": true,
 			"TargetAllowList": [

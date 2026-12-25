@@ -1,3 +1,5 @@
+using System.IO;
+using System.Text.RegularExpressions;
 using UnrealBuildTool;
 
 public class FootballGame : ModuleRules
@@ -17,9 +19,33 @@ public class FootballGame : ModuleRules
 			"DeveloperSettings",
 			"Engine",
 			"EnhancedInput",
-			"InputCore"
+			"InputCore",
+			"OnlineSubsystem"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "Slate", "SlateCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "CoreOnline", "EOSSDK", "EOSShared", "NetCore", "OnlineServicesInterface", "OnlineSubsystemUtils", "Slate", "SlateCore", "Sockets" });
+
+		// Finds lobbies on the local network.
+		DynamicallyLoadedModuleNames.Add("OnlineSubsystemNull");
+
+		AddEpicKeys(Target);
+	}
+
+	/** The keys to Epic Online Services are kept out of the repo. Without the file they are empty, and the game does without. */
+	private void AddEpicKeys(ReadOnlyTargetRules Target)
+	{
+		string KeysFile = Path.Combine(Target.ProjectFile.Directory.FullName, "Config", "EpicKeys.ini");
+		string Text = File.Exists(KeysFile) ? File.ReadAllText(KeysFile) : "";
+		ExternalDependencies.Add(KeysFile);
+		foreach (string[] Key in new[] {
+			new[] { "ProductId", "PRODUCT_ID" },
+			new[] { "SandboxId", "SANDBOX_ID" },
+			new[] { "DeploymentId", "DEPLOYMENT_ID" },
+			new[] { "ClientId", "CLIENT_ID" },
+			new[] { "ClientSecret", "CLIENT_SECRET" } })
+		{
+			Match Found = Regex.Match(Text, "^" + Key[0] + @"=([\w+/=.-]*)\s*$", RegexOptions.Multiline);
+			PrivateDefinitions.Add("JF_EPIC_" + Key[1] + "=\"" + Found.Groups[1].Value + "\"");
+		}
 	}
 }

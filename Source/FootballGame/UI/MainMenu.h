@@ -4,16 +4,22 @@
 #include "Styling/SlateBrush.h"
 #include "Widgets/SCompoundWidget.h"
 
+class SWidgetSwitcher;
 class UTexture2D;
 
 enum class EMainMenuButton : uint8
 {
 	Play,
 	Customize,
-	Exit
+	Exit,
+
+	// Behind Play.
+	VsComputer,
+	VsHuman,
+	Back
 };
 
-/** The main menu: the logo over a few buttons. It only reports what was chosen. */
+/** The main menu: the logo over a few buttons. Play asks who against. It only reports what was chosen. */
 class FOOTBALLGAME_API SMainMenu : public SCompoundWidget
 {
 public:
@@ -27,12 +33,16 @@ public:
 
 		/** Laid out for a phone: bigger buttons, and none to exit, as phones have their own way out. */
 		SLATE_ARGUMENT(bool, Thumbs)
-		SLATE_EVENT(FSimpleDelegate, OnPlay)
+		SLATE_EVENT(FSimpleDelegate, OnVsComputer)
+		SLATE_EVENT(FSimpleDelegate, OnVsHuman)
 		SLATE_EVENT(FSimpleDelegate, OnCustomize)
 		SLATE_EVENT(FSimpleDelegate, OnExit)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& Args);
+
+	/** Whether it is asking who to play. */
+	bool IsChoosingRival() const;
 
 	bool HasButton(EMainMenuButton Button) const { return Buttons.Contains(Button); }
 	TSharedRef<SWidget> GetButton(EMainMenuButton Button) const { return Buttons[Button].ToSharedRef(); }
@@ -48,6 +58,9 @@ public:
 private:
 	TSharedRef<SWidget> MakeLogo() const;
 	TSharedRef<SWidget> MakeButtons(const FArguments& Args);
+	TSharedRef<SWidget> MakeRivals(const FArguments& Args);
+	TSharedRef<SWidget> Add(EMainMenuButton Button, const FText& Label, const struct FStickerPaint& Paint, int32 FontSize, const FSimpleDelegate& OnChosen);
+	void ChooseRival(bool bChoosing);
 
 	/** Pops in, then sways. */
 	TOptional<FSlateRenderTransform> PlaceLogo() const;
@@ -55,6 +68,7 @@ private:
 
 	FSlateBrush Logo;
 	FSimpleDelegate OnExit;
+	TSharedPtr<SWidgetSwitcher> Pages;
 	TMap<EMainMenuButton, TSharedPtr<SWidget>> Buttons;
 
 	/** Seconds since the menu opened. */

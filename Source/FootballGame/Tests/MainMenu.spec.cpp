@@ -102,7 +102,8 @@ namespace MainMenuTest
 
 BEGIN_DEFINE_SPEC(FMainMenuSpec, "JustFootball.MainMenu",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
-	int32 Plays = 0;
+	int32 Matches = 0;
+	int32 Humans = 0;
 	int32 Exits = 0;
 	int32 Customizes = 0;
 	TSharedPtr<SMainMenu> Menu;
@@ -119,27 +120,57 @@ void FMainMenuSpec::Define()
 {
 	BeforeEach([this]()
 	{
-		Plays = 0;
+		Matches = 0;
+		Humans = 0;
 		Exits = 0;
 		Customizes = 0;
 		SAssignNew(Menu, SMainMenu)
-			.OnPlay_Lambda([this]() { ++Plays; })
+			.OnVsComputer_Lambda([this]() { ++Matches; })
+			.OnVsHuman_Lambda([this]() { ++Humans; })
 			.OnCustomize_Lambda([this]() { ++Customizes; })
 			.OnExit_Lambda([this]() { ++Exits; });
 	});
 	AfterEach([this]() { Menu.Reset(); });
 
-	It("plays when Play Now is pressed", [this]()
+	It("asks who to play when Play Now is pressed", [this]()
+	{
+		TestFalse("not until then", Menu->IsChoosingRival());
+		PressEnterOn(EMainMenuButton::Play);
+		TestTrue("asking", Menu->IsChoosingRival());
+		TestEqual("matches started", Matches, 0);
+	});
+
+	It("starts a match against the computer", [this]()
 	{
 		PressEnterOn(EMainMenuButton::Play);
-		TestEqual("plays", Plays, 1);
+		PressEnterOn(EMainMenuButton::VsComputer);
+		TestEqual("matches", Matches, 1);
+		TestEqual("humans", Humans, 0);
+	});
+
+	It("goes looking for a human", [this]()
+	{
+		PressEnterOn(EMainMenuButton::Play);
+		PressEnterOn(EMainMenuButton::VsHuman);
+		TestEqual("matches", Matches, 0);
+		TestEqual("humans", Humans, 1);
+	});
+
+	It("goes back from choosing who to play", [this]()
+	{
+		PressEnterOn(EMainMenuButton::Play);
+		PressEnterOn(EMainMenuButton::Back);
+		TestFalse("with its button", Menu->IsChoosingRival());
+		PressEnterOn(EMainMenuButton::Play);
+		Menu->OnKeyDown(FGeometry(), FKeyEvent(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0));
+		TestFalse("with Escape", Menu->IsChoosingRival());
 		TestEqual("exits", Exits, 0);
 	});
 
 	It("exits when Exit is pressed", [this]()
 	{
 		PressEnterOn(EMainMenuButton::Exit);
-		TestEqual("plays", Plays, 0);
+		TestEqual("matches", Matches, 0);
 		TestEqual("exits", Exits, 1);
 	});
 
@@ -147,7 +178,7 @@ void FMainMenuSpec::Define()
 	{
 		PressEnterOn(EMainMenuButton::Customize);
 		TestEqual("customizes", Customizes, 1);
-		TestEqual("plays", Plays, 0);
+		TestEqual("matches", Matches, 0);
 	});
 
 	Describe("on a phone", [this]()
@@ -156,16 +187,31 @@ void FMainMenuSpec::Define()
 
 		It("has buttons big enough for a thumb, and none to exit", [this]()
 		{
-			int32 Count = 0;
-			for (const FArrangedWidget& Shown : ScreenLayout::Arrange(Menu.ToSharedRef(), FVector2D(2400.0, 1080.0)))
+			const auto CountButtons = [this]()
 			{
-				if (ScreenLayout::IsForPressing(*Shown.Widget))
+				int32 Count = 0;
+				for (const FArrangedWidget& Shown : ScreenLayout::Arrange(Menu.ToSharedRef(), FVector2D(2400.0, 1080.0)))
 				{
-					++Count;
-					TestTrue("tall enough", Shown.Geometry.GetLocalSize().Y >= 120.0);
+					if (ScreenLayout::IsForPressing(*Shown.Widget))
+					{
+						++Count;
+						TestTrue("tall enough", Shown.Geometry.GetLocalSize().Y >= 120.0);
+					}
 				}
-			}
-			TestEqual("buttons", Count, 2);
+				return Count;
+			};
+			TestEqual("buttons", CountButtons(), 2);
+			PressEnterOn(EMainMenuButton::Play);
+			TestEqual("buttons for choosing who to play", CountButtons(), 3);
+		});
+
+		It("goes back before it exits", [this]()
+		{
+			const FKeyEvent Back(EKeys::Android_Back, FModifierKeysState(), 0, false, 0, 0);
+			PressEnterOn(EMainMenuButton::Play);
+			Menu->OnKeyDown(FGeometry(), Back);
+			TestFalse("still choosing", Menu->IsChoosingRival());
+			TestEqual("exits", Exits, 0);
 		});
 
 		It("exits when the phone's back button is pressed", [this]()
@@ -224,7 +270,27 @@ bool FPlayMenuTest::RunTest(const FString&)
 		}
 		return true;
 	}));
-	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsMatchOn(); }, [this]() { AddError(TEXT("Play Now never started a match")); return true; }, 30.f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
+	{
+		const TSharedPtr<SMainMenu> Menu = FindMenu();
+		if (TestTrue("it asks who to play", Menu.IsValid() && Menu->IsChoosingRival()))
+		{
+			TestTrue("the computer is picked to start with", Menu->GetButton(EMainMenuButton::VsComputer)->HasKeyboardFocus());
+			Capture(TEXT("menu_rivals"));
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.4f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]()
+	{
+		if (const TSharedPtr<SMainMenu> Menu = FindMenu())
+		{
+			Click(*Menu->GetButton(EMainMenuButton::VsComputer));
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsMatchOn(); }, [this]() { AddError(TEXT("Play vs CPU never started a match")); return true; }, 30.f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
 	{
 		TestFalse("the menu has gone", FindMenu().IsValid());

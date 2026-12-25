@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Just Football: 1v1 cage football in Unreal Engine 5.9, inspired by *Just Volleyball*. The cursor aims every touch (on a phone the game aims for you), matches are best of 3 goals, and nine power-ups drop onto the pitch during play. One C++ module (`Source/FootballGame`), no Blueprints.
+Just Football: 1v1 cage football in Unreal Engine 5.9, inspired by *Just Volleyball*, against the computer or somebody on another one. The cursor aims every touch (on a phone the game aims for you), matches are best of 3 goals, and nine power-ups drop onto the pitch during play. One C++ module (`Source/FootballGame`), no Blueprints.
 
 ## Commands
 
@@ -22,6 +22,9 @@ $cmd = "$ue\Binaries\Win64\UnrealEditor-Cmd.exe"
 # Play tests (~40 s): the real map driven through simulated keys and mouse. Need -game and rendering
 & $cmd $proj /Game/Maps/Arena1v1 -game "-ExecCmds=Automation RunTests JustFootball.Play;Quit" -unattended -nosplash -nosound -RenderOffScreen -windowed -ResX=1600 -ResY=900 -UseFixedTimeStep -FPS=60 "-JFShots=$($PWD.Path -replace '\\','/')/Saved/Shots" "-abslog=$PWD\Saved\Logs\play.log" | Out-Null
 
+# Online tests (~80 s): two copies of the game play each other, so neither side passes alone
+foreach ($side in 'host', 'join') { Start-Process $cmd "`"$proj`" /Game/Maps/Arena1v1 -game `"-ExecCmds=t.MaxFPS 60,Automation RunTests JustFootball.Online.$side;Quit`" -JFSave=$side -NoEOS -unattended -nosplash -nosound -RenderOffScreen -windowed -ResX=1280 -ResY=720 `"-abslog=$PWD\Saved\Logs\online_$side.log`"" }
+
 # Results
 Select-String Saved\Logs\*.log -Pattern 'Test Completed\. Result=|LogAutomationController: Error'
 
@@ -35,6 +38,11 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 - Run the `JustFootball.PlayLocker` tests one process at a time. They share a save file and the clipboard.
 - `JustFootball` on its own runs every logic test. Play tests only run with `-game`.
 - `JustFootball.Play` also runs the power-up play tests, `JustFootball.PlayPowerUps`. The other play tests open the map with `?game=Match?NoPowerUps`, so a power-up cannot upset them. It runs `JustFootball.PlayLocker` too, which clicks through the customize screen and then checks the match for what it picked, and `JustFootball.PlayTouch`, which plays with simulated thumbs.
+- `JustFootball.OnlineLeaving` is the other pair of online tests, run the same way: somebody walks out in the middle of a match. Run one pair at a time, and never with `-UseFixedTimeStep`, which lets the two copies drift apart.
+- The online tests go through Epic when they can. The host and the joiner would then be the same player, so start the joiner once the host's log says `Signed in to Epic`, and give it `-JFNewPlayer`, which signs in as somebody new. With `-NoEOS` on both sides they test the local network instead, and can start together, as in the commands above. Run each pair both ways. `"-ini:Engine:[SocketSubsystemEOS]:RelayControl=ForceRelays"` on both sides plays through Epic's relays, as players whose routers will not connect do.
+- For a bad connection add `-PktLag=40 -PktLagVariance=8 -PktLoss=2` to both sides, and `-JFBestOf=5` for a longer match. Each side writes where it showed everything to `Saved/Online/*.csv`, by the same clock.
+- `JustFootball.EpicLogin` signs in to Epic for real, so it needs the internet and `Config/EpicKeys.ini`. Run it like the play tests, without `-UseFixedTimeStep`. `JustFootball.Play` does not include it.
+- To play against yourself, start two copies with `-game -windowed`, one of them with `-JFSave=Two` so that it keeps a name of its own. Add `-JFNewPlayer` to that one too, and open Play vs Human in the other one first.
 - `-JFShots` is optional and saves screenshots at the key moments of each play test. It has to be a forward-slash path.
 - The game opens on the main menu. To go straight into a match, open `/Game/Maps/Arena1v1?game=Match` with `-game`, or type `open Arena1v1?game=Match` in the console during Play In Editor.
 - Touch controls: press T in a match, or add `?Touch` to the URL. On the menu's URL (`/Game/Maps/Arena1v1?Touch`) it shows the menus as they are on a phone, and carries over into the match. The mouse acts as a finger, and WASD and Space stand in for the left thumb and the small button.
@@ -43,17 +51,27 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 
 ## Architecture
 
-**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `FTouchscreen`, `FThumbPlay`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`, `FLockerSession`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
+**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `FTouchscreen`, `FThumbPlay`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`, `FLockerSession`, and for playing online `Lobby`, `FControlSender`, `FControlReceiver` and `FPastMoments`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
 
 **One frame of play:**
 1. `AFootballPlayerController` (human, through `FThumbPlay` on a touchscreen) or `AFootballAIController` → `FFootballBrain` (AI) fills an `FFootballerIntent`. This is the only way to control a player, so the AI gets no abilities a human lacks. Keep it that way.
 2. `AFootballer` turns the intent into movement, charge meters, lunges and dribbling. Releasing strike or flick opens a short swing window; if the ball comes within reach, `TouchSolver` turns the context (aim, facing, charge, move keys, ball height) into velocity, spin and style moves.
 3. `AMatchBall::Strike` applies that and broadcasts `OnTouched`, `OnBounced`, `OnNutmeg` and `OnGoal`.
-4. `AFootballMatch` (the game mode) listens, drives `FMatchRules`, `FStyleChain` and `FPowerUps`, and owns sounds, popups, headlines and slow motion. `AFootballHUD` only reads from it.
+4. `AFootballMatch` (the game mode) listens, and drives `FMatchRules`, `FStyleChain` and `FPowerUps`. All there is to see and hear is in `AMatchState` (the game state): the players, the ball, the score, sounds, popups and slow motion. `AFootballHUD` and the effects only read from that. The game mode does not exist on a joiner's computer, so nothing that draws or plays may ask for it.
 
 **The ball is not a Chaos body.** `BallPhysics` steps it at 240 Hz, and the same code solves launches onto the cursor (`SolveLaunch`), predicts landings and lets the AI and lunges look ahead. A change to flight or bounce belongs there, or aiming and prediction will disagree with what the ball does.
 
 **Power-ups.** `FPowerUps` decides what is on the pitch, who has what and for how long. Each frame `AFootballMatch` hands the result to the players and the ball as `FPlayerPowers` and `FBallPowers`, which return adjusted copies of the normal tuning. So read `AFootballer::Stats` and `AMatchBall::GetTuning()` during play, not the project settings, or a giant or a beach ball will be handled at normal size. The look of them is in `Effects/`, which never affects the rules. To add one, extend `EPowerUp` and `Football::PowerUpCount`, then its name, colour, duration, icon and effect.
+
+**Playing somebody else** is peer to peer: a listen server, where the host's copy runs the match and the joiner connects straight to it. `UMatchLobbies` hosts, finds and joins. Signed in to Epic, lobbies are listed for everybody (`FEpicLobbies`) and matches connect by player rather than by address (`NetDriverEOS`), so nobody touches their router. Without Epic it falls back to the local network: the Null online subsystem finds lobbies, and they can be joined by address on UDP port 7777. A lobby is one or the other, and the option `bIsLanMatch` on the host's map URL means the local network.
+- The host opens the map with `?listen?game=Match?Online`. The match waits in a lobby (`AMatchState::IsInLobby`, screen `SLobby`) until the host starts it, and goes back there if the joiner leaves. Settings, people and `bPlaying` are ordinary replicated properties of `AMatchState`.
+- Nothing on the pitch is replicated by Unreal. Each side has its own ball and footballers, and `UMatchLink`, a component on the joiner's controller, keeps them together. The joiner sends `FControlFrame`s, and the host answers with an `FMatchSnapshot` 60 times a second. New state that both should see has to go in the snapshot.
+- The joiner plays on without waiting. `FPastMoments` remembers what it showed, so a snapshot is compared with the moment it is about: small differences are nudged away, and a ball that went another way is played forward to now and glides there. The joiner's rival is a puppet (`AFootballer::BecomePuppet`) that only shows the snapshots.
+- Things that happen once (sounds, popups, sparks) are `FMatchCue`s, shown with `AMatchState::Show`, which passes them on. What each side can work out for itself, such as bounces and new phases, is shown with `bOnlyHere`.
+- The host plays home and the joiner away. Use `AMatchState::GetMyTeam` and `GetMe` for "you", never `EFootballTeam::Home`.
+- `UEpicLogin` signs in to Epic Online Services when Play vs Human opens, by device, so nobody needs an account. Epic only knows a lobby as a notice with the host in it. The password and everything about the match stay between the two players. `FootballGame.Build.cs` compiles in the keys from `Config/EpicKeys.ini`, which is gitignored and must never be committed, printed or logged. Without the file the game does without Epic. Keep hold of the platform handle: the SDK shuts down, or hangs, when the last one goes.
+- Unreal's online plugins also have an `Online` folder of headers, so a file in `Source/FootballGame/Online` cannot share a name with one of theirs (`Lobbies.h`, `Sessions.h`, `Auth.h`...).
+- Slow motion only happens online after a goal, as the two computers cannot slow down together.
 
 **Touch controls** are a game of their own, not the PC controls on glass: a stick, one big button and one small one. Tests and code call them "thumbs", as "touch" means a touch of the ball here.
 - `FTouchscreen` turns fingers into an `FThumbReading`, in 1080p pixels like the HUD, which draws the same circles.
@@ -67,7 +85,7 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 
 **Characters.** `UFootballerAvatar` is purely visual and must never affect the rules. It wears an `FAppearance`: the head is the leader mesh, clothes are skinned parts that follow its pose, and hair, hats and the like are static meshes hung on bones. Faces are drawn by `M_Face` from the cells of `T_Face`. To put a material over a whole footballer use `Cover`, not `SetOverlayMaterial`, which only reaches the head. There is no animation blueprint: each frame it stacks `FPoseLayer`s (running, stances, one-off moves), which `UFootballerAnimInstance` blends on a worker thread. The ball leaves on the frame a move starts, so strike clips must reach contact about 0.06 s in; the `FootballerClips` spec checks the ground strikes and the volley.
 
-**The game starts on the main menu.** `AMainMenuMode` is the default game mode (`GlobalDefaultGameMode` in `Config/DefaultEngine.ini`) and runs on the arena map: `AMainMenuStage` is the scene behind it and `SMainMenu` the Slate screen, in the logo's sticker style (`SStickerButton`). Play Now reopens the map as `AFootballMatch`. Any map URL that should go straight into a match needs `?game=Match`. The way back is `SPauseMenu`, which `AFootballPlayerController` opens for the pause button, Escape or a phone's back button. `FPlayScript` steps run on match time, so they stop while it is open.
+**The game starts on the main menu.** `AMainMenuMode` is the default game mode (`GlobalDefaultGameMode` in `Config/DefaultEngine.ini`) and runs on the arena map: `AMainMenuStage` is the scene behind it and `SMainMenu` the Slate screen, in the logo's sticker style (`SStickerButton`). Play Now asks who to play: Play vs CPU reopens the map as `AFootballMatch`, and Play vs Human opens `SVersus`, to host a lobby or join one. Any map URL that should go straight into a match needs `?game=Match`. The way back is `SPauseMenu`, which `AFootballPlayerController` opens for the pause button, Escape or a phone's back button. `FPlayScript` steps run on match time, so they stop while it is open. Online it does not pause anything.
 
 **Customizing.** Customize on the main menu opens `SLocker`, modelled on Just Volleyball's locker. Everything is unlocked.
 - `FAppearance` is everything about a look, and `Wardrobe` lists the items. `FLockerSession` holds the changes with undo and redo, and `ULockerSave` stores the look being worn and 12 presets.

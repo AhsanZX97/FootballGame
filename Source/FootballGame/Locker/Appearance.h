@@ -170,6 +170,9 @@ namespace Looks
 	/** The rival's look, in a kit that cannot be mistaken for the player's. */
 	FOOTBALLGAME_API FAppearance RivalOf(const FAppearance& Player);
 
+	/** Somebody's own look, changed into another kit only if it could be mistaken for Other's. */
+	FOOTBALLGAME_API FAppearance InAwayKit(const FAppearance& Look, const FAppearance& Other);
+
 	/** Puts an item in a slot the way it comes, or empties the slot if there is no such item. */
 	FOOTBALLGAME_API void PutOn(FWornItem& Slot, EWardrobe Kind, FName Item);
 

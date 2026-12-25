@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Core/FootballTypes.h"
 #include "Core/JustFootballSettings.h"
+#include "PowerUps.generated.h"
 
 /** What the power-ups in force do to one player. The defaults change nothing. */
 struct FOOTBALLGAME_API FPlayerPowers
@@ -41,21 +42,27 @@ struct FOOTBALLGAME_API FBallPowers
 };
 
 /** A power-up waiting on the pitch. */
+USTRUCT()
 struct FPowerUpDrop
 {
-	int32 Id = 0;
-	EPowerUp Kind = EPowerUp::Giant;
-	FVector Location = FVector::ZeroVector;
-	double Age = 0.0;
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Id = 0;
+	UPROPERTY() EPowerUp Kind = EPowerUp::Giant;
+	UPROPERTY() FVector Location = FVector::ZeroVector;
+	UPROPERTY() double Age = 0.0;
 };
 
 /** A power-up somebody has taken, until it wears off. */
+USTRUCT()
 struct FActivePowerUp
 {
-	EPowerUp Kind = EPowerUp::Giant;
-	EFootballTeam Owner = EFootballTeam::Home;
-	double TimeLeft = 0.0;
-	double Duration = 1.0;
+	GENERATED_BODY()
+
+	UPROPERTY() EPowerUp Kind = EPowerUp::Giant;
+	UPROPERTY() EFootballTeam Owner = EFootballTeam::Home;
+	UPROPERTY() double TimeLeft = 0.0;
+	UPROPERTY() double Duration = 1.0;
 };
 
 /** Decides when and where power-ups appear, and keeps track of who has which. */
@@ -78,6 +85,9 @@ struct FOOTBALLGAME_API FPowerUps
 	/** Gives a waiting power-up to a team. False if it has already gone. */
 	bool Take(int32 Id, EFootballTeam By, const FPowerUpTuning& Tuning);
 	void Give(EPowerUp Kind, EFootballTeam To, const FPowerUpTuning& Tuning);
+
+	/** Copies what is happening in a match that is run on another machine. */
+	void Mirror(const TArray<FPowerUpDrop>& NewDrops, const TArray<FActivePowerUp>& NewActive);
 
 	const TArray<FPowerUpDrop>& GetDrops() const { return Drops; }
 	const TArray<FActivePowerUp>& GetActive() const { return Active; }

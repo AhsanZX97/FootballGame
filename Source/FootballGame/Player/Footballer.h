@@ -5,6 +5,7 @@
 #include "Core/FootballTypes.h"
 #include "GameFramework/Character.h"
 #include "Match/PowerUps.h"
+#include "Online/PastMoments.h"
 #include "Player/ChargeMeter.h"
 #include "Player/TouchSolver.h"
 #include "Footballer.generated.h"
@@ -12,6 +13,8 @@
 class AMatchBall;
 class UFootballerAvatar;
 struct FAppearance;
+struct FControlFrame;
+struct FFootballerSnapshot;
 enum class EAvatarAction : uint8;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnSuperJump, AFootballer*);
@@ -48,6 +51,28 @@ public:
 	/** Sent flying. False if they are encased in ice or have only just got up. */
 	bool KnockDown(const FVector& Launch);
 	void Celebrate(bool bWon);
+
+	/** Turns their head to Point, or back to the ball if it is unset. */
+	void LookAt(const TOptional<FVector>& Point) { LookingAt = Point; }
+
+	/** How long each button has been held so far. */
+	void NoteHeld(FControlFrame& Frame) const;
+
+	/** For the host: does what somebody on another computer did. */
+	void Obey(const FControlFrame& Frame);
+	FFootballerSnapshot Report() const;
+
+	/** Just shows what a player on the host is doing, from here on. For the joiner's rival. */
+	void BecomePuppet();
+
+	/** What the puppet should look like, Lead seconds after the snapshot. */
+	void Mirror(const FFootballerSnapshot& Snapshot, double Lead);
+
+	/** For the joiner's own player: is knocked over if the host says so. Nothing on this side decides that. */
+	void TakeBlows(const FFootballerSnapshot& Snapshot);
+
+	/** Moves them a little, stopping at walls. */
+	void Nudge(const FVector& By) { AddActorWorldOffset(By, true); }
 
 	virtual void Tick(float DeltaTime) override;
 
@@ -107,6 +132,7 @@ private:
 	void TickDribble(double DeltaTime);
 	void TickTrample();
 	void TickAvatar(double DeltaTime);
+	void TickPuppet(double DeltaTime);
 
 	/** Acts out a move with whichever foot is nearer the ball. */
 	void ActOut(EAvatarAction Action);
@@ -174,4 +200,21 @@ private:
 
 	/** The foot carrying the ball: DribbleFoot::Left or DribbleFoot::Right. */
 	double Foot = 1.0;
+
+	TOptional<FVector> LookingAt;
+
+	/** Shows what the host says, and does nothing of its own accord. */
+	bool bPuppet = false;
+
+	/** Where the puppet really is. It is drawn gliding there. */
+	FVector PuppetFeet = FVector::ZeroVector;
+	double PuppetYaw = 0.0;
+	FGlide Glide;
+
+	// Counted so that whoever is watching from the other computer can tell when there has been another one.
+	uint8 Moves = 0;
+	uint8 Blows = 0;
+	EAvatarAction LastMove;
+	double LastMoveFoot = 1.0;
+	FVector LastLaunch = FVector::ZeroVector;
 };

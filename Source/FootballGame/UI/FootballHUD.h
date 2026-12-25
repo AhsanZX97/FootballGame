@@ -6,7 +6,7 @@
 #include "FootballHUD.generated.h"
 
 class AFootballer;
-class AFootballMatch;
+class AMatchState;
 class AFootballPlayerController;
 class UFont;
 
@@ -29,35 +29,38 @@ private:
 		Right
 	};
 
-	void DrawTrail(const AFootballMatch& Match);
-	void DrawLanding(const AFootballMatch& Match);
+	void DrawTrail(const AMatchState& Match);
+	void DrawLanding(const AMatchState& Match);
 	void DrawPlayerAids(const AFootballer& Player, bool bShowAim);
-	void DrawPopups(const AFootballMatch& Match);
+	void DrawPopups(const AMatchState& Match);
 
 	/** Names over the power-ups waiting, held at the edge of the screen when they are out of sight. */
-	void DrawPickups(const AFootballMatch& Match);
+	void DrawPickups(const AMatchState& Match);
 
 	/** Coloured rings round the feet of anyone powered up. */
-	void DrawPowerRings(const AFootballMatch& Match, const AFootballer& Player);
+	void DrawPowerRings(const AMatchState& Match, const AFootballer& Player);
 
 	/** What is in force, whose it is and how long is left. */
-	void DrawActivePowerUps(const AFootballMatch& Match);
+	void DrawActivePowerUps(const AMatchState& Match);
 
 	/** The banner when one is taken. */
-	void DrawNotice(const AFootballMatch& Match);
+	void DrawNotice(const AMatchState& Match);
 
 	/** Colour creeping in from the edges while something is acting on the player. */
-	void DrawEdgeGlow(const AFootballMatch& Match);
-	void DrawScore(const AFootballMatch& Match);
-	void DrawStyle(const AFootballMatch& Match);
+	void DrawEdgeGlow(const AMatchState& Match);
+	void DrawScore(const AMatchState& Match);
+	void DrawStyle(const AMatchState& Match);
 	void DrawStamina(const AFootballer& Player);
-	void DrawHeadline(const AFootballMatch& Match, bool bTouch);
+	void DrawHeadline(const AMatchState& Match, bool bTouch);
 
 	/** The stick and buttons, saying what they would do now, and a mark on the aim because there is no cursor. */
 	void DrawTouchscreen(const AFootballPlayerController& Controller, const AFootballer& Player);
-	void DrawHelp();
-	void DrawTouchHelp();
+	void DrawHelp(const AMatchState& Match);
+	void DrawTouchHelp(const AMatchState& Match);
 	FVector MatchBallAt() const;
+
+	/** The biggest size, up to Size, at which Text is no wider than Widest. */
+	int32 SizeToFit(const FText& Text, int32 Size, double Widest) const;
 
 	/** Size and position are in 1080p pixels and scale with the window. */
 	void Write(const FText& Text, double X, double Y, int32 Size, const FLinearColor& Colour, EAlign Align = EAlign::Left);

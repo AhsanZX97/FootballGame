@@ -7,7 +7,7 @@
 
 class AFootballCamera;
 class AFootballer;
-class AFootballMatch;
+class AMatchState;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UPointLightComponent;
@@ -62,7 +62,7 @@ class FOOTBALLGAME_API APowerUpEffects : public AActor
 public:
 	APowerUpEffects();
 
-	void Watch(const AFootballMatch* InMatch);
+	void Watch(const AMatchState* InMatch);
 	virtual void Tick(float DeltaTime) override;
 
 	/** An explosion of colour. Strength 1 is a power-up being taken. */
@@ -94,7 +94,7 @@ private:
 	void SetMood() const;
 	AFootballCamera* GetCamera() const;
 
-	UPROPERTY() TObjectPtr<const AFootballMatch> Match;
+	UPROPERTY() TObjectPtr<const AMatchState> Match;
 	UPROPERTY() TObjectPtr<USparkField> Sparks;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Fireball;
 	UPROPERTY() TObjectPtr<UPointLightComponent> FireLight;

@@ -3,39 +3,19 @@
 #include "CoreMinimal.h"
 #include "Core/FootballTypes.h"
 #include "GameFramework/GameModeBase.h"
-#include "Match/MatchRules.h"
-#include "Match/PowerUps.h"
-#include "Match/StyleChain.h"
+#include "Match/MatchState.h"
 #include "FootballMatch.generated.h"
 
 class AFootballAIController;
 class AFootballer;
+class AFootballPlayerController;
 class AMatchBall;
-class APowerUpEffects;
-class APowerUpPickup;
-class USoundBase;
-struct FAppearance;
-struct FBallStep;
 struct FBallTouch;
 
-/** A short message shown by the HUD, floating from a point on the pitch. */
-struct FMatchPopup
-{
-	FText Text;
-	FLinearColor Colour = FLinearColor::White;
-	FVector Location = FVector::ZeroVector;
-	double Age = 0.0;
-};
-
-/** Somebody has just taken a power-up. */
-struct FPowerUpNotice
-{
-	EPowerUp Kind = EPowerUp::Giant;
-	EFootballTeam By = EFootballTeam::Home;
-	double Age = 0.0;
-};
-
-/** Runs a 1v1: spawns the players and ball, listens to what happens and drives the rules. */
+/**
+ * Runs a 1v1: listens to what happens on the pitch and drives the rules. Everything there is to see is in AMatchState.
+ * Open the map with ?listen?game=Match?Online to host a lobby, where the rival is somebody on another computer.
+ */
 UCLASS()
 class FOOTBALLGAME_API AFootballMatch : public AGameModeBase
 {
@@ -45,88 +25,67 @@ public:
 	AFootballMatch();
 
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
+	virtual void Logout(AController* Exiting) override;
 	virtual void StartPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaTime) override;
 
 	/** Starts again from 0-0. Only does anything once the match is over. */
 	void Rematch();
 
-	const FMatchRules& GetRules() const { return Rules; }
-	const FStyleChain& GetStyle() const { return Style; }
-	const FPowerUps& GetPowerUps() const { return PowerUps; }
-	const TArray<FMatchPopup>& GetPopups() const { return Popups; }
+	/** Against somebody else, there is only a rematch once both have asked for one. */
+	void AskForRematch(EFootballTeam By);
 
-	/** The latest power-up to be taken. Unset once it is old news. */
-	const TOptional<FPowerUpNotice>& GetNotice() const { return Notice; }
+	/** Lets somebody who has connected into the lobby. */
+	void Welcome(AFootballPlayerController* Joiner, const FString& Name, const FString& Look);
+
+	/** What the host has chosen, and the password they want, if any. Only while in the lobby. */
+	void ChangeSettings(FLobbySettings Settings, const FString& NewPassword);
+	const FString& GetPassword() const { return Password; }
+
+	/** The host has pressed start. Does nothing until there is somebody to play. */
+	void StartFromLobby();
+	bool CanStart() const;
+	void ReturnToLobby();
+
+	const FMatchRules& GetRules() const { return State->GetRules(); }
+	const FStyleChain& GetStyle() const { return State->GetStyle(); }
+	const FPowerUps& GetPowerUps() const { return State->GetPowerUps(); }
+	const TArray<FMatchPopup>& GetPopups() const { return State->GetPopups(); }
+	const TOptional<FPowerUpNotice>& GetNotice() const { return State->GetNotice(); }
+	FText GetHeadline() const { return State->GetHeadline(); }
+	AMatchBall* GetBall() const { return State->GetBall(); }
+	AFootballer* GetPlayer(EFootballTeam Team) const { return State->GetPlayer(Team); }
 
 	/** Puts a power-up on the pitch, for staging a moment. They also arrive on their own. */
 	void DropPowerUp(EPowerUp Kind, const FVector& Location);
 
-	/** Big centre-screen message for the current moment. Empty if there is none. */
-	FText GetHeadline() const { return Headline; }
-	FLinearColor GetHeadlineColour() const { return HeadlineColour; }
-
-	AMatchBall* GetBall() const { return Ball; }
-	AFootballer* GetPlayer(EFootballTeam Team) const { return Team == EFootballTeam::Home ? Home : Away; }
-
 private:
-	AFootballer* SpawnPlayer(EFootballTeam Team, const FAppearance& Look);
-	void GiveToAI(AFootballer* Self, AFootballer* Rival, int32 Seed);
-	void LoadSounds();
-
+	void OpenLobby();
+	void KickOff();
 	void EnterPhase();
-	void SetUpKickoff();
+	void GiveToAI(AFootballer* Self, AFootballer* Rival, int32 Seed);
 
 	/** Goes easy on somebody playing with their thumbs, and slows down while they leap into a smash. */
 	void HelpThumbs();
 
 	void TickPowerUps(double DeltaTime);
 	void TakePowerUps();
-
-	/** Passes on what the power-ups in force do, and matches the bubbles on the pitch to the ones waiting. */
-	void ApplyPowerUps();
-	void ShowPickups();
 	void AddStyle(EFootballTeam Team, TConstArrayView<EStyleMove> Moves);
-	void AddPopup(const FText& Text, const FLinearColor& Colour, const FVector& Location);
-	void PlaySfx(USoundBase* Sound, double Volume = 1.0, double Pitch = 1.0) const;
-
-	/** Runs the game at Scale speed for a moment of real time. */
-	void SlowTime(double Scale, double RealSeconds);
-	void ShakeCamera(double Strength) const;
 
 	void OnBallTouched(const FBallTouch& Touch);
-	void OnBallBounced(const FBallStep& Step);
 	void OnNutmeg(AFootballer* Attacker, AFootballer* Victim);
 	void OnBlasted(AFootballer* Attacker, AFootballer* Victim);
 	void OnTrampled(AFootballer* Trampler, AFootballer* Victim);
 	void OnGoal(EFootballTeam Scorer);
 	void OnSuperJump(AFootballer* Player);
 
-	UPROPERTY() TObjectPtr<AMatchBall> Ball;
-	UPROPERTY() TObjectPtr<AFootballer> Home;
-	UPROPERTY() TObjectPtr<AFootballer> Away;
+	UPROPERTY() TObjectPtr<AMatchState> State;
 	UPROPERTY() TArray<TObjectPtr<AFootballAIController>> Brains;
-	UPROPERTY() TObjectPtr<APowerUpEffects> Effects;
 
-	/** By the id of the power-up they show. */
-	UPROPERTY() TMap<int32, TObjectPtr<APowerUpPickup>> Pickups;
-
-	UPROPERTY() TObjectPtr<USoundBase> KickSound;
-	UPROPERTY() TObjectPtr<USoundBase> PowerKickSound;
-	UPROPERTY() TObjectPtr<USoundBase> BounceSound;
-	UPROPERTY() TObjectPtr<USoundBase> WallSound;
-	UPROPERTY() TObjectPtr<USoundBase> PostSound;
-	UPROPERTY() TObjectPtr<USoundBase> StyleSound;
-	UPROPERTY() TObjectPtr<USoundBase> GoalSound;
-	UPROPERTY() TObjectPtr<USoundBase> WhistleSound;
-
-	FMatchRules Rules;
-	FStyleChain Style;
-	FPowerUps PowerUps;
-	TOptional<FPowerUpNotice> Notice;
-	TArray<FMatchPopup> Popups;
-	FText Headline;
-	FLinearColor HeadlineColour = FLinearColor::White;
+	/** Whoever has joined. Null until somebody has. */
+	UPROPERTY() TObjectPtr<AFootballPlayerController> Visitor;
 
 	/** Both sides played by the AI, for watching and for testing. Open the map with ?game=Match?Autoplay. */
 	bool bAutoplay = false;
@@ -134,5 +93,6 @@ private:
 	/** Plain football, for testing the basics. Open the map with ?game=Match?NoPowerUps. */
 	bool bNoPowerUps = false;
 	bool bTouch = false;
-	double SlowTimeLeft = 0.0;
+	bool bOnline = false;
+	FString Password;
 };

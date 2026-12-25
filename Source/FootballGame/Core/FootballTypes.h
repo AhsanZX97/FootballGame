@@ -133,18 +133,21 @@ namespace Football
  * What a footballer wants to do this frame. The human controller and the AI both
  * fill in this same struct, so the AI plays by exactly the player's rules.
  */
+USTRUCT()
 struct FFootballerIntent
 {
+	GENERATED_BODY()
+
 	/** World-space move direction, length 0..1. Also tilts the touch at contact. */
-	FVector2D Move = FVector2D::ZeroVector;
+	UPROPERTY() FVector2D Move = FVector2D::ZeroVector;
 
 	/** World-space point the cursor is over. Every touch goes here. */
-	FVector AimPoint = FVector::ZeroVector;
+	UPROPERTY() FVector AimPoint = FVector::ZeroVector;
 
-	bool bStrikeHeld = false;
-	bool bFlickHeld = false;
-	bool bJumpHeld = false;
-	bool bLungeHeld = false;
-	bool bSprint = false;
-	bool bCloseControl = false;
+	UPROPERTY() bool bStrikeHeld = false;
+	UPROPERTY() bool bFlickHeld = false;
+	UPROPERTY() bool bJumpHeld = false;
+	UPROPERTY() bool bLungeHeld = false;
+	UPROPERTY() bool bSprint = false;
+	UPROPERTY() bool bCloseControl = false;
 };

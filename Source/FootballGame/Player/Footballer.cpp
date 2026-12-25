@@ -3,6 +3,8 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Online/ControlStream.h"
+#include "Online/MatchSnapshot.h"
 #include "Player/DribbleFoot.h"
 #include "Player/FootballerAvatar.h"
 
@@ -35,8 +37,12 @@ namespace
 
 AFootballer::AFootballer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.DoNotCreateDefaultSubobject(ACharacter::MeshComponentName))
+	, LastMove(EAvatarAction::None)
 {
 	PrimaryActorTick.bCanEverTick = true;
+
+	// Online, each side has footballers of its own and UMatchLink keeps them together.
+	bReplicates = false;
 
 	const FFootballerTuning& Tuning = UJustFootballSettings::Get().Footballer;
 	const float HalfHeight = Tuning.BodyHeight * 0.5f;
@@ -53,6 +59,7 @@ AFootballer::AFootballer(const FObjectInitializer& ObjectInitializer)
 	Movement->GroundFriction = WalkFriction;
 	Movement->AirControl = 0.45f;
 	Movement->bCanWalkOffLedges = true;
+	Movement->bRunPhysicsWithNoController = true;
 
 	Avatar = CreateDefaultSubobject<UFootballerAvatar>(TEXT("Avatar"));
 	Avatar->SetupAttachment(GetCapsuleComponent());
@@ -84,6 +91,118 @@ void AFootballer::DropEverything()
 	bPullingBall = false;
 }
 
+void AFootballer::NoteHeld(FControlFrame& Frame) const
+{
+	Frame.StrikeHeld = StrikeHeld;
+	Frame.FlickHeld = FlickHeld;
+	Frame.JumpHeld = JumpHeld;
+}
+
+void AFootballer::Obey(const FControlFrame& Frame)
+{
+	Intent = Frame.Intent;
+	bEasy = Frame.bThumbs;
+	StrikeHeld = Frame.StrikeHeld;
+	FlickHeld = Frame.FlickHeld;
+	JumpHeld = Frame.JumpHeld;
+}
+
+FFootballerSnapshot AFootballer::Report() const
+{
+	FFootballerSnapshot Snapshot;
+	Snapshot.Feet = GetFeet();
+	Snapshot.Velocity = GetVelocity();
+	Snapshot.Yaw = GetActorRotation().Yaw;
+	Snapshot.Stamina = Stamina;
+	Snapshot.AimPoint = Intent.AimPoint;
+	Snapshot.StrikeHeld = StrikeHeld;
+	Snapshot.FlickHeld = FlickHeld;
+	Snapshot.JumpHeld = JumpHeld;
+	Snapshot.Lunge = static_cast<uint8>(Lunge);
+	Snapshot.bAirborne = IsAirborne();
+	Snapshot.bStumbling = StumbleLeft > 0.0;
+	Snapshot.bDribbling = bDribbling;
+	Snapshot.bPullingBall = bPullingBall;
+	Snapshot.bCloseControl = Intent.bCloseControl;
+	Snapshot.Move = static_cast<uint8>(LastMove);
+	Snapshot.Moves = Moves;
+	Snapshot.bRightFoot = LastMoveFoot > 0.0;
+	Snapshot.Blows = Blows;
+	Snapshot.Launch = LastLaunch;
+	return Snapshot;
+}
+
+void AFootballer::BecomePuppet()
+{
+	bPuppet = true;
+	GetCharacterMovement()->SetComponentTickEnabled(false);
+	PuppetFeet = GetFeet();
+	PuppetYaw = GetActorRotation().Yaw;
+}
+
+void AFootballer::Mirror(const FFootballerSnapshot& Snapshot, double Lead)
+{
+	/** Guessing further ahead than this goes wrong more often than right. */
+	constexpr double FurthestGuess = 0.12;
+
+	const double Ahead = FMath::Min(Lead, FurthestGuess);
+	const FVector Shown = GetFeet();
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->Velocity = Snapshot.Velocity;
+	PuppetFeet = Snapshot.Feet + Snapshot.Velocity * Ahead;
+	if (Snapshot.bAirborne)
+	{
+		const double Fall = Movement->GetGravityZ() * Ahead;
+		Movement->Velocity.Z += Fall;
+		PuppetFeet.Z = FMath::Max(0.0, PuppetFeet.Z + Fall * Ahead * 0.5);
+	}
+	if (IsAirborne() != Snapshot.bAirborne)
+	{
+		Movement->SetMovementMode(Snapshot.bAirborne ? MOVE_Falling : MOVE_Walking);
+		Movement->Velocity = Snapshot.Velocity;
+	}
+	PuppetYaw = Snapshot.Yaw;
+	Glide.Begin(Shown, PuppetFeet);
+
+	Intent.AimPoint = Snapshot.AimPoint;
+	Intent.bCloseControl = Snapshot.bCloseControl;
+	Stamina = Snapshot.Stamina;
+	StrikeHeld = Snapshot.StrikeHeld;
+	FlickHeld = Snapshot.FlickHeld;
+	JumpHeld = Snapshot.JumpHeld;
+	Lunge = static_cast<ELunge>(FMath::Min<uint8>(Snapshot.Lunge, static_cast<uint8>(ELunge::Dive)));
+	StumbleLeft = Snapshot.bStumbling ? 1.0 : 0.0;
+	bDribbling = Snapshot.bDribbling;
+	bPullingBall = Snapshot.bPullingBall;
+
+	if (Blows != Snapshot.Blows)
+	{
+		Blows = Snapshot.Blows;
+		Avatar->Play(EAvatarAction::Stumble);
+		if (!Snapshot.Launch.IsZero())
+		{
+			Avatar->Tumble(FVector::DotProduct(Snapshot.Launch, GetActorForwardVector()) >= 0.0);
+		}
+	}
+	if (Moves != Snapshot.Moves)
+	{
+		Moves = Snapshot.Moves;
+		Foot = Snapshot.bRightFoot ? 1.0 : -1.0;
+		Avatar->Play(static_cast<EAvatarAction>(FMath::Min<uint8>(Snapshot.Move, static_cast<uint8>(EAvatarAction::Despair))), Foot);
+	}
+}
+
+void AFootballer::TakeBlows(const FFootballerSnapshot& Snapshot)
+{
+	if (Blows == Snapshot.Blows)
+	{
+		return;
+	}
+	KnockdownRespite = 0.0;
+	Snapshot.Launch.IsZero() ? Stumble() : static_cast<void>(KnockDown(Snapshot.Launch));
+	Blows = Snapshot.Blows;
+}
+
 void AFootballer::SetPowers(const FPlayerPowers& NewPowers)
 {
 	if (NewPowers.Size != Powers.Size)
@@ -111,6 +230,9 @@ void AFootballer::ResetAt(const FVector& Location, const FRotator& Rotation)
 
 	Size = Powers.Size;
 	SetActorScale3D(FVector(Size));
+	PuppetFeet = Location;
+	PuppetYaw = Rotation.Yaw;
+	Glide = FGlide();
 
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->SetMovementMode(MOVE_Walking);
@@ -119,8 +241,10 @@ void AFootballer::ResetAt(const FVector& Location, const FRotator& Rotation)
 
 void AFootballer::Stumble()
 {
-	if (Lunge == ELunge::None)
+	if (Lunge == ELunge::None && !bPuppet)
 	{
+		++Blows;
+		LastLaunch = FVector::ZeroVector;
 		StumbleLeft = Stats.StumbleTime;
 		DropEverything();
 		Avatar->Play(EAvatarAction::Stumble);
@@ -129,10 +253,12 @@ void AFootballer::Stumble()
 
 bool AFootballer::KnockDown(const FVector& Launch)
 {
-	if (Powers.bIced || KnockdownRespite > 0.0)
+	if (Powers.bIced || KnockdownRespite > 0.0 || bPuppet)
 	{
 		return false;
 	}
+	++Blows;
+	LastLaunch = Launch;
 	const FPowerUpTuning& Tuning = UJustFootballSettings::Get().PowerUps;
 	Lunge = ELunge::None;
 	StumbleLeft = Tuning.KnockdownTime;
@@ -202,6 +328,13 @@ void AFootballer::Tick(float DeltaTime)
 	{
 		return;
 	}
+	if (bPuppet)
+	{
+		TickPowers(DeltaTime);
+		TickPuppet(DeltaTime);
+		TickAvatar(DeltaTime);
+		return;
+	}
 	StumbleLeft = FMath::Max(0.0, StumbleLeft - DeltaTime);
 	KnockdownRespite = FMath::Max(0.0, KnockdownRespite - DeltaTime);
 
@@ -215,6 +348,33 @@ void AFootballer::Tick(float DeltaTime)
 	TickDribble(DeltaTime);
 	TickTrample();
 	TickAvatar(DeltaTime);
+}
+
+void AFootballer::TickPuppet(double DeltaTime)
+{
+	constexpr double TurnRate = 18.0;
+
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	for (double* Held : {&StrikeHeld, &FlickHeld, &JumpHeld})
+	{
+		*Held += *Held > 0.0 ? DeltaTime : 0.0;
+	}
+
+	// Carries on until the next snapshot says otherwise.
+	PuppetFeet += Movement->Velocity * DeltaTime;
+	if (IsAirborne())
+	{
+		Movement->Velocity.Z += Movement->GetGravityZ() * DeltaTime;
+	}
+	const FArenaTuning& Arena = UJustFootballSettings::Get().Arena;
+	PuppetFeet.X = FMath::Clamp(PuppetFeet.X, -Arena.HalfLength, Arena.HalfLength);
+	PuppetFeet.Y = FMath::Clamp(PuppetFeet.Y, -Arena.HalfWidth, Arena.HalfWidth);
+	PuppetFeet.Z = FMath::Max(PuppetFeet.Z, 0.0);
+
+	Glide.Tick(DeltaTime);
+	const FVector Middle = PuppetFeet + Glide.Offset + FVector(0.0, 0.0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const FRotator Facing = FMath::RInterpTo(GetActorRotation(), FRotator(0.0, PuppetYaw, 0.0), DeltaTime, TurnRate);
+	SetActorLocationAndRotation(Middle, Facing, false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void AFootballer::TickPowers(double DeltaTime)
@@ -584,7 +744,8 @@ void AFootballer::TickTrample()
 	constexpr double Shove = 650.0;
 	constexpr double Lift = 420.0;
 
-	if (bFrozen || Powers.bIced || !Rival.IsValid() || !PowerUps::Tramples(Size, Rival->Size, UJustFootballSettings::Get().PowerUps))
+	// Only the host's word counts for who is flattened, and the joiner's rival is a puppet.
+	if (bFrozen || Powers.bIced || !Rival.IsValid() || Rival->bPuppet || !PowerUps::Tramples(Size, Rival->Size, UJustFootballSettings::Get().PowerUps))
 	{
 		return;
 	}
@@ -647,7 +808,7 @@ void AFootballer::TickAvatar(double DeltaTime)
 
 	// In the model's own scale, so a giant takes giant strides and a tiny player scurries.
 	Motion.LocalVelocity = Body.InverseTransformVector(GetVelocity());
-	Motion.LocalBall = Body.InverseTransformVectorNoScale(Ball->GetState().Position - Eyes);
+	Motion.LocalBall = Body.InverseTransformVectorNoScale(LookingAt.Get(Ball->GetState().Position) - Eyes);
 	Motion.bAirborne = IsAirborne();
 	Motion.bCrouched = Intent.bCloseControl && !bFrozen;
 	if (const TOptional<FChargeReading> Strike = GetStrikeCharge())
@@ -665,7 +826,10 @@ void AFootballer::TickAvatar(double DeltaTime)
 
 void AFootballer::ActOut(EAvatarAction Action)
 {
-	Avatar->Play(Action, StrikingFoot());
+	LastMove = Action;
+	LastMoveFoot = StrikingFoot();
+	++Moves;
+	Avatar->Play(Action, LastMoveFoot);
 }
 
 double AFootballer::StrikingFoot() const

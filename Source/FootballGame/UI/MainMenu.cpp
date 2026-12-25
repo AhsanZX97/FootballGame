@@ -1,9 +1,11 @@
 #include "UI/MainMenu.h"
 #include "Engine/Texture2D.h"
+#include "Framework/Application/SlateApplication.h"
 #include "UI/StickerButton.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 
@@ -30,9 +32,18 @@ namespace
 		float SmallHeight;
 		int32 PlayText;
 		int32 SmallText;
+
+		/** The two rivals stand side by side. */
+		float RivalsWidth;
+		int32 RivalText;
 	};
-	constexpr FButtonSizes ForMouse = {580.f, 132.f, 98.f, 52, 32};
-	constexpr FButtonSizes ForThumbs = {680.f, 164.f, 132.f, 64, 44};
+	constexpr FButtonSizes ForMouse = {580.f, 132.f, 98.f, 52, 32, 940.f, 38};
+	constexpr FButtonSizes ForThumbs = {680.f, 164.f, 132.f, 64, 44, 1180.f, 48};
+
+	const FStickerPaint Gold = {StickerLook::Hex(0xFFDC1A), StickerLook::Hex(0xFFA800), StickerLook::Hex(0xF86800)};
+	const FStickerPaint Blue = {StickerLook::Hex(0x2BA6FF), StickerLook::Hex(0x0A78DC), StickerLook::Hex(0x0A4E9E)};
+	const FStickerPaint Green = {StickerLook::Hex(0x7BE04A), StickerLook::Hex(0x35B52F), StickerLook::Hex(0x1C7F22)};
+	const FStickerPaint Red = {StickerLook::Hex(0xFF7A4A), StickerLook::Hex(0xEE3B2B), StickerLook::Hex(0xA61B18)};
 
 	/** A scale that springs up from nothing, past 1, and settles there. Never quite 0, which Slate could not map the mouse through. */
 	double PopIn(double Seconds)
@@ -64,7 +75,14 @@ void SMainMenu::Construct(const FArguments& Args)
 				]
 				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, ButtonsTop, 0.f, 0.f)
 				[
-					MakeButtons(Args)
+					SNew(SBox)
+					.RenderTransform(this, &SMainMenu::PlaceButtons)
+					.RenderTransformPivot(FVector2D(0.5, 0.5))
+					[
+						SAssignNew(Pages, SWidgetSwitcher)
+						+ SWidgetSwitcher::Slot().HAlign(HAlign_Center)[MakeButtons(Args)]
+						+ SWidgetSwitcher::Slot().HAlign(HAlign_Center)[MakeRivals(Args)]
+					]
 				]
 			]
 		]
@@ -97,22 +115,17 @@ TSharedRef<SWidget> SMainMenu::MakeLogo() const
 		];
 }
 
+TSharedRef<SWidget> SMainMenu::Add(EMainMenuButton Button, const FText& Label, const FStickerPaint& Paint, int32 FontSize, const FSimpleDelegate& OnChosen)
+{
+	const TSharedRef<SWidget> Widget = SNew(SStickerButton).Label(Label).Paint(Paint).FontSize(FontSize).OnChosen(OnChosen);
+	Buttons.Add(Button, Widget);
+	return Widget;
+}
+
 TSharedRef<SWidget> SMainMenu::MakeButtons(const FArguments& Args)
 {
-	using StickerLook::Hex;
-	const FStickerPaint Gold = {Hex(0xFFDC1A), Hex(0xFFA800), Hex(0xF86800), FLinearColor::White};
-	const FStickerPaint Blue = {Hex(0x2BA6FF), Hex(0x0A78DC), Hex(0x0A4E9E), FLinearColor::White};
-	const FStickerPaint Green = {Hex(0x7BE04A), Hex(0x35B52F), Hex(0x1C7F22), FLinearColor::White};
-
-	const auto Add = [this](EMainMenuButton Button, const FText& Label, const FStickerPaint& Paint, int32 FontSize, const FSimpleDelegate& OnChosen)
-	{
-		TSharedRef<SWidget> Widget = SNew(SStickerButton).Label(Label).Paint(Paint).FontSize(FontSize).OnChosen(OnChosen);
-		Buttons.Add(Button, Widget);
-		return Widget;
-	};
-
 	const FButtonSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
-	const TSharedRef<SWidget> Play = Add(EMainMenuButton::Play, LOCTEXT("PlayNow", "Play Now"), Gold, Sizes.PlayText, Args._OnPlay);
+	const TSharedRef<SWidget> Play = Add(EMainMenuButton::Play, LOCTEXT("PlayNow", "Play Now"), Gold, Sizes.PlayText, FSimpleDelegate::CreateSP(this, &SMainMenu::ChooseRival, true));
 	const TSharedRef<SWidget> Customize = Add(EMainMenuButton::Customize, LOCTEXT("Customize", "Customize"), Green, Sizes.SmallText, Args._OnCustomize);
 	const TSharedRef<SHorizontalBox> SmallButtons = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.45f)[Customize];
@@ -126,8 +139,6 @@ TSharedRef<SWidget> SMainMenu::MakeButtons(const FArguments& Args)
 
 	return SNew(SBox)
 		.WidthOverride(Sizes.Width)
-		.RenderTransform(this, &SMainMenu::PlaceButtons)
-		.RenderTransformPivot(FVector2D(0.5, 0.5))
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
@@ -139,6 +150,49 @@ TSharedRef<SWidget> SMainMenu::MakeButtons(const FArguments& Args)
 				SNew(SBox).HeightOverride(Sizes.SmallHeight)[SmallButtons]
 			]
 		];
+}
+
+TSharedRef<SWidget> SMainMenu::MakeRivals(const FArguments& Args)
+{
+	const FButtonSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
+	return SNew(SBox)
+		.WidthOverride(Sizes.RivalsWidth)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox).HeightOverride(Sizes.PlayHeight)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().FillWidth(1.f)
+					[
+						Add(EMainMenuButton::VsComputer, LOCTEXT("VsComputer", "Play vs CPU"), Gold, Sizes.RivalText, Args._OnVsComputer)
+					]
+					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(ButtonGap, 0.f, 0.f, 0.f)
+					[
+						Add(EMainMenuButton::VsHuman, LOCTEXT("VsHuman", "Play vs Human"), Red, Sizes.RivalText, Args._OnVsHuman)
+					]
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, ButtonGap, 0.f, 0.f)
+			[
+				SNew(SBox).WidthOverride(Sizes.Width * 0.5f).HeightOverride(Sizes.SmallHeight)
+				[
+					Add(EMainMenuButton::Back, LOCTEXT("Back", "Back"), Blue, Sizes.SmallText, FSimpleDelegate::CreateSP(this, &SMainMenu::ChooseRival, false))
+				]
+			]
+		];
+}
+
+bool SMainMenu::IsChoosingRival() const
+{
+	return Pages->GetActiveWidgetIndex() == 1;
+}
+
+void SMainMenu::ChooseRival(bool bChoosing)
+{
+	Pages->SetActiveWidgetIndex(bChoosing ? 1 : 0);
+	FSlateApplication::Get().SetKeyboardFocus(GetButton(bChoosing ? EMainMenuButton::VsComputer : EMainMenuButton::Play));
 }
 
 void SMainMenu::Tick(const FGeometry& Geometry, const double CurrentTime, const float DeltaTime)
@@ -167,7 +221,7 @@ TOptional<FSlateRenderTransform> SMainMenu::PlaceButtons() const
 
 FReply SMainMenu::OnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
 {
-	return FReply::Handled().SetUserFocus(GetButton(EMainMenuButton::Play));
+	return FReply::Handled().SetUserFocus(GetButton(IsChoosingRival() ? EMainMenuButton::VsComputer : EMainMenuButton::Play));
 }
 
 FReply SMainMenu::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
@@ -177,12 +231,18 @@ FReply SMainMenu::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEve
 
 FReply SMainMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
-	if (Event.GetKey() != EKeys::Android_Back)
+	const bool bBack = Event.GetKey() == EKeys::Android_Back;
+	if (IsChoosingRival() && (bBack || Event.GetKey() == EKeys::Escape))
 	{
-		return FReply::Unhandled();
+		ChooseRival(false);
+		return FReply::Handled();
 	}
-	OnExit.ExecuteIfBound();
-	return FReply::Handled();
+	if (bBack)
+	{
+		OnExit.ExecuteIfBound();
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
 }
 
 #undef LOCTEXT_NAMESPACE

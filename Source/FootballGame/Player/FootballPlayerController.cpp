@@ -4,6 +4,7 @@
 #include "Core/JustFootballSettings.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Camera/CameraActor.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -12,10 +13,15 @@
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
 #include "Match/FootballMatch.h"
+#include "Match/MatchState.h"
+#include "Online/MatchLobbies.h"
+#include "Online/LobbySave.h"
+#include "Online/MatchLink.h"
 #include "Player/CursorAim.h"
 #include "Player/FootballCamera.h"
 #include "Player/FootballInput.h"
 #include "Player/Footballer.h"
+#include "UI/LobbyScreen.h"
 #include "UI/MainMenuMode.h"
 #include "UI/PauseMenu.h"
 
@@ -30,18 +36,25 @@ AFootballPlayerController::AFootballPlayerController()
 	bShowMouseCursor = true;
 	DefaultMouseCursor = EMouseCursor::Crosshairs;
 	bAutoManageActiveCameraTarget = false;
+	Link = CreateDefaultSubobject<UMatchLink>("Link");
 }
 
 void AFootballPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
-	TakeControls();
-	UseTouchscreen(HasTouchscreen());
+
+	// The host has one of these for somebody on another computer as well.
+	if (IsLocalController())
+	{
+		TakeControls();
+		UseTouchscreen(HasTouchscreen() || (GetNetMode() == NM_Client && UMatchLobbies::Get(this).UsesThumbs()));
+	}
 }
 
 void AFootballPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
 	RemovePauseMenu();
+	CloseLobby();
 	Super::EndPlay(Reason);
 }
 
@@ -56,14 +69,22 @@ void AFootballPlayerController::TakeControls()
 void AFootballPlayerController::OpenPauseMenu()
 {
 	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-	if (PauseMenu || !Viewport || !SetPause(true))
+	const bool bOnline = GetNetMode() != NM_Standalone;
+	if (PauseMenu || Lobby || !Viewport || (!bOnline && !SetPause(true)))
 	{
 		return;
 	}
 	Touchscreen.LiftAll();
+	FSimpleDelegate ToLobby;
+	if (bOnline && HasAuthority())
+	{
+		ToLobby.BindUObject(this, &AFootballPlayerController::ReturnToLobby);
+	}
 	SAssignNew(PauseMenu, SPauseMenu)
 		.Thumbs(bTouchscreen)
+		.Online(bOnline)
 		.OnResume_UObject(this, &AFootballPlayerController::Resume)
+		.OnLobby(ToLobby)
 		.OnMainMenu_UObject(this, &AFootballPlayerController::GoToMainMenu);
 	Viewport->AddViewportWidgetContent(PauseMenu.ToSharedRef());
 
@@ -85,7 +106,10 @@ void AFootballPlayerController::RemovePauseMenu()
 void AFootballPlayerController::Resume()
 {
 	RemovePauseMenu();
-	SetPause(false);
+	if (GetNetMode() == NM_Standalone)
+	{
+		SetPause(false);
+	}
 	TakeControls();
 
 	// The keyboard was with the button that has just gone.
@@ -94,6 +118,12 @@ void AFootballPlayerController::Resume()
 
 void AFootballPlayerController::GoToMainMenu()
 {
+	if (GetNetMode() != NM_Standalone)
+	{
+		LeaveLobby();
+		return;
+	}
+
 	// Not what T has switched on: a computer's menu stays laid out for the mouse.
 	const AGameModeBase* Match = GetWorld()->GetAuthGameMode();
 	const bool bThumbs = Match && UGameplayStatics::HasOption(Match->OptionsString, TEXT("Touch"));
@@ -131,6 +161,152 @@ void AFootballPlayerController::SetupInputComponent()
 	Bindings->BindAction(Input->Pause, ETriggerEvent::Started, this, &AFootballPlayerController::OpenPauseMenu);
 }
 
+void AFootballPlayerController::Play(AFootballer* InFootballer)
+{
+	Footballer = InFootballer;
+	if (HasAuthority())
+	{
+		Possess(Footballer);
+	}
+	else
+	{
+		// Only the host can possess anybody, but this side moves its own copy all the same.
+		Footballer->AddTickPrerequisiteActor(this);
+	}
+}
+
+void AFootballPlayerController::JoinIn(const AMatchState& Match)
+{
+	// The host has nothing worth looking at for this side's camera.
+	PlayerCameraManager->bClientSimulatingViewTarget = true;
+	Play(Match.GetMe());
+	Follow(Match.GetMe(), Match.GetBall());
+}
+
+void AFootballPlayerController::TickLobby(const AMatchState& Match)
+{
+	if (Match.IsInLobby() && !Lobby)
+	{
+		OpenLobby(Match);
+	}
+	else if (!Match.IsInLobby() && Lobby)
+	{
+		CloseLobby();
+		TakeControls();
+		FSlateApplication::Get().SetAllUserFocusToGameViewport();
+		if (FootballCamera)
+		{
+			SetViewTarget(FootballCamera);
+			FootballCamera->Snap();
+		}
+	}
+	if (Lobby)
+	{
+		FLobbyView View;
+		View.Settings = Match.GetSettings();
+		View.Host = Match.GetPerson(EFootballTeam::Home);
+		View.Guest = Match.GetPerson(EFootballTeam::Away);
+		View.bHosting = HasAuthority();
+		View.Address = View.bHosting ? OwnAddress : FString();
+		View.bOnline = UMatchLobbies::Get(this).IsHostingOnline();
+		View.bListed = UMatchLobbies::Get(this).IsAdvertisedOnline();
+		Lobby->Show(View);
+	}
+}
+
+void AFootballPlayerController::OpenLobby(const AMatchState& Match)
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (!Viewport || !Match.GetLobbyCamera())
+	{
+		return;
+	}
+	RemovePauseMenu();
+	Touchscreen.LiftAll();
+	SetViewTarget(Match.GetLobbyCamera());
+	OwnAddress = UMatchLobbies::Get(this).IsHostingOnline() ? FString() : UMatchLobbies::GetOwnAddress(*GetWorld());
+
+	FLobbyView View;
+	View.Settings = Match.GetSettings();
+	View.bHosting = HasAuthority();
+	const AFootballMatch* Host = GetWorld()->GetAuthGameMode<AFootballMatch>();
+	SAssignNew(Lobby, SLobby)
+		.Thumbs(bTouchscreen)
+		.View(View)
+		.Password(Host ? Host->GetPassword() : FString())
+		.OnChanged_UObject(this, &AFootballPlayerController::ChangeLobby)
+		.OnStart_UObject(this, &AFootballPlayerController::StartFromLobby)
+		.OnLeave_UObject(this, &AFootballPlayerController::LeaveLobby);
+	Viewport->AddViewportWidgetContent(Lobby.ToSharedRef());
+
+	FInputModeUIOnly InputMode;
+	InputMode.SetWidgetToFocus(Lobby);
+	SetInputMode(InputMode);
+}
+
+void AFootballPlayerController::CloseLobby()
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (Lobby && Viewport)
+	{
+		Viewport->RemoveViewportWidgetContent(Lobby.ToSharedRef());
+	}
+	Lobby.Reset();
+}
+
+void AFootballPlayerController::ChangeLobby(const FLobbySettings& Settings, const FString& Password)
+{
+	if (AFootballMatch* Match = GetWorld()->GetAuthGameMode<AFootballMatch>())
+	{
+		Match->ChangeSettings(Settings, Password);
+
+		// For the next time they host.
+		ULobbySave* Save = ULobbySave::Load();
+		Save->Settings = AMatchState::In(this)->GetSettings();
+
+		// A lobby that is only called after them should follow them if they change their name.
+		FLobbySettings Unnamed;
+		Unnamed.Tidy(Save->PlayerName);
+		if (Save->Settings.Name == Unnamed.Name)
+		{
+			Save->Settings.Name.Reset();
+		}
+		Save->Store();
+	}
+}
+
+void AFootballPlayerController::StartFromLobby()
+{
+	if (AFootballMatch* Match = GetWorld()->GetAuthGameMode<AFootballMatch>())
+	{
+		Match->StartFromLobby();
+	}
+}
+
+void AFootballPlayerController::ReturnToLobby()
+{
+	if (AFootballMatch* Match = GetWorld()->GetAuthGameMode<AFootballMatch>())
+	{
+		Match->ReturnToLobby();
+	}
+}
+
+void AFootballPlayerController::LeaveLobby()
+{
+	RemovePauseMenu();
+	CloseLobby();
+	UMatchLobbies::Get(this).Leave();
+}
+
+void AFootballPlayerController::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	if (HasAuthority() && !IsLocalController())
+	{
+		Link->PassOnControls(DeltaTime);
+	}
+}
+
 void AFootballPlayerController::Follow(AFootballer* Subject, AMatchBall* Ball)
 {
 	MatchBall = Ball;
@@ -143,25 +319,51 @@ void AFootballPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 
+	const AMatchState* Match = AMatchState::In(this);
+	if (Match && Match->IsOnline() && Match->IsSetUp())
+	{
+		if (!Footballer && !HasAuthority())
+		{
+			JoinIn(*Match);
+		}
+		TickLobby(*Match);
+	}
 	if (bPausePressed)
 	{
 		bPausePressed = false;
 		OpenPauseMenu();
 	}
-	if (PauseMenu)
-	{
-		return;
-	}
-
-	AFootballer* Footballer = Cast<AFootballer>(GetPawn());
-	if (!Footballer || !Input)
+	const bool bPaused = PauseMenu && GetNetMode() == NM_Standalone;
+	if (bPaused || Lobby || !Footballer || !Input)
 	{
 		return;
 	}
 
 	FitTouchscreen();
 	DragMouse();
-	Footballer->SetIntent(bTouchscreen ? ReadThumbs(*Footballer) : ReadKeys());
+	const FFootballerIntent Intent = ReadIntent();
+	Footballer->SetIntent(Intent);
+	if (!HasAuthority())
+	{
+		Footballer->SetEasy(bTouchscreen);
+		Link->Say(*Footballer, Intent, bTouchscreen, DeltaTime);
+	}
+}
+
+FFootballerIntent AFootballPlayerController::ReadIntent()
+{
+	if (Script)
+	{
+		return Script();
+	}
+	if (PauseMenu)
+	{
+		// The match goes on without them, so they stand still.
+		FFootballerIntent Nothing;
+		Nothing.AimPoint = Footballer->GetIntent().AimPoint;
+		return Nothing;
+	}
+	return bTouchscreen ? ReadThumbs() : ReadKeys();
 }
 
 FFootballerIntent AFootballPlayerController::ReadKeys()
@@ -178,10 +380,10 @@ FFootballerIntent AFootballPlayerController::ReadKeys()
 	return Intent;
 }
 
-FFootballerIntent AFootballPlayerController::ReadThumbs(const AFootballer& Footballer)
+FFootballerIntent AFootballPlayerController::ReadThumbs()
 {
 	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
-	const AFootballMatch* Match = GetWorld()->GetAuthGameMode<AFootballMatch>();
+	const AMatchState* Match = AMatchState::In(this);
 	if (!Match || !MatchBall.IsValid())
 	{
 		return FFootballerIntent();
@@ -196,7 +398,7 @@ FFootballerIntent AFootballPlayerController::ReadThumbs(const AFootballer& Footb
 	{
 		Thumbs.Hold(EThumbButton::Second);
 	}
-	return ThumbPlay.Think(Football::See(Footballer, *Match->GetPlayer(Football::Opponent(Footballer.GetTeam())), *MatchBall), Thumbs, Move, Settings);
+	return ThumbPlay.Think(Football::See(*Footballer, *Match->GetPlayer(Football::Opponent(Footballer->GetTeam())), *MatchBall), Thumbs, Move, Settings);
 }
 
 bool AFootballPlayerController::IsHeld(const UInputAction* Action) const
@@ -350,7 +552,7 @@ void AFootballPlayerController::RematchOnTap()
 	/** Long enough that a thumb still playing does not skip the result. */
 	constexpr double ShowResult = 1.0;
 
-	const AFootballMatch* Match = GetWorld()->GetAuthGameMode<AFootballMatch>();
+	const AMatchState* Match = AMatchState::In(this);
 	if (Match && Match->GetRules().GetPhaseTime() > ShowResult)
 	{
 		OnRematch();
@@ -388,6 +590,10 @@ void AFootballPlayerController::OnRematch()
 {
 	if (AFootballMatch* Match = GetWorld()->GetAuthGameMode<AFootballMatch>())
 	{
-		Match->Rematch();
+		Match->AskForRematch(EFootballTeam::Home);
+	}
+	else if (GetNetMode() == NM_Client)
+	{
+		Link->AskForRematch();
 	}
 }

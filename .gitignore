@@ -47,6 +47,8 @@ Config/UserGame.ini
 Config/UserInput.ini
 # Holds the packaging encryption and signing keys, if they are ever turned on
 Config/DefaultCrypto.ini
+# The keys to Epic Online Services
+Config/EpicKeys.ini
 
 # Scratch
 __pycache__/

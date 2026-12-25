@@ -9,7 +9,7 @@
 #include "Effects/SparkField.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
-#include "Match/FootballMatch.h"
+#include "Match/MatchState.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Player/FootballCamera.h"
 #include "Player/Footballer.h"
@@ -68,7 +68,7 @@ APowerUpEffects::APowerUpEffects()
 	FireLight->SetIntensity(0.f);
 }
 
-void APowerUpEffects::Watch(const AFootballMatch* InMatch)
+void APowerUpEffects::Watch(const AMatchState* InMatch)
 {
 	Match = InMatch;
 	Outfits.SetNum(2);
@@ -512,7 +512,7 @@ void APowerUpEffects::TickPitch(double DeltaTime)
 {
 	const FArenaTuning& Arena = UJustFootballSettings::Get().Arena;
 
-	if (Match->GetPlayer(EFootballTeam::Home)->GetPowers().Gravity < 1.0)
+	if (Match->GetMe()->GetPowers().Gravity < 1.0)
 	{
 		// Everything loose drifts up off the grass.
 		const FLinearColor Colour = FootballLook::PowerUpColour(EPowerUp::MoonGravity);
@@ -652,7 +652,7 @@ void APowerUpEffects::SetMood() const
 
 	if (AFootballCamera* Camera = GetCamera())
 	{
-		const FPlayerPowers& Powers = Match->GetPlayer(EFootballTeam::Home)->GetPowers();
+		const FPlayerPowers& Powers = Match->GetMe()->GetPowers();
 		Camera->SetMood(Powers.bIced ? Frostbite : Powers.Gravity < 1.0 ? Moonlight : FLinearColor::White);
 	}
 }
