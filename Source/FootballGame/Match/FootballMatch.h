@@ -77,6 +77,9 @@ private:
 	void EnterPhase();
 	void SetUpKickoff();
 
+	/** Goes easy on somebody playing with their thumbs, and slows down while they leap into a smash. */
+	void HelpThumbs();
+
 	void TickPowerUps(double DeltaTime);
 	void TakePowerUps();
 
@@ -130,5 +133,6 @@ private:
 
 	/** Plain football, for testing the basics. Open the map with ?game=Match?NoPowerUps. */
 	bool bNoPowerUps = false;
+	bool bTouch = false;
 	double SlowTimeLeft = 0.0;
 };

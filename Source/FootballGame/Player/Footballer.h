@@ -35,6 +35,9 @@ public:
 	void SetStyleChain(int32 Value) { StyleChain = Value; }
 	void SetPowers(const FPlayerPowers& NewPowers);
 
+	/** Kinder handling, for somebody playing with their thumbs. */
+	void SetEasy(bool bInEasy) { bEasy = bInEasy; }
+
 	/** Frozen players ignore their controls. */
 	void SetFrozen(bool bInFrozen);
 	void ResetAt(const FVector& Location, const FRotator& Rotation);
@@ -92,6 +95,7 @@ private:
 	};
 
 	bool CanAct() const { return !bFrozen && !IsBusy(); }
+	const FChargeTuning& GetStrikeTuning() const;
 
 	void TickPowers(double DeltaTime);
 	void TickStamina(double DeltaTime);
@@ -137,6 +141,7 @@ private:
 	FFootballerIntent Intent;
 	int32 StyleChain = 0;
 	bool bFrozen = false;
+	bool bEasy = false;
 
 	FPlayerPowers Powers;
 

@@ -19,16 +19,15 @@ public:
 
 	void Setup(AFootballer* InSelf, AFootballer* InRival, AMatchBall* InBall, int32 Seed);
 	void ResetBrain() { Brain.Reset(); }
+	void SetSkill(const FBrainTuning& NewSkill) { Skill = NewSkill; }
 
 	virtual void Tick(float DeltaTime) override;
 
 private:
-	/** The nearest one on the pitch, if there are any. */
-	TOptional<FVector> FindPowerUp() const;
-
 	UPROPERTY() TObjectPtr<AFootballer> Self;
 	UPROPERTY() TObjectPtr<AFootballer> Rival;
 	UPROPERTY() TObjectPtr<AMatchBall> Ball;
 
 	FFootballBrain Brain;
+	FBrainTuning Skill;
 };

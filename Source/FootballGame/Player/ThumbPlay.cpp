@@ -1,0 +1,560 @@
+#include "Player/ThumbPlay.h"
+
+namespace
+{
+	/** Pace while a strike is charging, and while running flat out, with a little in hand for getting going. */
+	constexpr double ChargingPace = 390.0;
+	constexpr double SprintPace = 800.0;
+
+	/** How long before contact to leave the ground. */
+	constexpr double LeapTime = 0.27;
+
+	const FVector Flat(1.0, 1.0, 0.0);
+
+	FVector2D ToGoal(const FBrainView& View, const UJustFootballSettings& Settings)
+	{
+		const FVector Goal(Football::AttackSign(View.Team) * Settings.Arena.HalfLength, 0.0, 0.0);
+		return FVector2D(Goal - View.Self.Feet).GetSafeNormal();
+	}
+
+	FVector OwnGoal(const FBrainView& View, const UJustFootballSettings& Settings)
+	{
+		return FVector(-Football::AttackSign(View.Team) * Settings.Arena.HalfLength, 0.0, 0.0);
+	}
+
+	double GapToBall(const FBrainView& View)
+	{
+		return FVector::Dist2D(View.Self.Feet, View.Ball.Position);
+	}
+
+	bool IsTheirs(const FBrainView& View)
+	{
+		return View.Possession == Football::Opponent(View.Team);
+	}
+
+	/** At the feet, and not the rival's. */
+	bool HasBall(const FBrainView& View)
+	{
+		constexpr double Near = 160.0;
+		constexpr double Low = 60.0;
+
+		return !IsTheirs(View) && GapToBall(View) < Near * View.Self.Size && View.Ball.Position.Z < Low + View.BallTuning.Radius;
+	}
+
+	bool IsInReach(const FBrainView& View, const UJustFootballSettings& Settings)
+	{
+		return GapToBall(View) < Settings.Footballer.StrikeReach * View.Self.Size
+			&& View.Ball.Position.Z - View.Self.Feet.Z < Settings.Footballer.BodyHeight * View.Self.Size;
+	}
+
+	/** The rival has sent it at the goal, and it has not gone past yet. */
+	bool IsShotComing(const FBrainView& View)
+	{
+		constexpr double ShotSpeed = 900.0;
+
+		const double Attack = Football::AttackSign(View.Team);
+		return IsTheirs(View) && View.Ball.Velocity.X * Attack < -ShotSpeed && (View.Ball.Position.X - View.Self.Feet.X) * Attack > 0.0;
+	}
+
+	/** The rival is swinging back within range of the goal, too far away to be tackled. */
+	bool IsShotBrewing(const FBrainView& View, const UJustFootballSettings& Settings)
+	{
+		constexpr double Range = 1400.0;
+		constexpr double Tackleable = 330.0;
+
+		return IsTheirs(View) && View.Rival.bWindingUp && GapToBall(View) > Tackleable * View.Self.Size
+			&& FVector::Dist2D(View.Ball.Position, OwnGoal(View, Settings)) < Range;
+	}
+
+	/** How far somebody can run in this long, if they have to charge a strike on the way. */
+	double RunIn(double Time, double Charge)
+	{
+		return ChargingPace * FMath::Min(Time, Charge) + SprintPace * FMath::Max(0.0, Time - Charge);
+	}
+
+	/** The same direction, unless the rival is standing there. Then to whichever side is clearer. */
+	FVector2D Around(const FBrainView& View, const FVector2D& Way)
+	{
+		constexpr double LookAhead = 200.0;
+		constexpr double Shoulder = 85.0;
+
+		const FVector2D Gap(View.Rival.Feet - View.Self.Feet);
+		const double Ahead = FVector2D::DotProduct(Gap, Way);
+		const double Across = FVector2D::CrossProduct(Way, Gap);
+		if (Ahead <= 0.0 || Ahead > LookAhead || FMath::Abs(Across) > Shoulder * View.Rival.Size)
+		{
+			return Way;
+		}
+		return (Way + FVector2D(-Way.Y, Way.X) * (Across > 0.0 ? -1.0 : 1.0)).GetSafeNormal();
+	}
+}
+
+void FThumbPlay::Reset()
+{
+	*this = FThumbPlay();
+}
+
+bool FThumbPlay::CanLunge(const FBrainPlayer& Self, const UJustFootballSettings& Settings)
+{
+	return Self.Stamina >= Settings.Footballer.LungeCost;
+}
+
+FFootballerIntent FThumbPlay::Think(const FBrainView& View, const FThumbReading& Thumbs, const FVector2D& Move, const UJustFootballSettings& Settings)
+{
+	const bool bMainHeld = Thumbs.Holds(EThumbButton::Main);
+	const bool bSecondHeld = Thumbs.Holds(EThumbButton::Second);
+	bMainWaiting = bMainHeld && (bMainWaiting || !bMainWasHeld);
+	bSecondWaiting = bSecondHeld && (bSecondWaiting || !bSecondWasHeld);
+	bMainWasHeld = bMainHeld;
+	bSecondWasHeld = bSecondHeld;
+
+	if (View.Self.bBusy)
+	{
+		Stop();
+	}
+	ReadMoment(View, Settings);
+	if (!View.Self.bBusy)
+	{
+		if (bMainWaiting)
+		{
+			bMainWaiting = false;
+			Start(Main, View, Settings);
+		}
+		else if (bSecondWaiting && !Doing.IsSet())
+		{
+			bSecondWaiting = false;
+			Start(Second, View, Settings);
+		}
+	}
+	Aim(View, Thumbs, Settings);
+
+	FFootballerIntent Intent;
+	Intent.Move = Steer(View, Move, Settings);
+	Intent.bSprint = Thumbs.bSprint;
+	Intent.AimPoint = AimAt;
+	if (Doing.IsSet())
+	{
+		switch (*Doing)
+		{
+		case EThumbMove::Shoot: Shoot(View, bMainHeld, Settings, Intent); break;
+		case EThumbMove::Smash: Smash(View, Settings, Intent); break;
+		case EThumbMove::Tackle: Tackle(View, bMainHeld, Settings, Intent); break;
+		case EThumbMove::Save: Save(View, bMainHeld, Settings, Intent); break;
+		case EThumbMove::Trick: Trick(View, Intent); break;
+		case EThumbMove::Jump: Jump(bSecondHeld, Intent); break;
+		}
+	}
+
+	if (View.Self.bBusy)
+	{
+		// Sliding or diving, and a ball sent straight down the pitch could roll into an empty net.
+		Intent.AimPoint = View.FindClearance();
+	}
+	if (View.Now < FollowThroughEnds)
+	{
+		constexpr double PullingBack = -0.4;
+
+		Intent.AimPoint = FollowThroughAim;
+		if (FVector2D::DotProduct(Intent.Move, FVector2D(FollowThroughAim - View.Ball.Position).GetSafeNormal()) < PullingBack)
+		{
+			// That would make it a knuckleball, which misses. Nobody does it with a thumb on purpose.
+			Intent.Move = FVector2D::ZeroVector;
+		}
+	}
+	return Intent;
+}
+
+void FThumbPlay::ReadMoment(const FBrainView& View, const UJustFootballSettings& Settings)
+{
+	const bool bSecondBusy = Doing == EThumbMove::Trick || Doing == EThumbMove::Jump;
+	if (!Doing.IsSet() || bSecondBusy)
+	{
+		const bool bRivalNearer = FVector::Dist2D(View.Rival.Feet, View.Ball.Position) < GapToBall(View);
+		if (IsShotComing(View) || IsShotBrewing(View, Settings))
+		{
+			Main = EThumbMove::Save;
+		}
+		else if (FindSmash(View, Settings).IsSet())
+		{
+			Main = EThumbMove::Smash;
+		}
+		else
+		{
+			Main = bRivalNearer && !HasBall(View) ? EThumbMove::Tackle : EThumbMove::Shoot;
+		}
+	}
+	if (!bSecondBusy)
+	{
+		Second = HasBall(View) ? EThumbMove::Trick : EThumbMove::Jump;
+	}
+}
+
+void FThumbPlay::Start(EThumbMove Move, const FBrainView& View, const UJustFootballSettings& Settings)
+{
+	Stop();
+	Doing = Move;
+	HeldAt = View.Now;
+	if (Move == EThumbMove::Smash)
+	{
+		Plan = FindSmash(View, Settings).Get(FSmashPlan());
+		bLeapt = View.Self.bAirborne;
+	}
+	else if (Move == EThumbMove::Trick)
+	{
+		TrickAim = PickTrick(View, Settings);
+	}
+}
+
+void FThumbPlay::Stop()
+{
+	Doing.Reset();
+	bOwnAim = false;
+	bLeapt = false;
+	bFlicking = false;
+}
+
+void FThumbPlay::LetFly(const FBrainView& View, const FVector& At)
+{
+	/** As long as a swinging boot keeps looking for the ball. */
+	constexpr double FollowThrough = 0.2;
+
+	FollowThroughAim = At;
+	FollowThroughEnds = View.Now + FollowThrough;
+	Stop();
+}
+
+void FThumbPlay::Shoot(const FBrainView& View, bool bHeld, const UJustFootballSettings& Settings, FFootballerIntent& Intent)
+{
+	/** How long to keep a shot ready for a ball that is still on its way. */
+	constexpr double Patience = 0.9;
+
+	if (bHeld)
+	{
+		HeldAt = View.Now;
+		Intent.bStrikeHeld = true;
+		return;
+	}
+	if (IsInReach(View, Settings) || View.Now - HeldAt > Patience)
+	{
+		LetFly(View, AimAt);
+		return;
+	}
+	Intent.bStrikeHeld = true;
+	Intent.Move = FVector2D(View.Ball.Position - View.Self.Feet).GetSafeNormal();
+}
+
+TOptional<FSmashPlan> FThumbPlay::FindSmash(const FBrainView& View, const UJustFootballSettings& Settings)
+{
+	constexpr double Slice = 1.0 / 30.0;
+	constexpr double Horizon = 1.6;
+
+	/** Ball heights worth leaping for, and the best ones to volley and to hit overhead. */
+	constexpr double Lowest = 105.0;
+	constexpr double Highest = 235.0;
+	constexpr double VolleyHeight = 165.0;
+	constexpr double OverheadHeight = 215.0;
+
+	/** The ball can be this far to the side and still be hit well. */
+	constexpr double Stretch = 60.0;
+	constexpr double TurnTime = 0.45;
+	constexpr double BackwardPace = 250.0;
+
+	const bool bRolling = View.Ball.Position.Z < Lowest * 0.5 && View.Ball.Velocity.Z < 250.0;
+	if (bRolling)
+	{
+		return {};
+	}
+
+	const double Size = View.Self.Size;
+	const double Charge = Settings.Easy.StrikeCharge.FillTime;
+	const double Soonest = View.Self.bAirborne ? 0.05 : LeapTime;
+
+	TOptional<FSmashPlan> Best;
+	double BestCost = TNumericLimits<double>::Max();
+	FBallState Ball = View.Ball;
+	for (double Time = 0.0; Time < Horizon; Time += Slice)
+	{
+		const double Height = Ball.Position.Z;
+		const double Run = FMath::Max(0.0, FVector::Dist2D(View.Self.Feet, Ball.Position) - Stretch * Size);
+		if (Time >= Soonest && Height > Lowest * Size && Height < Highest * Size && Run < RunIn(Time, Charge) * View.Self.Speed)
+		{
+			const bool bOverhead = !View.Self.bAirborne && Time > TurnTime && Run < BackwardPace * Time;
+
+			// Hit it sweetly, with a full swing, and soon.
+			const double Cost = FMath::Abs(Height - (bOverhead ? OverheadHeight : VolleyHeight) * Size) / (100.0 * Size)
+				+ FMath::Max(0.0, Charge + Slice - Time) * 1.5
+				+ Time * 0.4;
+			if (Cost < BestCost)
+			{
+				BestCost = Cost;
+				Best = FSmashPlan{Ball.Position, View.Now + Time, bOverhead};
+			}
+		}
+		BallPhysics::Advance(Ball, Slice, View.BallTuning, Settings.Arena);
+	}
+	return Best;
+}
+
+void FThumbPlay::Smash(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent)
+{
+	/** Further off than this and somebody else has touched it. */
+	constexpr double Knocked = 60.0;
+	constexpr double Contact = 0.01;
+
+	/** A volley is hit in front of the body. An overhead kick is hit above it. */
+	constexpr double Setback = 45.0;
+	constexpr double Arrive = 50.0;
+
+	double Left = Plan.At - View.Now;
+	FBallState Ball = View.Ball;
+	BallPhysics::Advance(Ball, FMath::Max(0.0, Left), View.BallTuning, Settings.Arena);
+	if (FVector::Dist(Ball.Position, Plan.Point) > Knocked)
+	{
+		const TOptional<FSmashPlan> Again = bLeapt ? TOptional<FSmashPlan>() : FindSmash(View, Settings);
+		if (!Again.IsSet())
+		{
+			LetFly(View, AimAt);
+			return;
+		}
+		Plan = *Again;
+		Left = Plan.At - View.Now;
+	}
+
+	const FVector2D Forward = ToGoal(View, Settings);
+	const FVector2D Way = FVector2D(Plan.Point - View.Self.Feet) - (Plan.bOverhead ? FVector2D::ZeroVector : Forward * Setback * View.Self.Size);
+	Intent.Move = Around(View, Way.GetSafeNormal()) * FMath::Min(1.0, Way.Size() / Arrive);
+	Intent.bSprint = Way.Size() > ChargingPace * Left;
+	if (Left <= Contact)
+	{
+		LetFly(View, AimAt);
+		return;
+	}
+
+	const FChargeTuning& Charge = Settings.Easy.StrikeCharge;
+	Intent.bStrikeHeld = Left < Charge.FillTime + Charge.PerfectWindow * 0.5;
+	if (View.Self.bAirborne)
+	{
+		return;
+	}
+	if (!bLeapt && Left < LeapTime)
+	{
+		// Letting go of the button next frame is what leaves the ground.
+		Intent.bJumpHeld = true;
+		bLeapt = true;
+	}
+	if (Plan.bOverhead)
+	{
+		constexpr double Behind = 400.0;
+
+		Intent.bCloseControl = true;
+		Intent.AimPoint = View.Self.Feet - FVector(Forward, 0.0) * Behind;
+	}
+}
+
+void FThumbPlay::Tackle(const FBrainView& View, bool bHeld, const UJustFootballSettings& Settings, FFootballerIntent& Intent)
+{
+	/** How close to be before going to ground, and how long to chase after a tap. */
+	constexpr double Range = 290.0;
+	constexpr double Patience = 0.6;
+	constexpr double LookAhead = 0.15;
+
+	if (bHeld)
+	{
+		HeldAt = View.Now;
+	}
+	const bool bCanLunge = CanLunge(View.Self, Settings);
+	if (HasBall(View) || View.Now - HeldAt > Patience)
+	{
+		Stop();
+		return;
+	}
+	if (bCanLunge && GapToBall(View) < Range * View.Self.Size)
+	{
+		Intent.bLungeHeld = true;
+		Stop();
+		return;
+	}
+	Intent.Move = FVector2D(View.Ball.Position + View.Ball.Velocity * LookAhead - View.Self.Feet).GetSafeNormal();
+	Intent.bSprint = true;
+}
+
+void FThumbPlay::Save(const FBrainView& View, bool bHeld, const UJustFootballSettings& Settings, FFootballerIntent& Intent)
+{
+	constexpr double Slice = 1.0 / 60.0;
+	constexpr double Horizon = 1.2;
+
+	/** Any earlier and they are on the floor before the ball arrives. */
+	constexpr double DiveTime = 0.42;
+	constexpr double InTheWay = 20.0;
+
+	/** Where to wait for it, and how long to wait after a tap. */
+	constexpr double OffTheLine = 170.0;
+	constexpr double Patience = 0.4;
+
+	if (bHeld || IsShotBrewing(View, Settings))
+	{
+		HeldAt = View.Now;
+	}
+	if (!IsShotComing(View))
+	{
+		if (!IsTheirs(View) || View.Now - HeldAt > Patience)
+		{
+			Stop();
+			return;
+		}
+		constexpr double Arrive = 60.0;
+		const FVector Goal = OwnGoal(View, Settings);
+		const FVector2D Way(Goal + (View.Ball.Position - Goal).GetSafeNormal2D() * OffTheLine - View.Self.Feet);
+		Intent.Move = Way.GetSafeNormal() * FMath::Min(1.0, Way.Size() / Arrive);
+		Intent.bSprint = true;
+		return;
+	}
+
+	const double Attack = Football::AttackSign(View.Team);
+	FBallState Ball = View.Ball;
+	double PassTime = 0.0;
+	while (PassTime < Horizon && (Ball.Position.X - View.Self.Feet.X) * Attack > 0.0)
+	{
+		BallPhysics::Advance(Ball, Slice, View.BallTuning, Settings.Arena);
+		PassTime += Slice;
+	}
+
+	const double Across = Ball.Position.Y - View.Self.Feet.Y;
+	Intent.Move = FVector2D(0.0, FMath::Abs(Across) > InTheWay ? FMath::Sign(Across) : 0.0);
+	Intent.bSprint = true;
+	if (PassTime < DiveTime && CanLunge(View.Self, Settings))
+	{
+		Intent.bLungeHeld = true;
+		Stop();
+	}
+}
+
+FVector FThumbPlay::PickTrick(const FBrainView& View, const UJustFootballSettings& Settings)
+{
+	constexpr double RivalRange = 450.0;
+	constexpr double RivalWidth = 170.0;
+	constexpr double Beyond = 240.0;
+	constexpr double InFront = 110.0;
+	constexpr double RunOn = 0.6;
+	constexpr double Margin = 120.0;
+
+	const FVector Forward(ToGoal(View, Settings), 0.0);
+	const FVector Gap = View.Rival.Feet - View.Self.Feet;
+	const double Ahead = FVector::DotProduct(Gap, Forward);
+	const bool bInTheWay = Ahead > 0.0 && Ahead < RivalRange && (Gap * Flat - Forward * Ahead).Size() < RivalWidth;
+
+	const FVector At = bInTheWay
+		? View.Rival.Feet + Forward * Beyond
+		: View.Ball.Position + Forward * (InFront + FMath::Max(0.0, FVector::DotProduct(View.Self.Velocity, Forward)) * RunOn);
+	const double Length = Settings.Arena.HalfLength - Margin;
+	const double Width = Settings.Arena.HalfWidth - Margin;
+	return FVector(FMath::Clamp(At.X, -Length, Length), FMath::Clamp(At.Y, -Width, Width), 0.0);
+}
+
+void FThumbPlay::Trick(const FBrainView& View, FFootballerIntent& Intent)
+{
+	Intent.AimPoint = TrickAim;
+	if (bFlicking)
+	{
+		LetFly(View, TrickAim);
+		return;
+	}
+	Intent.bFlickHeld = true;
+	bFlicking = true;
+}
+
+void FThumbPlay::Jump(bool bHeld, FFootballerIntent& Intent)
+{
+	Intent.bJumpHeld = bHeld;
+	if (!bHeld)
+	{
+		Stop();
+	}
+}
+
+void FThumbPlay::Aim(const FBrainView& View, const FThumbReading& Thumbs, const UJustFootballSettings& Settings)
+{
+	const FArenaTuning& Arena = Settings.Arena;
+	const double Attack = Football::AttackSign(View.Team);
+	const double GoalLine = Attack * Arena.HalfLength;
+	if (Thumbs.Aim.IsSet())
+	{
+		constexpr double Post = 40.0;
+		constexpr double Middle = 110.0;
+		constexpr double Low = 25.0;
+		constexpr double Bar = 45.0;
+
+		bOwnAim = true;
+		AimAt = FVector(GoalLine, Attack * Thumbs.Aim->X * (Arena.GoalHalfWidth - Post),
+			Thumbs.Aim->Y > 0.0 ? FMath::Lerp(Middle, Arena.GoalHeight - Bar, Thumbs.Aim->Y) : FMath::Lerp(Middle, Low, -Thumbs.Aim->Y));
+		return;
+	}
+	if (bOwnAim && !Thumbs.Holds(EThumbButton::Main))
+	{
+		// The thumb has lifted to let the ball go.
+		return;
+	}
+	bOwnAim = false;
+
+	constexpr double Corner = 50.0;
+	constexpr double Undecided = 40.0;
+	constexpr double BluntEdge = 0.25;
+	constexpr double LowShot = 70.0;
+	constexpr double HighShot = 185.0;
+	constexpr double BodyWidth = 90.0;
+
+	// Where the rival is standing, as seen from the ball.
+	const FVector& Ball = View.Ball.Position;
+	const double Depth = (View.Rival.Feet.X - Ball.X) * Attack;
+	const bool bBetween = Depth > 0.0;
+	const double Blocked = bBetween
+		? Ball.Y + (View.Rival.Feet.Y - Ball.Y) * FMath::Abs(GoalLine - Ball.X) / FMath::Max(1.0, Depth)
+		: Ball.Y;
+	if (FMath::Abs(Blocked) > Undecided)
+	{
+		Side = -FMath::Sign(Blocked);
+	}
+
+	const double Range = FVector::Dist2D(Ball, FVector(GoalLine, 0.0, 0.0));
+	const double Edge = FMath::GetMappedRangeValueClamped(FVector2D(Settings.Easy.SharpRange, Settings.Easy.BluntRange), FVector2D(1.0, BluntEdge), Range);
+	AimAt = FVector(GoalLine, Side * (Arena.GoalHalfWidth - Corner) * Edge, LowShot);
+	if (bBetween && FMath::PointDistToSegment(View.Rival.Feet * Flat, Ball * Flat, AimAt * Flat) < BodyWidth * View.Rival.Size)
+	{
+		AimAt.Z = HighShot;
+	}
+}
+
+FVector2D FThumbPlay::Steer(const FBrainView& View, const FVector2D& Move, const UJustFootballSettings& Settings)
+{
+	constexpr double PowerUpRange = 450.0;
+	constexpr double BallRange = 700.0;
+	constexpr double HighBall = 130.0;
+	constexpr double LookAhead = 0.5;
+
+	/** Within about 35 degrees. */
+	constexpr double NearlyPointing = 0.82;
+
+	const FVector2D Way = Move.GetSafeNormal();
+	const auto Bend = [&View, &Way, &Settings](const FVector& To, double Range) -> TOptional<FVector2D>
+	{
+		const FVector2D There(To - View.Self.Feet);
+		const FVector2D Direction = There.GetSafeNormal();
+		if (There.Size() > Range || FVector2D::DotProduct(Way, Direction) < NearlyPointing)
+		{
+			return {};
+		}
+		return FMath::Lerp(Way, Direction, static_cast<double>(Settings.Easy.SteerHelp)).GetSafeNormal();
+	};
+
+	TOptional<FVector2D> Bent;
+	if (View.PowerUp.IsSet())
+	{
+		Bent = Bend(*View.PowerUp, PowerUpRange);
+	}
+	if (!Bent.IsSet() && !HasBall(View) && View.Ball.Position.Z < HighBall)
+	{
+		const double Time = FMath::Min(LookAhead, GapToBall(View) / SprintPace);
+		Bent = Bend(View.Ball.Position + View.Ball.Velocity * Time, BallRange);
+	}
+	return Bent.Get(Way) * Move.Size();
+}

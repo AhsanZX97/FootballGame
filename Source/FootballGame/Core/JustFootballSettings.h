@@ -68,6 +68,9 @@ struct FChargeTuning
 
 	/** Power left if the perfect window is missed. */
 	UPROPERTY(EditAnywhere, Category = "Charge") float OverchargedPower = 0.8f;
+
+	/** The meter never reads less than this. */
+	UPROPERTY(EditAnywhere, Category = "Charge") float MinPower = 0.f;
 };
 
 USTRUCT(BlueprintType)
@@ -279,6 +282,115 @@ struct FBrainTuning
 
 	/** 0..1 chance of committing to a slide when one is on. */
 	UPROPERTY(EditAnywhere, Category = "AI") float Aggression = 0.35f;
+
+	/** Multiplies how long it swings back before a shot. Longer gives more warning. */
+	UPROPERTY(EditAnywhere, Category = "AI") float WindUp = 1.f;
+
+	/** Fraction of full pace it runs at with the ball. */
+	UPROPERTY(EditAnywhere, Category = "AI") float CarryPace = 1.f;
+
+	/** Multiplies how far off somebody with the ball it stands. Less makes it harder to run past, and easier to trick. */
+	UPROPERTY(EditAnywhere, Category = "AI") float StandOff = 1.f;
+
+	/** Drops back to its goal when somebody shapes to shoot from a distance. */
+	UPROPERTY(EditAnywhere, Category = "AI") bool bGuardsGoal = false;
+
+	/** Knocks tackles and saves out to the side, instead of down the pitch where they can roll all the way in. */
+	UPROPERTY(EditAnywhere, Category = "AI") bool bClearsWide = false;
+};
+
+/** On-screen controls. Distances are in 1080p pixels, which on a phone are about 150 to the centimetre. */
+USTRUCT(BlueprintType)
+struct FTouchscreenTuning
+{
+	GENERATED_BODY()
+
+	/** How far the thumb moves from the middle of the stick to run flat out. */
+	UPROPERTY(EditAnywhere, Category = "Stick") float StickRadius = 120.f;
+
+	/** Fraction of the radius that does nothing, so a resting thumb stands still. */
+	UPROPERTY(EditAnywhere, Category = "Stick") float DeadZone = 0.15f;
+
+	/** Fraction of the radius past which a jog becomes a sprint. */
+	UPROPERTY(EditAnywhere, Category = "Stick") float SprintPush = 0.9f;
+
+	/** A thumb that slides less than this on the big button leaves the aiming to the game. */
+	UPROPERTY(EditAnywhere, Category = "Aim") float AimSlip = 40.f;
+
+	/** How far it slides to aim right at a post. */
+	UPROPERTY(EditAnywhere, Category = "Aim") float AimReach = 170.f;
+};
+
+/** What makes the game kinder to somebody playing with their thumbs. None of it applies to keyboard and mouse. */
+USTRUCT(BlueprintType)
+struct FEasyTuning
+{
+	GENERATED_BODY()
+
+	FEasyTuning()
+	{
+		// Even a tap is a real shot, and the gold flash is easy to catch.
+		StrikeCharge.TapTime = 0.f;
+		StrikeCharge.FillTime = 0.5f;
+		StrikeCharge.PerfectWindow = 0.28f;
+		StrikeCharge.OverchargedPower = 0.9f;
+		StrikeCharge.MinPower = 0.45f;
+
+		Rival.ReactionTime = 0.25f;
+		Rival.AimError = 190.f;
+		Rival.ShootingRange = 850.f;
+		Rival.Aggression = 0.6f;
+		Rival.WindUp = 1.8f;
+		Rival.CarryPace = 0.75f;
+		Rival.StandOff = 0.5f;
+		Rival.bGuardsGoal = true;
+		Rival.bClearsWide = true;
+	}
+
+	UPROPERTY(EditAnywhere, Category = "Easy") FChargeTuning StrikeCharge;
+
+	/** Plays in place of Opponent. */
+	UPROPERTY(EditAnywhere, Category = "Easy") FBrainTuning Rival;
+
+	/** How much better the ball sticks to the foot, and how much further it can be won or struck from. */
+	UPROPERTY(EditAnywhere, Category = "Easy") float Grip = 1.6f;
+	UPROPERTY(EditAnywhere, Category = "Easy") float Reach = 1.2f;
+
+	/** Multiplies the speed of shots, which would otherwise nearly all be perfect and too fast to save. */
+	UPROPERTY(EditAnywhere, Category = "Easy") float ShotPower = 0.85f;
+
+	/** Shots the game aims go right in the corner from this close, and nearer the middle from further out. */
+	UPROPERTY(EditAnywhere, Category = "Easy") float SharpRange = 500.f;
+	UPROPERTY(EditAnywhere, Category = "Easy") float BluntRange = 1400.f;
+
+	/** 0..1. How far a run is bent toward the ball or a power-up it is nearly pointing at. */
+	UPROPERTY(EditAnywhere, Category = "Easy") float SteerHelp = 0.6f;
+
+	/** Game speed while leaping into a smash. */
+	UPROPERTY(EditAnywhere, Category = "Easy") float SmashSlowdown = 0.5f;
+
+	FTouchTuning Apply(const FTouchTuning& Base) const
+	{
+		FTouchTuning Tuning = Base;
+		Tuning.MinShotSpeed *= ShotPower;
+		Tuning.MaxShotSpeed *= ShotPower;
+		return Tuning;
+	}
+
+	FFootballerTuning Apply(const FFootballerTuning& Base) const
+	{
+		FFootballerTuning Tuning = Base;
+		Tuning.SprintDrain = 0.f;
+		for (float* Hold : {&Tuning.DribbleGrip, &Tuning.SprintDribbleGrip})
+		{
+			*Hold *= Grip;
+		}
+		for (float* Range : {&Tuning.ControlRadius, &Tuning.StrikeReach, &Tuning.AirReach, &Tuning.SlideReach, &Tuning.SaveReach})
+		{
+			*Range *= Reach;
+		}
+		return Tuning;
+	}
 };
 
 /** Every gameplay number, editable in Project Settings > Game > Just Football. */
@@ -301,4 +413,6 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FMatchTuning Match;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FPowerUpTuning PowerUps;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FBrainTuning Opponent;
+	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FTouchscreenTuning Touchscreen;
+	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FEasyTuning Easy;
 };

@@ -54,6 +54,15 @@ namespace
 	}
 }
 
+FVector FBrainView::FindClearance() const
+{
+	constexpr double Forward = 400.0;
+	constexpr double Sideways = 400.0;
+
+	const double Side = Rival.Feet.Y > Ball.Position.Y ? -1.0 : 1.0;
+	return Ball.Position + FVector(Football::AttackSign(Team) * Forward, Side * Sideways, 0.0);
+}
+
 void FFootballBrain::Reset()
 {
 	Play = EPlay::None;
@@ -61,6 +70,7 @@ void FFootballBrain::Reset()
 	FollowThroughEnds = -1.0;
 	NextDecision = 0.0;
 	ShotSeenAt = -1.0;
+	SetAt = -1.0;
 }
 
 FFootballerIntent FFootballBrain::Think(const FBrainView& View, const UJustFootballSettings& Settings)
@@ -81,7 +91,12 @@ FFootballerIntent FFootballBrain::Think(const FBrainView& View, const UJustFootb
 	}
 	if (Play == EPlay::None && !View.Self.bBusy)
 	{
+		GuardGoal(View, Settings, Intent);
 		TrySave(View, Settings, Intent);
+	}
+	if (View.Self.bBusy && View.Skill.bClearsWide)
+	{
+		Intent.AimPoint = View.FindClearance();
 	}
 	ContinuePlay(View, Settings, Intent);
 	return Intent;
@@ -107,7 +122,7 @@ FFootballerIntent FFootballBrain::Attack(const FBrainView& View, const FVector& 
 
 		// Start loading a volley while a lifted ball drops into range.
 		const bool bDropping = Ball.Z > PlayableHeight && View.Ball.Velocity.Z < 0.0 && BallDistance < 220.0;
-		if (Play == EPlay::None && !View.Self.bBusy && bDropping && FVector::Dist2D(Ball, Goal) < Settings.Opponent.ShootingRange)
+		if (Play == EPlay::None && !View.Self.bBusy && bDropping && FVector::Dist2D(Ball, Goal) < View.Skill.ShootingRange)
 		{
 			const double DropTime = FMath::Max(0.15, (Ball.Z - 90.0) / FMath::Max(100.0, -View.Ball.Velocity.Z));
 			StartPlay(EPlay::Shoot, PickShotTarget(View, Settings), DropTime, View.Now);
@@ -130,22 +145,22 @@ FFootballerIntent FFootballBrain::Attack(const FBrainView& View, const FVector& 
 	{
 		Heading.Y = -FMath::Sign(View.Self.Feet.Y);
 	}
-	Intent.Move = Heading.GetSafeNormal();
+	Intent.Move = Heading.GetSafeNormal() * View.Skill.CarryPace;
 	Intent.bSprint = !bBlocked && View.Self.Stamina > 40.0;
 
 	if (Play != EPlay::None || View.Self.bBusy || View.Now < NextDecision)
 	{
 		return Intent;
 	}
-	NextDecision = View.Now + Settings.Opponent.ReactionTime + Random.FRandRange(0.0, 0.25);
+	NextDecision = View.Now + View.Skill.ReactionTime + Random.FRandRange(0.0, 0.25);
 
 	const double Range = FVector::Dist2D(Ball, Goal);
 	const bool bLaneOpen = DistanceToLane(View.Rival.Feet, Ball, Goal) > 110.0;
-	const bool bFlair = Random.FRand() < Settings.Opponent.Flair;
+	const bool bFlair = Random.FRand() < View.Skill.Flair;
 
-	if (Range < Settings.Opponent.ShootingRange && (bLaneOpen || Range < 600.0))
+	if (Range < View.Skill.ShootingRange && (bLaneOpen || Range < 600.0))
 	{
-		StartPlay(EPlay::Shoot, PickShotTarget(View, Settings), Random.FRandRange(0.3, 0.7), View.Now);
+		StartPlay(EPlay::Shoot, PickShotTarget(View, Settings), Random.FRandRange(0.3, 0.7) * View.Skill.WindUp, View.Now);
 	}
 	else if (bBlocked && bFlair && RivalDistance < 300.0)
 	{
@@ -153,10 +168,10 @@ FFootballerIntent FFootballBrain::Attack(const FBrainView& View, const FVector& 
 		const FVector Beyond = View.Rival.Feet + FVector(ToGoal, 0.0) * 260.0;
 		StartPlay(EPlay::Flick, Beyond, TapHold, View.Now);
 	}
-	else if (bBlocked && bFlair && Range < Settings.Opponent.ShootingRange)
+	else if (bBlocked && bFlair && Range < View.Skill.ShootingRange)
 	{
 		// Bend one around them.
-		StartPlay(EPlay::Shoot, PickShotTarget(View, Settings), Random.FRandRange(0.4, 0.7), View.Now);
+		StartPlay(EPlay::Shoot, PickShotTarget(View, Settings), Random.FRandRange(0.4, 0.7) * View.Skill.WindUp, View.Now);
 		PlayTilt = FVector2D(-ToGoal.Y, ToGoal.X) * WeaveSign;
 	}
 	else if (bBlocked && Random.FRand() < 0.3)
@@ -174,7 +189,7 @@ FFootballerIntent FFootballBrain::Defend(const FBrainView& View, const UJustFoot
 	const double BallDistance = FVector::Dist2D(View.Self.Feet, Ball);
 
 	// Hold a spot on the line between ball and goal, closing down as danger grows.
-	const double Cushion = FMath::Clamp(BallToGoal * 0.35, 90.0, 480.0);
+	const double Cushion = FMath::Max(90.0, FMath::Min(BallToGoal * 0.35, 480.0) * View.Skill.StandOff);
 	const FVector Spot = Ball + (Home - Ball).GetSafeNormal2D() * Cushion;
 
 	FFootballerIntent Intent;
@@ -187,15 +202,15 @@ FFootballerIntent FFootballBrain::Defend(const FBrainView& View, const UJustFoot
 	{
 		return Intent;
 	}
-	NextDecision = View.Now + Settings.Opponent.ReactionTime + Random.FRandRange(0.0, 0.2);
+	NextDecision = View.Now + View.Skill.ReactionTime + Random.FRandRange(0.0, 0.2);
 
 	const bool bGoalSide = FVector::Dist2D(View.Self.Feet, Home) < BallToGoal;
 	if (BallDistance < TouchRangeOf(View.Self) && Ball.Z < PlayableHeight)
 	{
-		StartPlay(EPlay::Poke, -Home, TapHold, View.Now);
+		StartPlay(EPlay::Poke, View.Skill.bClearsWide ? View.FindClearance() : -Home, TapHold, View.Now);
 	}
 	else if (bGoalSide && BallDistance < 300.0 && Ball.Z < 60.0 && View.Self.Stamina > 45.0
-		&& Random.FRand() < Settings.Opponent.Aggression * 0.35)
+		&& Random.FRand() < View.Skill.Aggression * 0.35)
 	{
 		StartPlay(EPlay::Lunge, -Home, TapHold, View.Now);
 	}
@@ -217,10 +232,37 @@ bool FFootballBrain::WantsPowerUp(const FBrainView& View, bool bOnBall, const UJ
 	if (bOnBall)
 	{
 		// A chance to shoot is worth more.
-		return Run < DetourWithBall && FVector::Dist2D(View.Ball.Position, -Home) > Settings.Opponent.ShootingRange;
+		return Run < DetourWithBall && FVector::Dist2D(View.Ball.Position, -Home) > View.Skill.ShootingRange;
 	}
 	const bool bInDanger = View.Possession == Football::Opponent(View.Team) && FVector::Dist2D(View.Ball.Position, Home) < DangerZone;
 	return !bInDanger && Run < Detour && Run / View.Self.Speed < FVector::Dist2D(View.Rival.Feet, *View.PowerUp) / View.Rival.Speed;
+}
+
+void FFootballBrain::GuardGoal(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent)
+{
+	/** Any closer to the goal, or to a ball on the ground, and it is better to get stuck in. */
+	constexpr double TooClose = 550.0;
+	constexpr double Challenge = 330.0;
+
+	constexpr double Lifted = 90.0;
+	constexpr double Ready = 120.0;
+	constexpr double OffTheLine = 150.0;
+	constexpr double Arrive = 60.0;
+
+	const FVector Home = OwnGoal(View.Team, Settings.Arena);
+	const FVector& Ball = View.Ball.Position;
+	const bool bShaping = Ball.Z > Lifted || (View.Rival.bWindingUp && FVector::Dist2D(View.Self.Feet, Ball) > Challenge);
+	if (!View.Skill.bGuardsGoal || !bShaping || View.Possession != Football::Opponent(View.Team) || FVector::Dist2D(Ball, Home) < TooClose)
+	{
+		return;
+	}
+	const FVector2D Way(Home + (Ball - Home).GetSafeNormal2D() * OffTheLine - View.Self.Feet);
+	Intent.Move = Way.GetSafeNormal() * FMath::Min(1.0, Way.Size() / Arrive);
+	Intent.bSprint = true;
+	if (Way.Size() < Ready)
+	{
+		SetAt = View.Now;
+	}
 }
 
 void FFootballBrain::TrySave(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent)
@@ -262,7 +304,11 @@ void FFootballBrain::TrySave(const FBrainView& View, const UJustFootballSettings
 	{
 		ShotSeenAt = View.Now;
 	}
-	if (View.Now - ShotSeenAt < Settings.Opponent.ReactionTime)
+	// It is quicker to a shot it has been waiting for.
+	constexpr double JustNow = 0.1;
+	constexpr double SetReaction = 0.4;
+	const bool bWasSet = SetAt >= 0.0 && ShotSeenAt - SetAt < JustNow;
+	if (View.Now - ShotSeenAt < View.Skill.ReactionTime * (bWasSet ? SetReaction : 1.0))
 	{
 		return;
 	}
@@ -308,7 +354,7 @@ void FFootballBrain::ContinuePlay(const FBrainView& View, const UJustFootballSet
 			FollowThroughEnds = View.Now + FollowThrough;
 		}
 		Play = EPlay::None;
-		NextDecision = View.Now + Settings.Opponent.ReactionTime + FollowThrough;
+		NextDecision = View.Now + View.Skill.ReactionTime + FollowThrough;
 		return;
 	}
 
@@ -324,7 +370,7 @@ FVector FFootballBrain::PickShotTarget(const FBrainView& View, const UJustFootba
 
 	// Away from the rival, with error that grows with distance.
 	const double Side = View.Rival.Feet.Y > 0.0 ? -1.0 : 1.0;
-	const double Error = Settings.Opponent.AimError * FMath::Min(1.0, FVector::Dist2D(View.Ball.Position, Goal) / Settings.Opponent.ShootingRange);
+	const double Error = View.Skill.AimError * FMath::Min(1.0, FVector::Dist2D(View.Ball.Position, Goal) / View.Skill.ShootingRange);
 	return FVector(
 		Goal.X,
 		Side * Corner + Random.FRandRange(-Error, Error),

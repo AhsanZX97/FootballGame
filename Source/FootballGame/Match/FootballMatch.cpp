@@ -38,6 +38,7 @@ void AFootballMatch::InitGame(const FString& MapName, const FString& Options, FS
 	Super::InitGame(MapName, Options, ErrorMessage);
 	bAutoplay = UGameplayStatics::HasOption(Options, TEXT("Autoplay"));
 	bNoPowerUps = UGameplayStatics::HasOption(Options, TEXT("NoPowerUps"));
+	bTouch = UGameplayStatics::HasOption(Options, TEXT("Touch"));
 }
 
 void AFootballMatch::StartPlay()
@@ -71,6 +72,10 @@ void AFootballMatch::StartPlay()
 	else
 	{
 		Human->Possess(Home);
+		if (bTouch)
+		{
+			Human->UseTouchscreen(true);
+		}
 	}
 
 	Rules.Start(EFootballTeam::Home);
@@ -151,6 +156,7 @@ void AFootballMatch::Tick(float DeltaTime)
 		Rematch();
 	}
 	TickPowerUps(DeltaTime);
+	HelpThumbs();
 	Home->SetStyleChain(Style.ValueFor(EFootballTeam::Home));
 	Away->SetStyleChain(Style.ValueFor(EFootballTeam::Away));
 
@@ -221,6 +227,25 @@ void AFootballMatch::SetUpKickoff()
 	for (AFootballAIController* Brain : Brains)
 	{
 		Brain->ResetBrain();
+	}
+}
+
+void AFootballMatch::HelpThumbs()
+{
+	/** Topped up every frame, so it lasts exactly as long as the leap. */
+	constexpr double Moment = 0.05;
+
+	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
+	const AFootballPlayerController* Human = Cast<AFootballPlayerController>(GetWorld()->GetFirstPlayerController());
+	const bool bThumbs = !bAutoplay && Human && Human->IsUsingTouchscreen();
+	Home->SetEasy(bThumbs);
+	for (AFootballAIController* Brain : Brains)
+	{
+		Brain->SetSkill(bThumbs ? Settings.Easy.Rival : Settings.Opponent);
+	}
+	if (bThumbs && Rules.GetPhase() == EMatchPhase::Playing && Human->GetThumbPlay().IsSmashing() && Home->IsAirborne())
+	{
+		SlowTime(Settings.Easy.SmashSlowdown, Moment);
 	}
 }
 

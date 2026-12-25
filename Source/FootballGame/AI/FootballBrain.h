@@ -12,6 +12,9 @@ struct FBrainPlayer
 	FVector Velocity = FVector::ZeroVector;
 	bool bAirborne = false;
 	bool bBusy = false;
+
+	/** Swinging back to strike the ball. */
+	bool bWindingUp = false;
 	double Stamina = 100.0;
 
 	/** 1 is normal. Power-ups change both. */
@@ -35,6 +38,12 @@ struct FBrainView
 	/** Team that touched the ball last, unset at kickoff. */
 	TOptional<EFootballTeam> Possession;
 	double Now = 0.0;
+
+	/** How good a player it is. */
+	FBrainTuning Skill;
+
+	/** Where to knock a ball that has just been won: forward to run on to, and out to the side the rival is not on. */
+	FVector FindClearance() const;
 };
 
 /** Decides what the AI footballer does. Produces the same intent a human's controls would. */
@@ -60,6 +69,9 @@ private:
 	FFootballerIntent Attack(const FBrainView& View, const FVector& MeetPoint, const UJustFootballSettings& Settings);
 	FFootballerIntent Defend(const FBrainView& View, const UJustFootballSettings& Settings);
 
+	/** Goes and stands in front of the goal if the rival is about to shoot from a distance. */
+	void GuardGoal(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
+
 	/** Reads an incoming shot and gets in its way, lunging if there is no time to run. */
 	void TrySave(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
 
@@ -80,5 +92,8 @@ private:
 	double FollowThroughEnds = -1.0;
 	double NextDecision = 0.0;
 	double ShotSeenAt = -1.0;
+
+	/** When it was last set in front of its goal, waiting for a shot. */
+	double SetAt = -1.0;
 	double WeaveSign = 1.0;
 };

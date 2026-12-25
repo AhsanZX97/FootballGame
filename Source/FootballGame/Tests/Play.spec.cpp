@@ -1,6 +1,8 @@
 #include "Ball/MatchBall.h"
 #include "Core/JustFootballSettings.h"
 #include "Engine/World.h"
+#include "GameFramework/WorldSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "InputKeyEventArgs.h"
 #include "Match/FootballMatch.h"
 #include "Misc/AutomationTest.h"
@@ -137,6 +139,9 @@ namespace
 
 	/** Power-ups only appear when the test drops them. */
 	const TCHAR* PlainArena = TEXT("/Game/Maps/Arena1v1?game=Match?NoPowerUps");
+
+	/** Plain again, with the on-screen controls up. */
+	const TCHAR* TouchArena = TEXT("/Game/Maps/Arena1v1?game=Match?NoPowerUps?Touch");
 
 	/** Straight into the player's hands. */
 	void GiveToPlayer(AFootballMatch& Match, EPowerUp Kind)
@@ -744,6 +749,426 @@ bool FPlayGalleryTest::RunTest(const FString&)
 		TestEqual("pitch is clear", Match.GetPowerUps().GetDrops().Num(), 0);
 	});
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+namespace
+{
+	constexpr int32 LeftThumb = 0;
+	constexpr int32 RightThumb = 1;
+	const FVector2D StickSpot(260.0, 780.0);
+
+	/** At is in the touchscreen's own 1080p pixels. */
+	void Touch(AFootballPlayerController& Controller, int32 Thumb, ETouchType::Type Type, const FVector2D& At)
+	{
+		int32 Width = 0;
+		int32 Height = 0;
+		Controller.GetViewportSize(Width, Height);
+		const FTouchId Id(IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), static_cast<ETouchIndex::Type>(Thumb));
+
+		// There is no window at all when nothing is being rendered.
+		const double PixelScale = Height > 0 ? Height / FTouchscreen::Height : 1.0;
+		Controller.InputTouch(Id, Type, At * PixelScale, Type == ETouchType::Ended ? 0.f : 1.f, 0);
+	}
+
+	FVector2D ButtonSpot(const AFootballPlayerController& Controller, EThumbButton Button)
+	{
+		return Controller.GetTouchscreen().GetButton(Button).Centre;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTouchShootTest, "JustFootball.PlayTouch.runs up the pitch and scores without aiming", PlayFlags)
+bool FPlayTouchShootTest::RunTest(const FString&)
+{
+	AutomationOpenMap(TouchArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		ClearPitch(Match);
+		TestTrue("the controls are explained", Controller.IsHelpVisible());
+		Capture(TEXT("t00_help"));
+		Touch(Controller, LeftThumb, ETouchType::Began, StickSpot);
+		Touch(Controller, LeftThumb, ETouchType::Moved, StickSpot - FVector2D(0.0, 125.0));
+	})
+	.Then(0.6, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		const AFootballer* Player = Match.GetPlayer(EFootballTeam::Home);
+		TestTrue("a full push sprints", Player->GetVelocity().X > UJustFootballSettings::Get().Footballer.JogSpeed * 1.2);
+		TestTrue("the ball stays at their feet", Player->IsDribbling());
+		TestTrue("the big button shoots", Controller.GetThumbPlay().GetMain() == EThumbMove::Shoot);
+		Touch(Controller, RightThumb, ETouchType::Began, ButtonSpot(Controller, EThumbButton::Main));
+	})
+	.When([](const AFootballMatch& Match) { return Match.GetPlayer(EFootballTeam::Home)->GetStrikeCharge().Get(FChargeReading()).bPerfect; }, 1.0,
+		[this](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		TestFalse("playing puts the help away", Controller.IsHelpVisible());
+		Capture(TEXT("t01_perfect_charge"));
+	})
+	.Then(0.03, [](AFootballMatch&, AFootballPlayerController& Controller) { Touch(Controller, RightThumb, ETouchType::Ended, ButtonSpot(Controller, EThumbButton::Main)); })
+	.Then(0.08, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("the shot is struck hard", Match.GetBall()->GetState().Velocity.Size() > 2400.0);
+	})
+	.Then(0.75, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestEqual("it goes in", Match.GetRules().GetScore(EFootballTeam::Home), 1);
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTouchSmashTest, "JustFootball.PlayTouch.pops the ball up and smashes it in with two taps", PlayFlags)
+bool FPlayTouchSmashTest::RunTest(const FString&)
+{
+	AutomationOpenMap(TouchArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	const auto Tap = [](AFootballPlayerController& Controller, EThumbButton Button)
+	{
+		Touch(Controller, RightThumb, ETouchType::Began, ButtonSpot(Controller, Button));
+		Touch(Controller, RightThumb, ETouchType::Ended, ButtonSpot(Controller, Button));
+	};
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [](AFootballMatch& Match, AFootballPlayerController&) { ClearPitch(Match); })
+	.Then(0.7, [Tap](AFootballMatch&, AFootballPlayerController& Controller) { Tap(Controller, EThumbButton::Second); })
+	.Then(0.25, [this, Tap](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("TRICK lifts the ball", Match.GetBall()->GetState().Position.Z > 90.0);
+		TestTrue("the big button becomes a smash", Controller.GetThumbPlay().GetMain() == EThumbMove::Smash);
+		Capture(TEXT("t02_smash_ready"));
+	})
+	.Then(0.05, [Tap](AFootballMatch&, AFootballPlayerController& Controller) { Tap(Controller, EThumbButton::Main); })
+	.When([](const AFootballMatch& Match) { return Match.GetPlayer(EFootballTeam::Home)->IsAirborne(); }, 2.0, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("they leap", Match.GetPlayer(EFootballTeam::Home)->IsAirborne());
+	})
+	.When([](const AFootballMatch& Match) { return Match.GetStyle().GetMoves().Num() > 1; }, 1.0, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("a bicycle kick", Match.GetStyle().GetMoves().Contains(EStyleMove::BicycleKick));
+		TestTrue("hit properly", Match.GetBall()->GetState().Velocity.X > 2500.0);
+	})
+	.Then(0.06, [this](AFootballMatch&, AFootballPlayerController&) { Capture(TEXT("t03_smash")); })
+	.Then(1.2, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestEqual("it goes in", Match.GetRules().GetScore(EFootballTeam::Home), 1);
+		TestEqual("time runs normally again", Match.GetWorld()->GetWorldSettings()->TimeDilation, 1.f, 0.75f);
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTouchDefendTest, "JustFootball.PlayTouch.runs the rival down and wins the ball back", PlayFlags)
+bool FPlayTouchDefendTest::RunTest(const FString&)
+{
+	AutomationOpenMap(TouchArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		// The rival brings the ball at the player from a long way off.
+		Match.GetPlayer(EFootballTeam::Home)->ResetAt(FVector(-900, 0, 0), FRotator::ZeroRotator);
+		Match.GetPlayer(EFootballTeam::Away)->ResetAt(FVector(300, 0, 0), FRotator(0, 180, 0));
+		Match.GetBall()->PlaceAt(FVector(240, 0, 0));
+	})
+	.When([](const AFootballMatch& Match) { return Match.GetPlayer(EFootballTeam::Away)->IsDribbling(); }, 1.0, [](AFootballMatch&, AFootballPlayerController&) {})
+	.Then(0.1, [this](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		TestTrue("the big button tackles", Controller.GetThumbPlay().GetMain() == EThumbMove::Tackle);
+		TestTrue("the small one jumps", Controller.GetThumbPlay().GetSecond() == EThumbMove::Jump);
+		Capture(TEXT("t04_tackle"));
+
+		// Nowhere near the button, which should not matter.
+		Touch(Controller, RightThumb, ETouchType::Began, FVector2D(1300.0, 600.0));
+	})
+	.When([](const AFootballMatch& Match) { return Match.GetPlayer(EFootballTeam::Home)->IsBusy(); }, 2.5, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("holding it runs in and slides", Match.GetPlayer(EFootballTeam::Home)->IsBusy());
+		Touch(Controller, RightThumb, ETouchType::Ended, FVector2D(1300.0, 600.0));
+	})
+	.When([](const AFootballMatch& Match) { return Match.GetBall()->GetLastToucher() == Match.GetPlayer(EFootballTeam::Home); }, 0.6, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("and wins it", Match.GetBall()->GetLastToucher() == Match.GetPlayer(EFootballTeam::Home));
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTouchCameraHoleTest, "JustFootball.PlayTouch.moves the controls clear of a phone's camera hole", PlayFlags)
+bool FPlayTouchCameraHoleTest::RunTest(const FString&)
+{
+	AutomationOpenMap(TouchArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	// Unreal's own stand-in for a camera hole, which leaves out the same amount on every side.
+	constexpr float Clear = 0.9f;
+	const auto KeepClear = [](float Ratio) { IConsoleManager::Get().FindConsoleVariable(TEXT("r.DebugSafeZone.TitleRatio"))->Set(Ratio); };
+	const TSharedRef<FVector2D> Before = MakeShared<FVector2D>();
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [Before, KeepClear](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		*Before = ButtonSpot(Controller, EThumbButton::Main);
+		KeepClear(Clear);
+	})
+	.Then(0.3, [this, Before](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		const double Moved = Controller.GetTouchscreen().GetWidth() * (1.0 - Clear) * 0.5;
+		TestEqual("the buttons move in", ButtonSpot(Controller, EThumbButton::Main).X, Before->X - Moved, 1.0);
+		Capture(TEXT("t05_camera_hole"));
+		ClearPitch(Match);
+		Touch(Controller, RightThumb, ETouchType::Began, ButtonSpot(Controller, EThumbButton::Second));
+		Touch(Controller, RightThumb, ETouchType::Ended, ButtonSpot(Controller, EThumbButton::Second));
+	})
+	.Then(0.3, [this, KeepClear](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("and still work", Match.GetBall()->GetState().Position.Z > 90.0);
+		KeepClear(1.f);
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTouchMouseTest, "JustFootball.PlayTouch.uses the mouse as a finger after pressing T", PlayFlags)
+bool FPlayTouchMouseTest::RunTest(const FString&)
+{
+	AutomationOpenMap(PlainArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	const auto Hover = [](AFootballPlayerController& Controller, EThumbButton Button)
+	{
+		int32 Width = 0;
+		int32 Height = 0;
+		Controller.GetViewportSize(Width, Height);
+		const FVector2D At = ButtonSpot(Controller, Button) * (Height / FTouchscreen::Height);
+		Controller.SetMouseLocation(FMath::RoundToInt32(At.X), FMath::RoundToInt32(At.Y));
+	};
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestFalse("a computer starts on keyboard and mouse", Controller.IsUsingTouchscreen());
+		ClearPitch(Match);
+		Press(Controller, EKeys::T);
+		Release(Controller, EKeys::T);
+	})
+	.Then(0.2, [this, Hover](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		TestTrue("T brings up the touch controls", Controller.IsUsingTouchscreen());
+		Press(Controller, EKeys::W);
+		Hover(Controller, EThumbButton::Main);
+		Press(Controller, EKeys::LeftMouseButton);
+	})
+	.Then(0.3, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		const AFootballer* Player = Match.GetPlayer(EFootballTeam::Home);
+		TestTrue("clicking the big button charges", Player->GetStrikeCharge().IsSet());
+		TestTrue("W is the stick", Player->GetVelocity().X > 200.0);
+		TestTrue("aiming at the goal", Player->GetIntent().AimPoint.X > 1490.0);
+		Release(Controller, EKeys::LeftMouseButton);
+	})
+	.Then(0.1, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestFalse("letting go of the mouse lets go of the ball", Match.GetPlayer(EFootballTeam::Home)->GetStrikeCharge().IsSet());
+		TestTrue("and shoots", Match.GetBall()->GetState().Velocity.X > 1000.0);
+		Release(Controller, EKeys::W);
+		Press(Controller, EKeys::T);
+		Release(Controller, EKeys::T);
+	})
+	.Then(0.1, [this](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		TestFalse("T goes back", Controller.IsUsingTouchscreen());
+		Press(Controller, EKeys::LeftMouseButton);
+	})
+	.Then(0.1, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("and a click anywhere strikes again", Match.GetPlayer(EFootballTeam::Home)->GetStrikeCharge().IsSet());
+		Release(Controller, EKeys::LeftMouseButton);
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+namespace
+{
+	/**
+	 * Somebody on the bus: runs at the ball, runs at the goal, presses the button when it looks about right,
+	 * and only looks up a few times a second. Everything goes through the touchscreen.
+	 */
+	class FCasualThumbs : public IAutomationLatentCommand
+	{
+	public:
+		FCasualThumbs(FAutomationTestBase& InTest, int32 InMatches) : Test(InTest), Matches(InMatches) {}
+
+		virtual bool Update() override
+		{
+			AFootballMatch* Match = FindMatch();
+			AFootballPlayerController* Controller = Match ? Cast<AFootballPlayerController>(Match->GetWorld()->GetFirstPlayerController()) : nullptr;
+			if (!Controller)
+			{
+				return true;
+			}
+			const FMatchRules& Rules = Match->GetRules();
+			const double Now = Match->GetWorld()->GetTimeSeconds();
+			if (Rules.GetPhase() != Phase)
+			{
+				Phase = Rules.GetPhase();
+				CountGoal(*Match);
+				LetGo(*Controller);
+			}
+			if (Phase == EMatchPhase::Playing)
+			{
+				PlayedFor += Now - LastTime;
+				Play(*Match, *Controller, Now);
+			}
+			else if (Phase == EMatchPhase::Finished && Rules.GetPhaseTime() > 1.5)
+			{
+				(Rules.GetScore(EFootballTeam::Home) > Rules.GetScore(EFootballTeam::Away) ? Won : Lost)++;
+				if (Won + Lost >= Matches)
+				{
+					Report();
+					return true;
+				}
+				Match->Rematch();
+			}
+			LastTime = Now;
+			return false;
+		}
+
+	private:
+		void Play(AFootballMatch& Match, AFootballPlayerController& Controller, double Now)
+		{
+			if (bPressing && Now > LiftAt)
+			{
+				Touch(Controller, RightThumb, ETouchType::Ended, FVector2D::ZeroVector);
+				bPressing = false;
+			}
+			if (Now < LooksUpAt)
+			{
+				return;
+			}
+			LooksUpAt = Now + FMath::FRandRange(0.25, 0.45);
+
+			const FVector Me = Match.GetPlayer(EFootballTeam::Home)->GetFeet();
+			const FVector Rival = Match.GetPlayer(EFootballTeam::Away)->GetFeet();
+			const FVector Ball = Match.GetBall()->GetState().Position;
+			const FVector Goal(UJustFootballSettings::Get().Arena.HalfLength, 0.0, 0.0);
+			const double Gap = FVector::Dist2D(Me, Ball);
+			const EThumbMove Main = Controller.GetThumbPlay().GetMain();
+
+			const bool bMine = Main == EThumbMove::Shoot && Gap < 190.0;
+			FVector Way = ((bMine ? Goal : Ball) - Me).GetSafeNormal2D();
+			Way = Way.RotateAngleAxis(FMath::FRandRange(-25.0, 25.0), FVector::UpVector);
+			RunTo(Controller, Way);
+
+			if (bPressing)
+			{
+				return;
+			}
+			const double Dice = FMath::FRand();
+			if (bMine && FVector::Dist2D(Me, Goal) < 1200.0 && Dice < 0.6)
+			{
+				PressFor(Controller, EThumbButton::Main, FMath::FRandRange(0.1, 0.8), Now);
+			}
+			else if (bMine && FVector::Dist2D(Me, Rival) < 420.0 && Dice < 0.6)
+			{
+				PressFor(Controller, EThumbButton::Second, 0.1, Now);
+			}
+			else if ((Main == EThumbMove::Smash || Main == EThumbMove::Save) && Dice < 0.7)
+			{
+				PressFor(Controller, EThumbButton::Main, 0.1, Now);
+			}
+			else if (Main == EThumbMove::Tackle && Gap < 450.0 && Dice < 0.5)
+			{
+				PressFor(Controller, EThumbButton::Main, 0.2, Now);
+			}
+		}
+
+		void RunTo(AFootballPlayerController& Controller, const FVector& Way)
+		{
+			if (!bRunning)
+			{
+				Touch(Controller, LeftThumb, ETouchType::Began, StickSpot);
+				bRunning = true;
+			}
+			Touch(Controller, LeftThumb, ETouchType::Moved, Controller.GetTouchscreen().GetStickCentre() + FVector2D(Way.Y, -Way.X) * 130.0);
+		}
+
+		void PressFor(AFootballPlayerController& Controller, EThumbButton Button, double Seconds, double Now)
+		{
+			Touch(Controller, RightThumb, ETouchType::Began, ButtonSpot(Controller, Button));
+			bPressing = true;
+			LiftAt = Now + Seconds;
+		}
+
+		void LetGo(AFootballPlayerController& Controller)
+		{
+			Touch(Controller, LeftThumb, ETouchType::Ended, FVector2D::ZeroVector);
+			Touch(Controller, RightThumb, ETouchType::Ended, FVector2D::ZeroVector);
+			bRunning = bPressing = false;
+		}
+
+		void CountGoal(const AFootballMatch& Match)
+		{
+			const int32 Home = Match.GetRules().GetScore(EFootballTeam::Home);
+			const int32 Away = Match.GetRules().GetScore(EFootballTeam::Away);
+			const bool bMine = Home > LastHome;
+			const bool bGoal = bMine || Away > LastAway;
+			LastHome = Home;
+			LastAway = Away;
+			if (!bGoal)
+			{
+				return;
+			}
+			(bMine ? Scored : Conceded)++;
+			if (bMine && Match.GetStyle().GetOwner() == EFootballTeam::Home)
+			{
+				const TArray<EStyleMove>& Moves = Match.GetStyle().GetMoves();
+				InTheAir += Moves.Contains(EStyleMove::BicycleKick) || Moves.Contains(EStyleMove::Volley) || Moves.Contains(EStyleMove::Header);
+			}
+		}
+
+		void Report() const
+		{
+			Test.AddInfo(FString::Printf(TEXT("BALANCE won %d lost %d, scored %d (%d in the air) conceded %d, %.1f s a goal"),
+				Won, Lost, Scored, InTheAir, Conceded, PlayedFor / FMath::Max(1, Scored + Conceded)));
+		}
+
+		FAutomationTestBase& Test;
+		int32 Matches = 0;
+		int32 Won = 0;
+		int32 Lost = 0;
+		int32 Scored = 0;
+		int32 Conceded = 0;
+		int32 InTheAir = 0;
+		int32 LastHome = 0;
+		int32 LastAway = 0;
+		double PlayedFor = 0.0;
+		double LastTime = 0.0;
+		double LooksUpAt = 0.0;
+		double LiftAt = 0.0;
+		bool bRunning = false;
+		bool bPressing = false;
+		EMatchPhase Phase = EMatchPhase::Kickoff;
+	};
+}
+
+/**
+ * Not a pass or fail: it says how hard the game is for somebody playing casually. Read the BALANCE line in the log.
+ * -JFMatches=20 plays that many. Eight are only enough to tell that it works.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FThumbBalanceTest, "JustFootball.Balance.casual thumbs against the rival", PlayFlags)
+bool FThumbBalanceTest::RunTest(const FString&)
+{
+	int32 Matches = 8;
+	FParse::Value(FCommandLine::Get(), TEXT("JFMatches="), Matches);
+
+	AutomationOpenMap(TEXT("/Game/Maps/Arena1v1?game=Match?Touch"), true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FCasualThumbs(*this, Matches)));
 	return true;
 }
 

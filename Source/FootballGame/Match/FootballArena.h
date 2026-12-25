@@ -6,6 +6,7 @@
 
 class UBoxComponent;
 class UInstancedStaticMeshComponent;
+class UTextureCube;
 
 /** The cage: pitch, boards, glass, goals and the rooftops around it. Rebuilt from the arena settings. */
 UCLASS()
@@ -18,6 +19,7 @@ public:
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
 
 private:
 	UInstancedStaticMeshComponent* AddGroup(const TCHAR* Name);
@@ -27,6 +29,9 @@ private:
 	void BuildCage();
 	void BuildGoals();
 	void BuildCity();
+
+	/** The sky light copies the real sky, which phones do not draw, so it gives them none and shadows go black. */
+	void LightShadeOnPhones();
 
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> LightGrass;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> DarkGrass;
@@ -40,6 +45,8 @@ private:
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Nets;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Rooftops;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> TallRooftops;
+
+	UPROPERTY() TObjectPtr<UTextureCube> PhoneSky;
 
 	/** Floor, then the four walls. These stop players; the ball does its own collision. */
 	UPROPERTY() TArray<TObjectPtr<UBoxComponent>> Blockers;

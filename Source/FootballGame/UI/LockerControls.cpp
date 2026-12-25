@@ -15,11 +15,7 @@
 
 namespace
 {
-	constexpr float RowGap = 10.f;
 	constexpr int32 CardsAcross = 4;
-	constexpr float CardWidth = 134.f;
-	constexpr float CardPictureSize = 110.f;
-	constexpr float LabelWidth = 170.f;
 
 	const TArray<FColor>& SwatchesFor(ESwatches Kind)
 	{
@@ -104,14 +100,14 @@ void FLockerControls::Row(const TSharedRef<SWidget>& Widget, TFunction<bool()> I
 	{
 		Widget->SetVisibility(TAttribute<EVisibility>::CreateLambda([IsNeeded]() { return IsNeeded() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }));
 	}
-	Page->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, RowGap)[Widget];
+	Page->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, Sizes.RowGap)[Widget];
 }
 
 void FLockerControls::Heading(const FText& Text, TFunction<bool()> IsNeeded)
 {
 	static const FSlateRoundedBoxBrush Line(StickerLook::Ink.CopyWithNewOpacity(0.25f), 2.f);
 	Row(SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Words(Text, 19)]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Words(Text, Sizes.HeadingText)]
 		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(14.f, 4.f, 0.f, 0.f)
 		[
 			SNew(SBox).HeightOverride(4.f)[SNew(SImage).Image(&Line)]
@@ -123,17 +119,17 @@ TSharedRef<SWidget> FLockerControls::Action(FName Name, const TAttribute<FText>&
 	FPlatePaint Paint;
 	Paint.Picked = LockerLook::Blue;
 	Paint.PickedEdge = LockerLook::DeepBlue;
-	Paint.Radius = 21.f;
-	const TSharedRef<SWidget> Button = SNew(SBox).HeightOverride(44.f)
+	Paint.Radius = Sizes.ActionHeight * 0.5f - 1.f;
+	const TSharedRef<SWidget> Button = SNew(SBox).HeightOverride(Sizes.ActionHeight)
 		[
 			SNew(SPlate)
 			.Paint(Paint)
 			.Picked(bPicked)
 			.IsEnabled(bEnabled)
-			.Padding(FMargin(18.f, 0.f))
+			.Padding(FMargin(Sizes.ActionPadding, 0.f))
 			.OnChosen(OnChosen)
 			[
-				SNew(STextBlock).Text(Label).Font(LockerLook::Font(16)).ColorAndOpacity_Lambda([bPicked]() { return FSlateColor(bPicked.Get() ? FLinearColor::White : StickerLook::Ink); })
+				SNew(STextBlock).Text(Label).Font(LockerLook::Font(Sizes.RowText)).ColorAndOpacity_Lambda([bPicked]() { return FSlateColor(bPicked.Get() ? FLinearColor::White : StickerLook::Ink); })
 			]
 		];
 	Remember(Name, Button->GetChildren()->GetChildAt(0));
@@ -183,17 +179,17 @@ TSharedRef<SWidget> FLockerControls::Card(FName Name, const FText& Label, const 
 	const TSharedRef<SWidget> Made = SNew(SPlate)
 		.Paint(Paint)
 		.Picked(bPicked)
-		.Padding(FMargin(10.f, 9.f))
+		.Padding(Sizes.CardPadding)
 		.OnChosen(OnChosen)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 			[
-				SNew(SBox).WidthOverride(CardPictureSize).HeightOverride(CardPictureSize).HAlign(HAlign_Center).VAlign(VAlign_Center)[Picture]
+				SNew(SBox).WidthOverride(Sizes.CardPicture).HeightOverride(Sizes.CardPicture).HAlign(HAlign_Center).VAlign(VAlign_Center)[Picture]
 			]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 3.f, 0.f, 0.f)
 			[
-				SNew(SBox).MaxDesiredWidth(CardWidth - 16.f)[Words(Label, 12)]
+				SNew(SBox).MaxDesiredWidth(Sizes.CardWidth - 16.f)[Words(Label, Sizes.CardText)]
 			]
 		];
 	Remember(Name, Made);
@@ -202,7 +198,7 @@ TSharedRef<SWidget> FLockerControls::Card(FName Name, const FText& Label, const 
 
 void FLockerControls::Grid(const TArray<TSharedRef<SWidget>>& Cards)
 {
-	const TSharedRef<SUniformGridPanel> Panel = SNew(SUniformGridPanel).SlotPadding(FMargin(0.f, 0.f, 8.f, 8.f)).MinDesiredSlotWidth(CardWidth);
+	const TSharedRef<SUniformGridPanel> Panel = SNew(SUniformGridPanel).SlotPadding(FMargin(0.f, 0.f, 8.f, 8.f)).MinDesiredSlotWidth(Sizes.CardWidth);
 	for (int32 Index = 0; Index < Cards.Num(); ++Index)
 	{
 		Panel->AddSlot(Index % CardsAcross, Index / CardsAcross)[Cards[Index]];
@@ -219,9 +215,9 @@ TSharedRef<SWidget> FLockerControls::CardPicture(EWardrobe Kind, FName Item, TFu
 	}
 
 	// Pairs are drawn a little closer together than on the face, so that they can be bigger.
-	const FVector2D Pair(108.0, 62.0);
+	const FVector2D Pair = FVector2D(0.98, 0.56) * Sizes.CardPicture;
 	const FLinearColor PairView(2.09f, 1.2f, 1.f, 0.54f);
-	const FVector2D Single(98.0, 98.0);
+	const FVector2D Single(0.89 * Sizes.CardPicture);
 	const FLinearColor SingleView(1.f, 1.f, 0.f, 0.f);
 	const int32 Cell = Wardrobe::Find(Kind, Item)->Index;
 	switch (Kind)
@@ -235,7 +231,7 @@ TSharedRef<SWidget> FLockerControls::CardPicture(EWardrobe Kind, FName Item, TFu
 	case EWardrobe::Cheeks:
 		return FaceIcon(Cell, [this]() { return TPair<FColor, FColor>(Look().Cheeks.Colour, Look().Cheeks.Colour); }, PairView, Pair);
 	default:
-		return Picture(Join(Kind, Item), PictureOf(Kind, Item), MoveTemp(With), CardPictureSize);
+		return Picture(Join(Kind, Item), PictureOf(Kind, Item), MoveTemp(With), Sizes.CardPicture);
 	}
 }
 
@@ -319,13 +315,16 @@ void FLockerControls::Colour(const FText& Label, const TLookPart<FColor>& Part, 
 	const TSharedRef<bool> bShown = MakeShared<bool>(bOpen);
 	const FName Tag = NewTag();
 
-	static const FSlateRoundedBoxBrush Chip(FLinearColor::White, 17.f, StickerLook::Ink, 4.f);
+	static const FSlateRoundedBoxBrush Chip(FLinearColor::White, StickerLook::Ink, 4.f);
+	FPlatePaint Paint;
+	Paint.Radius = Sizes.Opener.Y * 0.375f;
 	const TSharedRef<SWidget> Opener = SNew(SPlate)
+		.Paint(Paint)
 		.Picked_Lambda([bShown]() { return *bShown; })
 		.Padding(6.f)
 		.OnChosen_Lambda([bShown]() { *bShown = !*bShown; })
 		[
-			SNew(SBox).WidthOverride(108.f).HeightOverride(34.f)
+			SNew(SBox).WidthOverride(Sizes.Opener.X - 18.f).HeightOverride(Sizes.Opener.Y - 14.f)
 			[
 				SNew(SImage).Image(&Chip).ColorAndOpacity_Lambda([this, Part]() { return FSlateColor(FLinearColor(Read(Part))); })
 			]
@@ -335,10 +334,10 @@ void FLockerControls::Colour(const FText& Label, const TLookPart<FColor>& Part, 
 		+ SVerticalBox::Slot().AutoHeight()
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Words(Label, 16)]
+			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Words(Label, Sizes.RowText)]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
-				SNew(SBox).WidthOverride(126.f).HeightOverride(48.f)[Opener]
+				SNew(SBox).WidthOverride(Sizes.Opener.X).HeightOverride(Sizes.Opener.Y)[Opener]
 			]
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 4.f)
@@ -347,6 +346,7 @@ void FLockerControls::Colour(const FText& Label, const TLookPart<FColor>& Part, 
 			.Visibility_Lambda([bShown]() { return *bShown ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
 			[
 				SNew(SColourPicker)
+				.Sizes(&Sizes)
 				.Swatches(SwatchesFor(Swatches))
 				.Colour_Lambda([this, Part]() { return Read(Part); })
 				.OnPicked_Lambda([this, Part, Tag](FColor To, bool bFinished)
@@ -365,6 +365,7 @@ void FLockerControls::Slider(const FText& Label, const TLookPart<float>& Part, f
 {
 	const FName Tag = NewTag();
 	const TSharedRef<SWidget> Dial = SNew(SDial)
+		.Sizes(&Sizes)
 		.Value_Lambda([this, Part, Lowest, Highest]() { return FMath::GetRangePct(Lowest, Highest, Read(Part)); })
 		.Rest(Lowest < 0.f ? 0.5f : 0.f)
 		.OnMoved_Lambda([this, Part, Tag, Lowest, Highest](float To)
@@ -376,22 +377,25 @@ void FLockerControls::Slider(const FText& Label, const TLookPart<float>& Part, f
 	Row(SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 		[
-			SNew(SBox).WidthOverride(LabelWidth)[Words(Label, 16)]
+			SNew(SBox).WidthOverride(Sizes.LabelWidth)[Words(Label, Sizes.RowText)]
 		]
 		+ SHorizontalBox::Slot().FillWidth(1.f)[Dial], MoveTemp(IsNeeded));
 }
 
 void FLockerControls::Toggle(const FText& Label, const TLookPart<bool>& Part, TFunction<bool()> IsNeeded)
 {
-	constexpr float Width = 84.f;
-	constexpr float Height = 44.f;
+	const float Width = Sizes.Toggle.X;
+	const float Height = Sizes.Toggle.Y;
+
+	/** How far the knob is from the middle at either end. */
+	const double Travel = (Width - Sizes.ToggleKnob) * 0.5 - 8.0;
 
 	FPlatePaint Paint;
 	Paint.Fill = Paint.Hovered = StickerLook::Hex(0xC9CFDC);
 	Paint.Picked = LockerLook::Blue;
 	Paint.PickedEdge = LockerLook::DeepBlue;
 	Paint.Radius = Height * 0.5f;
-	static const FSlateRoundedBoxBrush Knob(FLinearColor::White, 15.f, StickerLook::Ink.CopyWithNewOpacity(0.5f), 3.f);
+	static const FSlateRoundedBoxBrush Knob(FLinearColor::White, StickerLook::Ink.CopyWithNewOpacity(0.5f), 3.f);
 
 	const TSharedRef<SWidget> Switch = SNew(SPlate)
 		.Paint(Paint)
@@ -399,15 +403,15 @@ void FLockerControls::Toggle(const FText& Label, const TLookPart<bool>& Part, TF
 		.Picked_Lambda([this, Part]() { return Read(Part); })
 		.OnChosen_Lambda([this, Part]() { Session->Change([&Part](FAppearance& Changed) { Part(Changed) = !Part(Changed); }); })
 		[
-			SNew(SBox).WidthOverride(30.f).HeightOverride(30.f)
-			.RenderTransform_Lambda([this, Part]() { return FSlateRenderTransform(FVector2D(Read(Part) ? 19.0 : -19.0, 0.0)); })
+			SNew(SBox).WidthOverride(Sizes.ToggleKnob).HeightOverride(Sizes.ToggleKnob)
+			.RenderTransform_Lambda([this, Part, Travel]() { return FSlateRenderTransform(FVector2D(Read(Part) ? Travel : -Travel, 0.0)); })
 			[
 				SNew(SImage).Image(&Knob)
 			]
 		];
 	Remember(FName(Label.ToString()), Switch);
 	Row(SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Words(Label, 16)]
+		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Words(Label, Sizes.RowText)]
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
 			SNew(SBox).WidthOverride(Width).HeightOverride(Height)[Switch]
@@ -417,7 +421,7 @@ void FLockerControls::Toggle(const FText& Label, const TLookPart<bool>& Part, TF
 void FLockerControls::Sides(const FText& Label, const TLookPart<ESides>& Part, TFunction<bool()> IsNeeded)
 {
 	const TSharedRef<SHorizontalBox> Buttons = SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Words(Label, 16)];
+		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Words(Label, Sizes.RowText)];
 	for (const auto& [Side, Name] : {TPair<ESides, FText>(ESides::Both, LOCTEXT("BothSides", "Both")), TPair<ESides, FText>(ESides::Left, LOCTEXT("LeftSide", "Left")), TPair<ESides, FText>(ESides::Right, LOCTEXT("RightSide", "Right"))})
 	{
 		Buttons->AddSlot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)
@@ -442,11 +446,11 @@ void FLockerControls::Number(const FText& Label, const TLookPart<int32>& Part, i
 		});
 	};
 	const TSharedRef<SHorizontalBox> Buttons = SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Words(Label, 16)];
+		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Words(Label, Sizes.RowText)];
 	const auto Add = [&Buttons](const TSharedRef<SWidget>& Widget) { Buttons->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(8.f, 0.f, 0.f, 0.f)[Widget]; };
 	Add(Action("Number.Down10", INVTEXT("-10"), Step(-10)));
 	Add(Action("Number.Down", INVTEXT("-1"), Step(-1)));
-	Add(SNew(SBox).WidthOverride(64.f).HAlign(HAlign_Center)[Words(TAttribute<FText>::CreateLambda([this, Part]() { return FText::AsNumber(Read(Part)); }), 28)]);
+	Add(SNew(SBox).WidthOverride(Sizes.NumberText * 2.3f).HAlign(HAlign_Center)[Words(TAttribute<FText>::CreateLambda([this, Part]() { return FText::AsNumber(Read(Part)); }), Sizes.NumberText)]);
 	Add(Action("Number.Up", INVTEXT("+1"), Step(1)));
 	Add(Action("Number.Up10", INVTEXT("+10"), Step(10)));
 	Row(Buttons);

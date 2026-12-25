@@ -7,10 +7,13 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Player/FootballerAvatar.h"
+#include "Player/FootballPlayerController.h"
 #include "Tests/AutomationCommon.h"
+#include "Tests/ScreenLayout.h"
 #include "UI/MainMenu.h"
 #include "UI/MainMenuMode.h"
 #include "UI/MainMenuStage.h"
+#include "UI/PauseMenu.h"
 #include "UnrealClient.h"
 #include "Widgets/SViewport.h"
 
@@ -32,9 +35,9 @@ namespace MainMenuTest
 		const TSet<FKey> Held = {EKeys::LeftMouseButton};
 		const FModifierKeysState NoModifiers;
 		Slate.SetCursorPos(At);
-		Slate.ProcessMouseMoveEvent(FPointerEvent(0, At, At, TSet<FKey>(), EKeys::Invalid, 0.f, NoModifiers));
-		Slate.ProcessMouseButtonDownEvent(nullptr, FPointerEvent(0, At, At, Held, EKeys::LeftMouseButton, 0.f, NoModifiers));
-		Slate.ProcessMouseButtonUpEvent(FPointerEvent(0, At, At, TSet<FKey>(), EKeys::LeftMouseButton, 0.f, NoModifiers));
+		Slate.ProcessMouseMoveEvent(FPointerEvent(FSlateApplicationBase::CursorPointerIndex, At, At, TSet<FKey>(), EKeys::Invalid, 0.f, NoModifiers));
+		Slate.ProcessMouseButtonDownEvent(nullptr, FPointerEvent(FSlateApplicationBase::CursorPointerIndex, At, At, Held, EKeys::LeftMouseButton, 0.f, NoModifiers));
+		Slate.ProcessMouseButtonUpEvent(FPointerEvent(FSlateApplicationBase::CursorPointerIndex, At, At, TSet<FKey>(), EKeys::LeftMouseButton, 0.f, NoModifiers));
 	}
 
 	TSharedPtr<SMainMenu> FindMenu()
@@ -60,6 +63,31 @@ namespace MainMenuTest
 		const UWorld* World = AutomationCommon::GetAnyGameWorld();
 		const AFootballMatch* Match = World ? World->GetAuthGameMode<AFootballMatch>() : nullptr;
 		return Match && Match->GetRules().GetPhase() == EMatchPhase::Playing;
+	}
+
+	AFootballPlayerController* FindPlayer()
+	{
+		const UWorld* World = AutomationCommon::GetAnyGameWorld();
+		return World ? Cast<AFootballPlayerController>(World->GetFirstPlayerController()) : nullptr;
+	}
+
+	TSharedPtr<SPauseMenu> FindPauseMenu()
+	{
+		const AFootballPlayerController* Player = FindPlayer();
+		return Player ? Player->GetPauseMenu() : nullptr;
+	}
+
+	/** Puts a finger on one of the match's buttons and takes it off again. */
+	void Touch(EThumbButton Button)
+	{
+		AFootballPlayerController* Player = FindPlayer();
+		int32 Width = 0;
+		int32 Height = 0;
+		Player->GetViewportSize(Width, Height);
+		const FVector2D At = Player->GetTouchscreen().GetButton(Button).Centre * (Height / FTouchscreen::Height);
+		const FTouchId Finger(IPlatformInputDeviceMapper::Get().GetDefaultInputDevice(), ETouchIndex::Touch1);
+		Player->InputTouch(Finger, ETouchType::Began, At, 1.f, 0);
+		Player->InputTouch(Finger, ETouchType::Ended, At, 0.f, 0);
 	}
 
 	void Capture(const FString& Name)
@@ -121,6 +149,31 @@ void FMainMenuSpec::Define()
 		TestEqual("customizes", Customizes, 1);
 		TestEqual("plays", Plays, 0);
 	});
+
+	Describe("on a phone", [this]()
+	{
+		BeforeEach([this]() { SAssignNew(Menu, SMainMenu).Thumbs(true).OnExit_Lambda([this]() { ++Exits; }); });
+
+		It("has buttons big enough for a thumb, and none to exit", [this]()
+		{
+			int32 Count = 0;
+			for (const FArrangedWidget& Shown : ScreenLayout::Arrange(Menu.ToSharedRef(), FVector2D(2400.0, 1080.0)))
+			{
+				if (ScreenLayout::IsForPressing(*Shown.Widget))
+				{
+					++Count;
+					TestTrue("tall enough", Shown.Geometry.GetLocalSize().Y >= 120.0);
+				}
+			}
+			TestEqual("buttons", Count, 2);
+		});
+
+		It("exits when the phone's back button is pressed", [this]()
+		{
+			Menu->OnKeyDown(FGeometry(), FKeyEvent(EKeys::Android_Back, FModifierKeysState(), 0, false, 0, 0));
+			TestEqual("exits", Exits, 1);
+		});
+	});
 }
 
 /** Drives the real menu with a simulated mouse and keyboard. Needs -game, like the other play tests. */
@@ -180,6 +233,84 @@ bool FPlayMenuTest::RunTest(const FString&)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	return true;
+}
+
+namespace
+{
+	/** Pauses a match, carries on, and then goes back to the menu. */
+	void PauseAndLeave(FAutomationTestBase& Test, bool bThumbs)
+	{
+		using namespace MainMenuTest;
+		constexpr float Moment = 0.5f;
+
+		const auto Pause = [bThumbs]() { bThumbs ? Touch(EThumbButton::Pause) : Tap(EKeys::Escape); };
+		const auto Do = [](TFunction<void()> Step)
+		{
+			FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FFunctionLatentCommand([Step]() { Step(); return true; })));
+			FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FWaitLatentCommand(Moment)));
+		};
+		const auto Until = [&Test](TFunction<bool()> Ready, const TCHAR* Complaint)
+		{
+			FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FUntilCommand(Ready, [&Test, Complaint]() { Test.AddError(Complaint); return true; }, 30.f)));
+		};
+
+		GEngine->Exec(AutomationCommon::GetAnyGameWorld(), *FString::Printf(TEXT("open /Game/Maps/Arena1v1?game=Match?NoPowerUps%s"), bThumbs ? TEXT("?Touch") : TEXT("")));
+		Until([]() { return IsMatchOn(); }, TEXT("the match never started"));
+		Do([Pause]() { Pause(); });
+		Do([&Test, bThumbs]()
+		{
+			const TSharedPtr<SPauseMenu> Menu = FindPauseMenu();
+			if (Test.TestTrue("the match is paused", Menu.IsValid() && FindPlayer()->IsPaused()))
+			{
+				Test.TestTrue("Keep Playing is picked to start with", Menu->GetButton(EPauseMenuButton::Resume)->HasKeyboardFocus());
+				Capture(bThumbs ? TEXT("pause_phone") : TEXT("pause"));
+			}
+		});
+		Do([]()
+		{
+			if (const TSharedPtr<SPauseMenu> Menu = FindPauseMenu())
+			{
+				Click(*Menu->GetButton(EPauseMenuButton::Resume));
+			}
+		});
+		Do([&Test, Pause]()
+		{
+			Test.TestFalse("Keep Playing closes it", FindPauseMenu().IsValid());
+			Test.TestFalse("and the match goes on", FindPlayer()->IsPaused());
+			Test.TestTrue("under the player's control", FSlateApplication::Get().GetKeyboardFocusedWidget() == FSlateApplication::Get().GetGameViewport());
+			Pause();
+		});
+		Do([&Test]()
+		{
+			const TSharedPtr<SPauseMenu> Menu = FindPauseMenu();
+			if (Test.TestTrue("it can be paused again", Menu.IsValid()))
+			{
+				Click(*Menu->GetButton(EPauseMenuButton::MainMenu));
+			}
+		});
+		Until([]() { return FindMenu().IsValid(); }, TEXT("Main Menu never opened the menu"));
+		Do([&Test, bThumbs]()
+		{
+			const TSharedPtr<SMainMenu> Menu = FindMenu();
+			Test.TestEqual("the menu has an Exit button only on a computer", Menu.IsValid() && Menu->HasButton(EMainMenuButton::Exit), !bThumbs);
+		});
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayPauseTest, "JustFootball.Play.pauses with Escape and goes back to the menu",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FPlayPauseTest::RunTest(const FString&)
+{
+	PauseAndLeave(*this, false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTouchPauseTest, "JustFootball.PlayTouch.pauses with a thumb and goes back to the phone's menu",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FPlayTouchPauseTest::RunTest(const FString&)
+{
+	PauseAndLeave(*this, true);
 	return true;
 }
 

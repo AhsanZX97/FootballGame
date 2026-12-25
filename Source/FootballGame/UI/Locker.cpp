@@ -1,4 +1,5 @@
 #include "UI/Locker.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Locker/LockerSave.h"
 #include "UI/LockerControls.h"
@@ -7,12 +8,15 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SDPIScaler.h"
+#include "Widgets/Layout/SSafeZone.h"
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/SViewport.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "JustFootball"
@@ -23,11 +27,6 @@ namespace
 	constexpr float DesignWidth = 1920.f;
 	constexpr float DesignHeight = 1080.f;
 
-	constexpr float Margin = 32.f;
-	constexpr float RailWidth = 158.f;
-	constexpr float PanelWidth = 640.f;
-	constexpr float PageWidth = 572.f;
-	constexpr float ExitHeight = 98.f;
 	constexpr float ExitGap = 16.f;
 
 	/** One page of the locker, and where the camera goes for it. */
@@ -97,6 +96,17 @@ namespace
 	}
 }
 
+namespace
+{
+	/** How far apart the first two fingers are. */
+	double SpreadOf(const TMap<int32, FVector2D>& Fingers)
+	{
+		TArray<FVector2D> At;
+		Fingers.GenerateValueArray(At);
+		return FVector2D::Distance(At[0], At[1]);
+	}
+}
+
 int32 SLocker::CountTabs(ELockerSection Section)
 {
 	return TabsIn(Section).Num();
@@ -104,6 +114,7 @@ int32 SLocker::CountTabs(ELockerSection Section)
 
 void SLocker::Construct(const FArguments& Args)
 {
+	Sizes = &FLockerSizes::For(Args._Thumbs);
 	Session = Args._Session;
 	Save.Reset(Args._Save);
 	OnView = Args._OnView;
@@ -111,29 +122,26 @@ void SLocker::Construct(const FArguments& Args)
 	OnZoom = Args._OnZoom;
 	OnSpin = Args._OnSpin;
 	OnClosed = Args._OnClosed;
-	Controls = MakeShared<FLockerControls>(Session.ToSharedRef(), Args._Pictures);
+	Controls = MakeShared<FLockerControls>(Session.ToSharedRef(), Args._Pictures, *Sizes);
 
+	const float Margin = Sizes->Margin;
 	ChildSlot
 	[
-		SNew(SScaleBox)
-		.Stretch(EStretch::ScaleToFit)
+		SNew(SOverlay)
+		+ SOverlay::Slot()
 		[
-			SNew(SBox)
-			.WidthOverride(DesignWidth)
-			.HeightOverride(DesignHeight)
-			[
-				SNew(SOverlay)
+			Fit(SNew(SOverlay)
 				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Fill).Padding(Margin)
 				[
-					SNew(SBox).WidthOverride(RailWidth)[MakeRail()]
+					SNew(SBox).WidthOverride(Sizes->RailWidth)[MakeRail()]
 				]
-				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Fill).Padding(Margin * 1.6f + RailWidth, Margin, 0.f, Margin)
+				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Fill).Padding(Margin * 1.6f + Sizes->RailWidth, Margin, 0.f, Margin)
 				[
 					MakeTools()
 				]
-				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Fill).Padding(0.f, Margin, Margin, Margin + ExitHeight + ExitGap)
+				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Fill).Padding(0.f, Margin, Margin, Margin + Sizes->ExitHeight + ExitGap)
 				[
-					SNew(SBox).WidthOverride(PanelWidth)
+					SNew(SBox).WidthOverride(Sizes->PanelWidth)
 					[
 						LockerLook::Panel(LockerLook::Gold, FMargin(20.f, 18.f, 8.f, 14.f), SNew(SVerticalBox)
 							+ SVerticalBox::Slot().AutoHeight()[SAssignNew(Tabs, SBox)]
@@ -142,22 +150,42 @@ void SLocker::Construct(const FArguments& Args)
 				]
 				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(Margin)
 				[
-					SNew(SBox).WidthOverride(PanelWidth).HeightOverride(ExitHeight)[MakeExits()]
-				]
-				+ SOverlay::Slot()
-				[
-					MakeQuestion()
-				]
-			]
+					SNew(SBox).WidthOverride(Sizes->PanelWidth).HeightOverride(Sizes->ExitHeight)[MakeExits()]
+				])
+		]
+		+ SOverlay::Slot()
+		[
+			MakeQuestion()
 		]
 	];
 	Open(ELockerSection::Face);
 }
 
+TSharedRef<SWidget> SLocker::Fit(const TSharedRef<SWidget>& Layout) const
+{
+	if (!Sizes->bThumbs)
+	{
+		return SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
+			[
+				SNew(SBox).WidthOverride(DesignWidth).HeightOverride(DesignHeight)[Layout]
+			];
+	}
+
+	const TSharedRef<SDPIScaler> Scaler = SNew(SDPIScaler)[Layout];
+	Scaler->SetDPIScale(TAttribute<float>::CreateLambda([Weak = TWeakPtr<SWidget>(Scaler)]()
+	{
+		const auto SizeOf = [](const TSharedPtr<SWidget>& Widget) { return Widget ? FVector2D(Widget->GetTickSpaceGeometry().GetLocalSize()) : FVector2D::ZeroVector; };
+
+		// Before it has been on screen for a frame, the game's window is the best guess.
+		FVector2D Room = SizeOf(Weak.Pin());
+		Room = Room.IsNearlyZero() ? SizeOf(FSlateApplication::Get().GetGameViewport()) : Room;
+		return Room.IsNearlyZero() ? 1.f : static_cast<float>(FMath::Min(Room.X / DesignWidth, Room.Y / DesignHeight));
+	}));
+	return SNew(SSafeZone)[Scaler];
+}
+
 TSharedRef<SWidget> SLocker::MakeRail()
 {
-	constexpr float PictureSize = 86.f;
-
 	FPlatePaint Paint;
 	Paint.Fill = LockerLook::Blue;
 	Paint.Hovered = StickerLook::Hex(0x58AAFF);
@@ -172,18 +200,18 @@ TSharedRef<SWidget> SLocker::MakeRail()
 		const FName Name(FString::Printf(TEXT("Section.%s"), Info.Id));
 		const TSharedRef<SWidget> Button = SNew(SPlate)
 			.Paint(Paint)
-			.Padding(FMargin(4.f, 8.f))
+			.Padding(FMargin(0.f, 8.f))
 			.Picked_Lambda([this, Which]() { return Section == Which; })
 			.OnChosen_Lambda([this, Which]() { Open(Which); })
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 				[
-					Controls->Picture(Name, Info.Of, [Which](FAppearance& Look) { Pose(Which, Look); }, PictureSize)
+					Controls->Picture(Name, Info.Of, [Which](FAppearance& Look) { Pose(Which, Look); }, Sizes->SectionPicture)
 				]
 				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 3.f, 0.f, 0.f)
 				[
-					SNew(STextBlock).Text(Info.Name).Font(LockerLook::Font(14)).ColorAndOpacity_Lambda([this, Which]() { return FSlateColor(Section == Which ? StickerLook::Ink : FLinearColor::White); })
+					SNew(STextBlock).Text(Info.Name).Font(LockerLook::Font(Sizes->SectionText)).ColorAndOpacity_Lambda([this, Which]() { return FSlateColor(Section == Which ? StickerLook::Ink : FLinearColor::White); })
 				]
 			];
 		Controls->Remember(Name, Button);
@@ -239,8 +267,8 @@ TSharedRef<SWidget> SLocker::MakeExits()
 	const FStickerPaint Red = {Hex(0xFF6A5C), Hex(0xE23A34), Hex(0xA81E22), FLinearColor::White};
 	const FStickerPaint Green = {Hex(0x7BE04A), Hex(0x35B52F), Hex(0x1C7F22), FLinearColor::White};
 
-	const TSharedRef<SWidget> Leave = SNew(SStickerButton).Label(LOCTEXT("LockerExit", "Exit")).Paint(Red).FontSize(28).OnChosen_Lambda([this]() { Exit(); });
-	const TSharedRef<SWidget> Keep = SNew(SStickerButton).Label(LOCTEXT("LockerSave", "Save & Exit")).Paint(Green).FontSize(28).OnChosen_Lambda([this]() { SaveAndExit(); });
+	const TSharedRef<SWidget> Leave = SNew(SStickerButton).Label(LOCTEXT("LockerExit", "Exit")).Paint(Red).FontSize(Sizes->ExitText).OnChosen_Lambda([this]() { Exit(); });
+	const TSharedRef<SWidget> Keep = SNew(SStickerButton).Label(LOCTEXT("LockerSave", "Save & Exit")).Paint(Green).FontSize(Sizes->ExitText).OnChosen_Lambda([this]() { SaveAndExit(); });
 	Controls->Remember("Exit", Leave);
 	Controls->Remember("Save", Keep);
 	return SNew(SHorizontalBox)
@@ -265,23 +293,26 @@ TSharedRef<SWidget> SLocker::MakeQuestion()
 	};
 	return SNew(SBorder)
 		.BorderImage(&Shade)
-		.HAlign(HAlign_Center)
-		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
 		.OnMouseButtonDown_Lambda([](const FGeometry&, const FPointerEvent&) { return FReply::Handled(); })
 		.Visibility_Lambda([this]() { return Question.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 		[
-			LockerLook::Panel(LockerLook::Gold, FMargin(46.f, 34.f), SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 26.f)
-				[
-					Words(TAttribute<FText>::CreateLambda([this]() { return Question; }), 26)
-				]
-				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Save", LOCTEXT("QuestionSave", "Save"), [this]() { SaveAndExit(); })]
-					+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Discard", LOCTEXT("QuestionDiscard", "Don't Save"), [this]() { OnClosed.ExecuteIfBound(); })]
-					+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Stay", LOCTEXT("QuestionStay", "Keep Editing"), []() {})]
-				])
+			Fit(SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[
+				LockerLook::Panel(LockerLook::Gold, FMargin(46.f, 34.f), SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 26.f)
+					[
+						Words(TAttribute<FText>::CreateLambda([this]() { return Question; }), Sizes->QuestionText)
+					]
+					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Save", LOCTEXT("QuestionSave", "Save"), [this]() { SaveAndExit(); })]
+						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Discard", LOCTEXT("QuestionDiscard", "Don't Save"), [this]() { OnClosed.ExecuteIfBound(); })]
+						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Stay", LOCTEXT("QuestionStay", "Keep Editing"), []() {})]
+					])
+			])
 		];
 }
 
@@ -292,7 +323,7 @@ TSharedRef<SWidget> SLocker::MakeTabs()
 	{
 		return SNullWidget::NullWidget;
 	}
-	const TSharedRef<SWrapBox> Row = SNew(SWrapBox).PreferredSize(PageWidth).InnerSlotPadding(FVector2D(8.0, 8.0));
+	const TSharedRef<SWrapBox> Row = SNew(SWrapBox).PreferredSize(Sizes->PageWidth).InnerSlotPadding(FVector2D(8.0, 8.0));
 	for (int32 Index = 0; Index < All.Num(); ++Index)
 	{
 		Row->AddSlot()
@@ -425,7 +456,7 @@ void SLocker::BuildAccessories()
 
 	// Three of each can be worn at once, one to a slot.
 	const TSharedRef<SHorizontalBox> Choice = SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Words(LOCTEXT("Slot", "Slot"), 16)];
+		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Words(LOCTEXT("Slot", "Slot"), Sizes->RowText)];
 	for (int32 Index = 0; Index < FAppearance::SlotCount; ++Index)
 	{
 		Choice->AddSlot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)
@@ -533,7 +564,7 @@ void SLocker::BuildKit()
 
 TSharedRef<SWidget> SLocker::MakePresetCard(int32 Index)
 {
-	constexpr float PictureSize = 152.f;
+	const float PictureSize = Sizes->PresetPicture;
 
 	const FSavedLook& Slot = Save->Presets[Index];
 	const FName Name(FString::Printf(TEXT("Preset.%d"), Index));
@@ -551,10 +582,10 @@ TSharedRef<SWidget> SLocker::MakePresetCard(int32 Index)
 				SNew(SBox).WidthOverride(PictureSize).HeightOverride(PictureSize).HAlign(HAlign_Center).VAlign(VAlign_Center)
 				[
 					Slot.bUsed ? Controls->Picture(Name, EPictureOf::Whole, [Kept = Slot.Look](FAppearance& Shown) { Shown = Kept; }, PictureSize)
-						: StaticCastSharedRef<SWidget>(Words(LOCTEXT("EmptyPreset", "Empty"), 16, StickerLook::Ink.CopyWithNewOpacity(0.45f)))
+						: StaticCastSharedRef<SWidget>(Words(LOCTEXT("EmptyPreset", "Empty"), Sizes->RowText, StickerLook::Ink.CopyWithNewOpacity(0.45f)))
 				]
 			]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)[Words(FText::AsNumber(Index + 1), 14)]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)[Words(FText::AsNumber(Index + 1), Sizes->MessageText)]
 		];
 	Controls->Remember(Name, Made);
 	return Made;
@@ -597,7 +628,7 @@ void SLocker::BuildPresets()
 	const auto Labelled = [this](FName Name, const FText& Label, const FText& Again) { return TAttribute<FText>::CreateLambda([this, Name, Label, Again]() { return AskedAbout == Name ? Again : Label; }); };
 
 	// Above the cards, so that they are always in reach.
-	const TSharedRef<SWrapBox> Buttons = SNew(SWrapBox).PreferredSize(PageWidth).InnerSlotPadding(FVector2D(8.0, 8.0));
+	const TSharedRef<SWrapBox> Buttons = SNew(SWrapBox).PreferredSize(Sizes->PageWidth).InnerSlotPadding(FVector2D(8.0, 8.0));
 	Buttons->AddSlot()[Controls->Action("Preset.Wear", LOCTEXT("PresetWear", "Wear"), FSimpleDelegate::CreateLambda([this]()
 	{
 		AskedAbout = NAME_None;
@@ -612,10 +643,44 @@ void SLocker::BuildPresets()
 	}), false, IsUsed)];
 	Buttons->AddSlot()[Controls->Action("Preset.Clear", Labelled("Preset.Clear", LOCTEXT("PresetClear", "Clear"), LOCTEXT("PresetSure", "Sure?")), FSimpleDelegate::CreateLambda(Clear), false, IsUsed)];
 	Controls->Row(Buttons);
-	Controls->Row(Words(TAttribute<FText>::CreateLambda([this]() { return Message; }), 14), [this]() { return !Message.IsEmpty(); });
+	const TSharedRef<STextBlock> Said = Words(TAttribute<FText>::CreateLambda([this]() { return Message; }), Sizes->MessageText);
+	Said->SetWrapTextAt(Sizes->PageWidth);
+	Controls->Row(Said, [this]() { return !Message.IsEmpty(); });
 	Controls->Row(SNew(SHorizontalBox) + SHorizontalBox::Slot().AutoWidth()[Grid]);
 
 	Controls->Heading(LOCTEXT("Codes", "Codes"));
+	if (Sizes->bThumbs)
+	{
+		// Nobody is going to type one of these in on a phone.
+		Controls->Row(SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				Controls->Action("Code.Paste", LOCTEXT("CodePaste", "Paste a Friend's Code"), FSimpleDelegate::CreateLambda([this]()
+				{
+					FString Copied;
+					FPlatformApplicationMisc::ClipboardPaste(Copied);
+					UseCode(Copied);
+					Page->ScrollToStart();
+				}))
+			]);
+	}
+	else
+	{
+		Controls->Row(MakeCodeBox());
+	}
+	Controls->Row(SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()
+		[
+			Controls->Action("Code.Mine", LOCTEXT("CodeMine", "Copy My Current Look"), FSimpleDelegate::CreateLambda([this]()
+			{
+				FPlatformApplicationMisc::ClipboardCopy(*LookCode::Write(Session->Get()));
+				Message = LOCTEXT("PresetCopied", "Code copied. Send it to a friend.");
+			}))
+		]);
+}
+
+TSharedRef<SWidget> SLocker::MakeCodeBox()
+{
 	const TSharedRef<SEditableTextBox> Box = SNew(SEditableTextBox)
 		.Style(&LockerLook::TextBox())
 		.Font(LockerLook::Font(15))
@@ -628,7 +693,7 @@ void SLocker::BuildPresets()
 			}
 		});
 	Controls->Remember("Code", Box);
-	Controls->Row(SNew(SHorizontalBox)
+	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)[Box]
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
@@ -639,16 +704,7 @@ void SLocker::BuildPresets()
 					UseCode(Typed->GetText().ToString());
 				}
 			}))
-		]);
-	Controls->Row(SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth()
-		[
-			Controls->Action("Code.Mine", LOCTEXT("CodeMine", "Copy My Current Look"), FSimpleDelegate::CreateLambda([this]()
-			{
-				FPlatformApplicationMisc::ClipboardCopy(*LookCode::Write(Session->Get()));
-				Message = LOCTEXT("PresetCopied", "Code copied. Send it to a friend.");
-			}))
-		]);
+		];
 }
 
 void SLocker::UseCode(const FString& Code)
@@ -708,7 +764,7 @@ void SLocker::Tick(const FGeometry& Geometry, const double CurrentTime, const fl
 
 FReply SLocker::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
-	if (Event.GetKey() == EKeys::Escape || Event.GetKey() == EKeys::Gamepad_FaceButton_Right)
+	if (Event.GetKey() == EKeys::Escape || Event.GetKey() == EKeys::Gamepad_FaceButton_Right || Event.GetKey() == EKeys::Android_Back)
 	{
 		if (Question.IsEmpty())
 		{
@@ -737,6 +793,10 @@ FReply SLocker::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 
 FReply SLocker::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
 {
+	if (Event.IsTouchEvent())
+	{
+		Fingers.Add(Event.GetPointerIndex(), FVector2D(Event.GetScreenSpacePosition()));
+	}
 	return FReply::Handled().CaptureMouse(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
 }
 
@@ -744,9 +804,24 @@ FReply SLocker::OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Even
 {
 	constexpr double DegreesPerPixel = -0.45;
 
+	/** How much closer a notch of the mouse wheel goes. See AMainMenuStage::Zoom. */
+	constexpr double PerNotch = 1.0 / 0.9;
+
 	if (!HasMouseCapture())
 	{
 		return FReply::Unhandled();
+	}
+	if (FVector2D* Finger = Fingers.Find(Event.GetPointerIndex()); Finger && Fingers.Num() > 1)
+	{
+		const double Before = SpreadOf(Fingers);
+		*Finger = FVector2D(Event.GetScreenSpacePosition());
+		const double After = SpreadOf(Fingers);
+		OnZoom.ExecuteIfBound(FMath::Loge(FMath::Max(1.0, After) / FMath::Max(1.0, Before)) / FMath::Loge(PerNotch));
+		return FReply::Handled();
+	}
+	else if (Finger)
+	{
+		*Finger = FVector2D(Event.GetScreenSpacePosition());
 	}
 	OnTurn.ExecuteIfBound(Event.GetCursorDelta().X * DegreesPerPixel);
 	return FReply::Handled();
@@ -754,7 +829,14 @@ FReply SLocker::OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Even
 
 FReply SLocker::OnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event)
 {
+	Fingers.Remove(Event.GetPointerIndex());
 	return HasMouseCapture() ? FReply::Handled().ReleaseMouseCapture() : FReply::Unhandled();
+}
+
+void SLocker::OnMouseCaptureLost(const FCaptureLostEvent& Event)
+{
+	SCompoundWidget::OnMouseCaptureLost(Event);
+	Fingers.Remove(Event.PointerIndex);
 }
 
 FReply SLocker::OnMouseWheel(const FGeometry& Geometry, const FPointerEvent& Event)

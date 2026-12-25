@@ -1,4 +1,5 @@
 #include "UI/LockerWidgets.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Layout/ArrangedChildren.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
@@ -25,6 +26,49 @@ namespace
 		const FLinearColor Mix = FLinearColor(Colour.R / 255.f, Colour.G / 255.f, Colour.B / 255.f).LinearRGBToHSV();
 		return FVector3f(Mix.R / 360.f, Mix.G, Mix.B);
 	}
+}
+
+const FLockerSizes& FLockerSizes::For(bool bThumbs)
+{
+	static const FLockerSizes Mouse;
+	static const FLockerSizes Thumbs = []()
+	{
+		FLockerSizes Big;
+		Big.bThumbs = true;
+		Big.Margin = 26.f;
+		Big.RailWidth = 206.f;
+		Big.SectionPicture = 102.f;
+		Big.SectionText = 22;
+		Big.PanelWidth = 906.f;
+		Big.PageWidth = 838.f;
+		Big.ExitHeight = 128.f;
+		Big.ExitText = 40;
+		Big.HeadingText = 32;
+		Big.RowText = 28;
+		Big.MessageText = 24;
+		Big.NumberText = 44;
+		Big.QuestionText = 38;
+		Big.RowGap = 16.f;
+		Big.LabelWidth = 262.f;
+		Big.ActionHeight = 90.f;
+		Big.ActionPadding = 30.f;
+		Big.CardWidth = 208.f;
+		Big.CardPicture = 160.f;
+		Big.CardText = 21;
+		Big.CardPadding = FMargin(4.f, 9.f);
+		Big.PresetPicture = 240.f;
+		Big.DialHeight = 88.f;
+		Big.DialThumb = 60.f;
+		Big.DialTrack = 24.f;
+		Big.Swatch = 88.f;
+		Big.SwatchGap = 16.f;
+		Big.Opener = FVector2f(200.f, 88.f);
+		Big.Toggle = FVector2f(156.f, 84.f);
+		Big.ToggleKnob = 58.f;
+		Big.PlayerLeft = 0.365;
+		return Big;
+	}();
+	return bThumbs ? Thumbs : Mouse;
 }
 
 FSlateFontInfo LockerLook::Font(int32 Size)
@@ -89,6 +133,7 @@ void SPlate::Construct(const FArguments& Args)
 	const FSimpleDelegate OnChosen = Args._OnChosen;
 	SButton::Construct(SButton::FArguments()
 		.ButtonStyle(&StickerLook::BlankStyle())
+		.TouchMethod(EButtonTouchMethod::PreciseTap) // Leaves a finger that starts to move free to scroll the page.
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		.ContentPadding(Args._Padding)
@@ -123,20 +168,17 @@ int32 SPlate::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const F
 	return Layer;
 }
 
-namespace
-{
-	constexpr float ThumbSize = 28.f;
-	constexpr float TrackHeight = 14.f;
-}
-
 void SDial::Construct(const FArguments& Args)
 {
 	Value = Args._Value;
 	Rest = Args._Rest;
+	Sizes = Args._Sizes;
 	Colours = Args._Colours;
 	OnMoved = Args._OnMoved;
 	OnFinished = Args._OnFinished;
 
+	const float ThumbSize = Sizes->DialThumb;
+	const float TrackHeight = Sizes->DialTrack;
 	Track = FSlateRoundedBoxBrush(StickerLook::Ink.CopyWithNewOpacity(0.22f), TrackHeight * 0.5f);
 	Filled = FSlateRoundedBoxBrush(LockerLook::Blue, TrackHeight * 0.5f);
 	Thumb = FSlateRoundedBoxBrush(FLinearColor::White, ThumbSize * 0.5f, StickerLook::Ink, 4.f);
@@ -145,6 +187,8 @@ void SDial::Construct(const FArguments& Args)
 
 int32 SDial::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Culling, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const
 {
+	const float ThumbSize = Sizes->DialThumb;
+	const float TrackHeight = Sizes->DialTrack;
 	const FVector2f Size(Geometry.GetLocalSize());
 	const float Run = Size.X - ThumbSize;
 	const float Middle = Size.Y * 0.5f;
@@ -181,6 +225,7 @@ int32 SDial::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FS
 
 void SDial::MoveTo(const FGeometry& Geometry, const FPointerEvent& Event)
 {
+	const float ThumbSize = Sizes->DialThumb;
 	const float Along = static_cast<float>(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()).X);
 	const float Run = FMath::Max(1.f, static_cast<float>(Geometry.GetLocalSize().X) - ThumbSize);
 	float To = FMath::Clamp((Along - ThumbSize * 0.5f) / Run, 0.f, 1.f);
@@ -197,12 +242,29 @@ FReply SDial::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& 
 	{
 		return FReply::Unhandled();
 	}
+	if (Event.IsTouchEvent())
+	{
+		Touched = FVector2D(Event.GetScreenSpacePosition());
+		return FReply::Handled();
+	}
+	return TakeHold(Geometry, Event);
+}
+
+FReply SDial::TakeHold(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	Touched.Reset();
 	MoveTo(Geometry, Event);
 	return FReply::Handled().CaptureMouse(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
 }
 
 FReply SDial::OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event)
 {
+	if (Touched.IsSet())
+	{
+		const FVector2D Moved = FVector2D(Event.GetScreenSpacePosition()) - *Touched;
+		const bool bSideways = FMath::Abs(Moved.X) > FMath::Abs(Moved.Y) && FMath::Abs(Moved.X) > FSlateApplication::Get().GetDragTriggerDistance();
+		return bSideways ? TakeHold(Geometry, Event) : FReply::Unhandled();
+	}
 	if (!HasMouseCapture())
 	{
 		return FReply::Unhandled();
@@ -213,12 +275,26 @@ FReply SDial::OnMouseMove(const FGeometry& Geometry, const FPointerEvent& Event)
 
 FReply SDial::OnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event)
 {
-	if (!HasMouseCapture())
+	const bool bTapped = Touched.IsSet();
+	Touched.Reset();
+	if (bTapped)
+	{
+		MoveTo(Geometry, Event);
+	}
+	else if (!HasMouseCapture())
 	{
 		return FReply::Unhandled();
 	}
 	OnFinished.ExecuteIfBound();
 	return FReply::Handled().ReleaseMouseCapture();
+}
+
+void SDial::OnMouseLeave(const FPointerEvent& Event)
+{
+	SLeafWidget::OnMouseLeave(Event);
+
+	// The page has taken the finger to scroll with, or it has slid off.
+	Touched.Reset();
 }
 
 FReply SDial::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
@@ -236,14 +312,12 @@ FReply SDial::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 
 void SColourPicker::Construct(const FArguments& Args)
 {
-	/** Twelve to a row. */
-	constexpr float SwatchSize = 39.f;
-	constexpr float RowWidth = 555.f;
-
+	Sizes = Args._Sizes;
+	const float SwatchSize = Sizes->Swatch;
 	Colour = Args._Colour;
 	OnPicked = Args._OnPicked;
 
-	const TSharedRef<SWrapBox> Swatches = SNew(SWrapBox).PreferredSize(RowWidth).InnerSlotPadding(FVector2D(7.0, 7.0));
+	const TSharedRef<SWrapBox> Swatches = SNew(SWrapBox).PreferredSize(Sizes->PageWidth - 17.f).InnerSlotPadding(FVector2D(Sizes->SwatchGap));
 	for (const FColor& Swatch : Args._Swatches)
 	{
 		FPlatePaint Paint;
@@ -277,6 +351,7 @@ TSharedRef<SWidget> SColourPicker::MakeSliders()
 	const auto Dial = [this](int32 Part, TFunction<TArray<FLinearColor>()> Stops)
 	{
 		return SNew(SDial)
+			.Sizes(Sizes)
 			.Value_Lambda([this, Part]() { return Mix()[Part]; })
 			.Colours_Lambda(MoveTemp(Stops))
 			.OnMoved_Lambda([this, Part](float To)
@@ -299,35 +374,41 @@ TSharedRef<SWidget> SColourPicker::MakeSliders()
 	const auto Strengths = [this]() { const FVector3f Now = Mix(); return TArray<FLinearColor>{FromMix({Now.X, 0.f, FMath::Max(Now.Z, 0.3f)}), FromMix({Now.X, 1.f, FMath::Max(Now.Z, 0.3f)})}; };
 	const auto Lights = [this]() { const FVector3f Now = Mix(); return TArray<FLinearColor>{FromMix({Now.X, Now.Y, 0.f}), FromMix({Now.X, Now.Y, 1.f})}; };
 
-	return SNew(SHorizontalBox)
+	const TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.f)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[Dial(0, Hues)]
 			+ SVerticalBox::Slot().AutoHeight()[Dial(1, Strengths)]
 			+ SVerticalBox::Slot().AutoHeight()[Dial(2, Lights)]
-		]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(16.f, 0.f, 0.f, 0.f)
+		];
+	if (!Sizes->bThumbs)
+	{
+		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(16.f, 0.f, 0.f, 0.f)[MakeCodeBox()];
+	}
+	return Row;
+}
+
+TSharedRef<SWidget> SColourPicker::MakeCodeBox()
+{
+	return SNew(SBox).WidthOverride(124.f)
 		[
-			SNew(SBox).WidthOverride(124.f)
-			[
-				SNew(SEditableTextBox)
-				.Style(&LockerLook::TextBox())
-				.Font(LockerLook::Font(15))
-				.Justification(ETextJustify::Center)
-				.SelectAllTextWhenFocused(true)
-				.ToolTipText(LOCTEXT("ColourCode", "The colour's code. Type one in to use it"))
-				.Text_Lambda([this]() { return FText::FromString(TEXT("#") + Colour.Get().ToHex().Left(6)); })
-				.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type How)
+			SNew(SEditableTextBox)
+			.Style(&LockerLook::TextBox())
+			.Font(LockerLook::Font(15))
+			.Justification(ETextJustify::Center)
+			.SelectAllTextWhenFocused(true)
+			.ToolTipText(LOCTEXT("ColourCode", "The colour's code. Type one in to use it"))
+			.Text_Lambda([this]() { return FText::FromString(TEXT("#") + Colour.Get().ToHex().Left(6)); })
+			.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type How)
+			{
+				const FString Code = Text.ToString().TrimStartAndEnd().Replace(TEXT("#"), TEXT(""));
+				const bool bValid = Code.Len() == 6 && !Code.GetCharArray().ContainsByPredicate([](TCHAR Letter) { return Letter && !FChar::IsHexDigit(Letter); });
+				if (bValid && How != ETextCommit::OnCleared)
 				{
-					const FString Code = Text.ToString().TrimStartAndEnd().Replace(TEXT("#"), TEXT(""));
-					const bool bValid = Code.Len() == 6 && !Code.GetCharArray().ContainsByPredicate([](TCHAR Letter) { return Letter && !FChar::IsHexDigit(Letter); });
-					if (bValid && How != ETextCommit::OnCleared)
-					{
-						OnPicked.ExecuteIfBound(FColor::FromHex(Code).WithAlpha(255), true);
-					}
-				})
-			]
+					OnPicked.ExecuteIfBound(FColor::FromHex(Code).WithAlpha(255), true);
+				}
+			})
 		];
 }
 

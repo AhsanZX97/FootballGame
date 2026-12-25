@@ -10,7 +10,7 @@ FChargeReading ChargeMeter::Read(double HeldSeconds, const FChargeTuning& Tuning
 	const double PastFull = HeldSeconds - Tuning.FillTime;
 	if (PastFull <= 0.0)
 	{
-		Reading.Power = FMath::Clamp(HeldSeconds / Tuning.FillTime, 0.0, 1.0);
+		Reading.Power = FMath::Clamp(HeldSeconds / Tuning.FillTime, static_cast<double>(Tuning.MinPower), 1.0);
 	}
 	else if (PastFull <= Tuning.PerfectWindow)
 	{

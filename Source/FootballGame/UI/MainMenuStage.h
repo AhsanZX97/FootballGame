@@ -46,6 +46,9 @@ public:
 	void Dress(const FAppearance& Look);
 	UFootballerAvatar* GetPlayer() const { return Home; }
 
+	/** How far left of the middle the player stands while they are being dressed, where 1 is the edge of a 16:9 screen. */
+	void StandAside(double InToTheLeft) { ToTheLeft = InToTheLeft; }
+
 	/** Turns the player round on the spot, in degrees. */
 	void Turn(double Degrees);
 	void SetSpinning(bool bSpin) { bSpinning = bSpin; }
@@ -84,5 +87,6 @@ private:
 	double Turned = 0.0;
 	double TurnTo = 0.0;
 	double Closeness = 1.0;
+	double ToTheLeft = 0.0;
 	bool bSpinning = false;
 };

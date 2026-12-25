@@ -48,6 +48,8 @@ UFootballInput* UFootballInput::Create(UObject* Outer)
 	Input->CycleCamera = AddAction(TEXT("CycleCamera"), Button, {EKeys::C});
 	Input->ToggleHelp = AddAction(TEXT("ToggleHelp"), Button, {EKeys::H});
 	Input->Rematch = AddAction(TEXT("Rematch"), Button, {EKeys::R});
+	Input->ToggleTouchscreen = AddAction(TEXT("ToggleTouchscreen"), Button, {EKeys::T});
+	Input->Pause = AddAction(TEXT("Pause"), Button, {EKeys::Escape, EKeys::Android_Back});
 	Input->Zoom = AddAction(TEXT("Zoom"), EInputActionValueType::Axis1D, {EKeys::MouseWheelAxis});
 	return Input;
 }

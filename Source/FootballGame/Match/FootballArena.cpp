@@ -1,9 +1,15 @@
 #include "Match/FootballArena.h"
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "Core/FootballLook.h"
 #include "Core/JustFootballSettings.h"
+#include "Engine/SkyLight.h"
+#include "Engine/TextureCube.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -12,6 +18,9 @@ namespace
 	constexpr double LineHeight = 0.6;
 	constexpr double BoardHeight = 95.0;
 	constexpr double GlassHeight = 420.0;
+
+	/** Set by eye so that shade on a phone looks like it does on a computer. */
+	constexpr float PhoneSkyIntensity = 0.6f;
 
 	/** Engine shapes are 100cm across and centred on their origin. */
 	void AddBlock(UInstancedStaticMeshComponent* Group, const FVector& Centre, const FVector& Size, const FRotator& Rotation = FRotator::ZeroRotator)
@@ -51,6 +60,30 @@ AFootballArena::AFootballArena()
 	for (const TCHAR* Name : {TEXT("Floor"), TEXT("WallNorth"), TEXT("WallSouth"), TEXT("WallEast"), TEXT("WallWest")})
 	{
 		Blockers.Add(AddBlocker(Name));
+	}
+
+	static ConstructorHelpers::FObjectFinder<UTextureCube> Sky(TEXT("/Engine/MapTemplates/Sky/DaylightAmbientCubemap.DaylightAmbientCubemap"));
+	PhoneSky = Sky.Object;
+}
+
+void AFootballArena::BeginPlay()
+{
+	Super::BeginPlay();
+	if (GetWorld()->GetFeatureLevel() == ERHIFeatureLevel::ES3_1)
+	{
+		LightShadeOnPhones();
+	}
+}
+
+void AFootballArena::LightShadeOnPhones()
+{
+	for (TActorIterator<ASkyLight> It(GetWorld()); It; ++It)
+	{
+		USkyLightComponent* Light = It->GetLightComponent();
+		Light->SetRealTimeCapture(false);
+		Light->SourceType = SLS_SpecifiedCubemap;
+		Light->SetCubemap(PhoneSky);
+		Light->SetIntensity(PhoneSkyIntensity);
 	}
 }
 

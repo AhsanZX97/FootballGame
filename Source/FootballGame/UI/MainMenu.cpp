@@ -20,11 +20,19 @@ namespace
 	constexpr float LogoHeight = 720.f;
 	constexpr float LogoTop = -14.f;
 
-	constexpr float ButtonsWidth = 580.f;
 	constexpr float ButtonsTop = 694.f;
-	constexpr float PlayHeight = 132.f;
-	constexpr float SmallHeight = 98.f;
 	constexpr float ButtonGap = 18.f;
+
+	struct FButtonSizes
+	{
+		float Width;
+		float PlayHeight;
+		float SmallHeight;
+		int32 PlayText;
+		int32 SmallText;
+	};
+	constexpr FButtonSizes ForMouse = {580.f, 132.f, 98.f, 52, 32};
+	constexpr FButtonSizes ForThumbs = {680.f, 164.f, 132.f, 64, 44};
 
 	/** A scale that springs up from nothing, past 1, and settles there. Never quite 0, which Slate could not map the mouse through. */
 	double PopIn(double Seconds)
@@ -36,6 +44,7 @@ namespace
 
 void SMainMenu::Construct(const FArguments& Args)
 {
+	OnExit = Args._OnExit;
 	Logo.SetResourceObject(Args._Logo);
 	Logo.DrawAs = Args._Logo ? ESlateBrushDrawType::Image : ESlateBrushDrawType::NoDrawType;
 
@@ -102,28 +111,32 @@ TSharedRef<SWidget> SMainMenu::MakeButtons(const FArguments& Args)
 		return Widget;
 	};
 
-	const TSharedRef<SWidget> Play = Add(EMainMenuButton::Play, LOCTEXT("PlayNow", "Play Now"), Gold, 52, Args._OnPlay);
-	const TSharedRef<SWidget> Customize = Add(EMainMenuButton::Customize, LOCTEXT("Customize", "Customize"), Green, 32, Args._OnCustomize);
-	const TSharedRef<SWidget> Exit = Add(EMainMenuButton::Exit, LOCTEXT("Exit", "Exit"), Blue, 32, Args._OnExit);
+	const FButtonSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
+	const TSharedRef<SWidget> Play = Add(EMainMenuButton::Play, LOCTEXT("PlayNow", "Play Now"), Gold, Sizes.PlayText, Args._OnPlay);
+	const TSharedRef<SWidget> Customize = Add(EMainMenuButton::Customize, LOCTEXT("Customize", "Customize"), Green, Sizes.SmallText, Args._OnCustomize);
+	const TSharedRef<SHorizontalBox> SmallButtons = SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.45f)[Customize];
+	if (!Args._Thumbs)
+	{
+		SmallButtons->AddSlot().FillWidth(1.f).Padding(ButtonGap, 0.f, 0.f, 0.f)
+		[
+			Add(EMainMenuButton::Exit, LOCTEXT("Exit", "Exit"), Blue, Sizes.SmallText, Args._OnExit)
+		];
+	}
 
 	return SNew(SBox)
-		.WidthOverride(ButtonsWidth)
+		.WidthOverride(Sizes.Width)
 		.RenderTransform(this, &SMainMenu::PlaceButtons)
 		.RenderTransformPivot(FVector2D(0.5, 0.5))
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()
 			[
-				SNew(SBox).HeightOverride(PlayHeight)[Play]
+				SNew(SBox).HeightOverride(Sizes.PlayHeight)[Play]
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, ButtonGap, 0.f, 0.f)
 			[
-				SNew(SBox).HeightOverride(SmallHeight)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().FillWidth(1.45f)[Customize]
-					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(ButtonGap, 0.f, 0.f, 0.f)[Exit]
-				]
+				SNew(SBox).HeightOverride(Sizes.SmallHeight)[SmallButtons]
 			]
 		];
 }
@@ -159,6 +172,16 @@ FReply SMainMenu::OnFocusReceived(const FGeometry& Geometry, const FFocusEvent& 
 
 FReply SMainMenu::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
 {
+	return FReply::Handled();
+}
+
+FReply SMainMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
+	if (Event.GetKey() != EKeys::Android_Back)
+	{
+		return FReply::Unhandled();
+	}
+	OnExit.ExecuteIfBound();
 	return FReply::Handled();
 }
 

@@ -29,4 +29,6 @@ public:
 	UPROPERTY() TObjectPtr<UInputAction> Zoom;
 	UPROPERTY() TObjectPtr<UInputAction> ToggleHelp;
 	UPROPERTY() TObjectPtr<UInputAction> Rematch;
+	UPROPERTY() TObjectPtr<UInputAction> ToggleTouchscreen;
+	UPROPERTY() TObjectPtr<UInputAction> Pause;
 };

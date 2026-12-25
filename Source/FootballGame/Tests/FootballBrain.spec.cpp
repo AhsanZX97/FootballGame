@@ -88,6 +88,100 @@ void FFootballBrainSpec::Define()
 		TestTrue("lunges", EverDoes(View, 0.5, [](const FFootballerIntent& Intent) { return Intent.bLungeHeld; }));
 	});
 
+	It("is slower to a shot when it is not much of a player", [this]()
+	{
+		FBrainView View = OpenPlay();
+		View.Self.Feet = FVector(1350, -150, 0);
+		View.Ball.Position = FVector(700, 100, 60);
+		View.Ball.Velocity = FVector(2200, 100, 150);
+		View.Possession = EFootballTeam::Home;
+		View.Skill.ReactionTime = 0.6f;
+		TestFalse("still thinking", EverDoes(View, 0.5, [](const FFootballerIntent& Intent) { return Intent.bLungeHeld; }));
+	});
+
+	It("can be told to stand closer to somebody with the ball", [this]()
+	{
+		FBrainView View = OpenPlay();
+		View.Self.Feet = FVector(450, 0, 0);
+		View.Rival.Feet = FVector(-60, 0, 0);
+		View.Possession = EFootballTeam::Home;
+		const auto ClosesIn = [](const FFootballerIntent& Intent) { return Intent.Move.X < -0.5; };
+		TestFalse("near enough usually", EverDoes(View, 0.5, ClosesIn));
+		View.Skill.StandOff = 0.5f;
+		TestTrue("goes in", EverDoes(View, 0.5, ClosesIn));
+	});
+
+	It("can be told to drop back to its goal when the rival shapes to shoot from a distance", [this]()
+	{
+		FBrainView View = OpenPlay();
+		View.Self.Feet = FVector(300, 0, 0);
+		View.Rival.Feet = FVector(-260, 0, 0);
+		View.Rival.Velocity = FVector(600, 0, 0);
+		View.Rival.bWindingUp = true;
+		View.Ball.Position = FVector(-200, 0, 18);
+		View.Possession = EFootballTeam::Home;
+		View.Skill.bGuardsGoal = true;
+		const auto DropsBack = [](const FFootballerIntent& Intent) { return Intent.Move.X > 0.9 && Intent.bSprint; };
+		TestTrue("back to goal", EverDoes(View, 0.1, DropsBack));
+		View.Rival.bWindingUp = false;
+		TestFalse("not while they only run with it", EverDoes(View, 0.1, DropsBack));
+		View.Ball.Position.Z = 200.0;
+		TestTrue("a ball in the air is a warning too", EverDoes(View, 0.1, DropsBack));
+	});
+
+	It("can be told to knock tackles, saves and pokes out to the side the rival is not on", [this]()
+	{
+		for (const double RivalSide : {1.0, -1.0})
+		{
+			const auto GoesWide = [RivalSide](const FFootballerIntent& Intent)
+			{
+				return Intent.AimPoint.X < -200.0 && Intent.AimPoint.Y * RivalSide < -200.0;
+			};
+			FBrainView Sliding = OpenPlay();
+			Sliding.Self.bBusy = true;
+			Sliding.Self.Feet = FVector(120, 0, 0);
+			Sliding.Rival.Feet = FVector(-60, 40.0 * RivalSide, 0);
+			Sliding.Possession = EFootballTeam::Home;
+			FBrainView Poking = Sliding;
+			Poking.Self.bBusy = false;
+			const auto PokesWide = [GoesWide](const FFootballerIntent& Intent) { return Intent.bStrikeHeld && GoesWide(Intent); };
+
+			TestFalse("straight on otherwise", EverDoes(Sliding, 0.5, GoesWide) || EverDoes(Poking, 1.0, PokesWide));
+			Sliding.Skill.bClearsWide = Poking.Skill.bClearsWide = true;
+			TestTrue("sliding", EverDoes(Sliding, 0.5, GoesWide));
+			TestTrue("poking", EverDoes(Poking, 1.0, PokesWide));
+		}
+	});
+
+	It("is quicker to a shot it was set for", [this]()
+	{
+		// Seconds until it dives, having first watched the rival wind up from this far in front of its goal.
+		const auto DivesAfter = [this](double OffTheLine)
+		{
+			FFootballBrain Brain(3);
+			FBrainView View = OpenPlay();
+			View.Skill = UJustFootballSettings::Get().Easy.Rival;
+			View.Self.Feet = FVector(1500.0 - OffTheLine, 0, 0);
+			View.Rival.Feet = FVector(240, 0, 0);
+			View.Rival.bWindingUp = true;
+			View.Ball.Position = FVector(300, 0, 18);
+			View.Possession = EFootballTeam::Home;
+			Brain.Think(View, UJustFootballSettings::Get());
+			View.Now = 1.0 / 60.0;
+			View.Rival.bWindingUp = false;
+			View.Ball.Velocity = FVector(2200, 260, 250);
+			for (; View.Now < 0.6; View.Now += 1.0 / 60.0)
+			{
+				if (Brain.Think(View, UJustFootballSettings::Get()).bLungeHeld)
+				{
+					return View.Now;
+				}
+			}
+			return View.Now;
+		};
+		TestTrue("sooner", DivesAfter(150.0) < DivesAfter(420.0) - 0.08);
+	});
+
 	It("keeps the ball when the rival runs at it head-on", [this]()
 	{
 		FBrainView View = OpenPlay();

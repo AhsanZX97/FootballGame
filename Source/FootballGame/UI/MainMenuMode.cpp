@@ -7,7 +7,9 @@
 #include "Locker/LockerSave.h"
 #include "Locker/LockerSession.h"
 #include "Match/FootballMatch.h"
+#include "Player/FootballPlayerController.h"
 #include "UI/Locker.h"
+#include "UI/LockerWidgets.h"
 #include "UI/MainMenu.h"
 #include "UI/MainMenuStage.h"
 #include "UI/PictureBooth.h"
@@ -18,14 +20,17 @@ AMainMenuController::AMainMenuController()
 	bAutoManageActiveCameraTarget = false;
 }
 
-void AMainMenuController::OpenMenu(AMainMenuStage* InStage)
+void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 {
+	bThumbs = bInThumbs;
 	Stage = InStage;
+	Stage->StandAside(FLockerSizes::For(bThumbs).PlayerLeft);
 	SetViewTarget(Stage);
 
 	Logo = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/T_Logo.T_Logo"));
 	SAssignNew(Menu, SMainMenu)
 		.Logo(Logo)
+		.Thumbs(bThumbs)
 		.OnPlay_UObject(this, &AMainMenuController::PlayMatch)
 		.OnCustomize_UObject(this, &AMainMenuController::OpenLocker)
 		.OnExit_UObject(this, &AMainMenuController::ExitGame);
@@ -56,6 +61,7 @@ void AMainMenuController::OpenLocker()
 		.Session(Session)
 		.Save(Save)
 		.Pictures(Booth)
+		.Thumbs(bThumbs)
 		.OnView_UObject(Stage.Get(), &AMainMenuStage::Show)
 		.OnTurn_UObject(Stage.Get(), &AMainMenuStage::Turn)
 		.OnZoom_UObject(Stage.Get(), &AMainMenuStage::Zoom)
@@ -112,7 +118,7 @@ void AMainMenuController::PlayMatch()
 	// Gives the keyboard back to the game. The match sets up the mouse for itself.
 	SetInputMode(FInputModeGameOnly());
 
-	const FString Match = FString::Printf(TEXT("game=%s"), *AFootballMatch::StaticClass()->GetPathName());
+	const FString Match = FString::Printf(TEXT("game=%s%s"), *AFootballMatch::StaticClass()->GetPathName(), bThumbs ? TEXT("?Touch") : TEXT(""));
 	UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/Arena1v1"), true, Match);
 }
 
@@ -134,6 +140,6 @@ void AMainMenuMode::StartPlay()
 	AMainMenuStage* Stage = GetWorld()->SpawnActor<AMainMenuStage>();
 	if (AMainMenuController* Controller = Cast<AMainMenuController>(GetWorld()->GetFirstPlayerController()))
 	{
-		Controller->OpenMenu(Stage);
+		Controller->OpenMenu(Stage, AFootballPlayerController::HasTouchscreen() || UGameplayStatics::HasOption(OptionsString, TEXT("Touch")));
 	}
 }

@@ -34,6 +34,13 @@ void FChargeMeterSpec::Define()
 	{
 		TestEqual("overcharged", ChargeMeter::Read(3.0, Tuning).Power, static_cast<double>(Tuning.OverchargedPower), 0.001);
 	});
+
+	It("can promise some power to the quickest tap", [this]()
+	{
+		Tuning.MinPower = 0.4f;
+		TestEqual("tap", ChargeMeter::Read(0.01, Tuning).Power, 0.4, 0.001);
+		TestEqual("a full charge is no different", ChargeMeter::Read(Tuning.FillTime, Tuning).Power, 1.0, 0.001);
+	});
 }
 
 BEGIN_DEFINE_SPEC(FTouchSolverSpec, "JustFootball.TouchSolver",

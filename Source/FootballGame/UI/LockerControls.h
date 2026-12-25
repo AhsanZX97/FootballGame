@@ -9,6 +9,7 @@
 class SVerticalBox;
 class SWidget;
 class UMaterialInstanceDynamic;
+struct FLockerSizes;
 
 /** Finds one part of a look, to read it or change it. */
 template <typename T>
@@ -26,7 +27,7 @@ enum class ESwatches : uint8
 class FLockerControls : public TSharedFromThis<FLockerControls>
 {
 public:
-	FLockerControls(const TSharedRef<FLockerSession>& InSession, ILockerPictures* InPictures) : Session(InSession), Pictures(InPictures) {}
+	FLockerControls(const TSharedRef<FLockerSession>& InSession, ILockerPictures* InPictures, const FLockerSizes& InSizes) : Session(InSession), Pictures(InPictures), Sizes(InSizes) {}
 
 	/** Rows are added to this until the next page is begun. */
 	void BeginPage(const TSharedRef<SVerticalBox>& InPage) { Page = InPage; }
@@ -88,6 +89,7 @@ private:
 
 	TSharedRef<FLockerSession> Session;
 	ILockerPictures* Pictures;
+	const FLockerSizes& Sizes;
 	TSharedPtr<SVerticalBox> Page;
 	TMap<FName, TWeakPtr<SWidget>> Named;
 	int32 Tags = 0;

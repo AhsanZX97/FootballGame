@@ -17,7 +17,8 @@
 
 namespace
 {
-	constexpr double DesignHeight = 1080.0;
+	/** Shared with the touchscreen, so that buttons are drawn where they are pressed. */
+	constexpr double DesignHeight = FTouchscreen::Height;
 	const FLinearColor PanelColour(0.01f, 0.015f, 0.04f, 0.72f);
 	const FLinearColor Muted(0.75f, 0.80f, 0.90f);
 
@@ -30,6 +31,64 @@ namespace
 	FLinearColor Bright(const FLinearColor& Colour)
 	{
 		return FMath::Lerp(Colour, FLinearColor::White, 0.28f);
+	}
+
+	/** Whether a button sends the ball at the aim, so it is worth showing. */
+	bool IsAimed(EThumbMove Move)
+	{
+		return Move == EThumbMove::Shoot || Move == EThumbMove::Smash;
+	}
+
+	/**
+	 * Unreal moves the HUD clear of a phone's camera hole, which takes it away from the pitch and the fingers it has
+	 * to line up with. This gives it the whole screen for as long as it lives, and the HUD keeps clear by itself.
+	 */
+	class FWholeScreen
+	{
+	public:
+		explicit FWholeScreen(UCanvas& InCanvas)
+			: Canvas(InCanvas)
+			, View(InCanvas.SceneView->UnscaledViewRect)
+			, SizeX(InCanvas.SizeX, View.Width())
+			, SizeY(InCanvas.SizeY, View.Height())
+			, ClipX(InCanvas.ClipX, View.Width())
+			, ClipY(InCanvas.ClipY, View.Height())
+		{
+			Canvas.Canvas->PushAbsoluteTransform(FTranslationMatrix(FVector(View.Min.X, View.Min.Y, 0.0)));
+		}
+
+		~FWholeScreen()
+		{
+			Canvas.Canvas->PopTransform();
+		}
+
+	private:
+		UCanvas& Canvas;
+		FIntRect View;
+		TGuardValue<int32> SizeX;
+		TGuardValue<int32> SizeY;
+		TGuardValue<float> ClipX;
+		TGuardValue<float> ClipY;
+	};
+
+	struct FThumbFace
+	{
+		FText Label;
+		FLinearColor Colour;
+	};
+
+	FThumbFace FaceOf(EThumbMove Move)
+	{
+		switch (Move)
+		{
+		case EThumbMove::Shoot: return {LOCTEXT("TouchShoot", "SHOOT"), Bright(FootballLook::HomeColour)};
+		case EThumbMove::Smash: return {LOCTEXT("TouchSmash", "SMASH!"), FootballLook::GoldColour};
+		case EThumbMove::Tackle: return {LOCTEXT("TouchTackle", "TACKLE"), FLinearColor(1.0f, 0.3f, 0.25f)};
+		case EThumbMove::Save: return {LOCTEXT("TouchSave", "SAVE!"), FLinearColor(1.0f, 0.3f, 0.25f)};
+		case EThumbMove::Trick: return {LOCTEXT("TouchTrick", "TRICK"), FLinearColor(1.0f, 0.62f, 0.15f)};
+		case EThumbMove::Jump: return {LOCTEXT("TouchJump", "JUMP"), FLinearColor(0.35f, 1.0f, 0.55f)};
+		}
+		return {};
 	}
 }
 
@@ -44,14 +103,19 @@ void AFootballHUD::DrawHUD()
 	Super::DrawHUD();
 
 	const AFootballMatch* Match = GetWorld()->GetAuthGameMode<AFootballMatch>();
-	if (!Match || !Canvas || !Match->GetBall() || !Match->GetPlayer(EFootballTeam::Home))
+	if (!Match || !Canvas || !Canvas->SceneView || !Match->GetBall() || !Match->GetPlayer(EFootballTeam::Home))
 	{
 		return;
 	}
+	const FWholeScreen WholeScreen(*Canvas);
 	Scale = Canvas->SizeY / DesignHeight;
 	Width = Canvas->SizeX / Scale;
 
 	const AFootballer& Player = *Match->GetPlayer(EFootballTeam::Home);
+	const AFootballPlayerController* Controller = Cast<AFootballPlayerController>(PlayerOwner);
+	SafeLeft = Controller ? Controller->GetTouchscreen().GetSafeLeft() : 0.0;
+	SafeRight = Controller ? Controller->GetTouchscreen().GetSafeRight() : 0.0;
+	const bool bTouch = Controller && Controller->IsUsingTouchscreen() && Controller->GetPawn();
 	DrawEdgeGlow(*Match);
 	DrawTrail(*Match);
 	DrawLanding(*Match);
@@ -59,21 +123,26 @@ void AFootballHUD::DrawHUD()
 	DrawPowerRings(*Match, *Match->GetPlayer(EFootballTeam::Away));
 	if (Match->GetRules().GetPhase() != EMatchPhase::Finished)
 	{
-		DrawPlayerAids(Player);
+		DrawPlayerAids(Player, !bTouch || IsAimed(Controller->GetThumbPlay().GetMain()));
 	}
 	DrawPickups(*Match);
 	DrawPopups(*Match);
 	DrawScore(*Match);
 	DrawActivePowerUps(*Match);
 	DrawStyle(*Match);
-	DrawStamina(Player);
 	DrawNotice(*Match);
-	DrawHeadline(*Match);
-
-	const AFootballPlayerController* Controller = Cast<AFootballPlayerController>(PlayerOwner);
+	if (bTouch)
+	{
+		DrawTouchscreen(*Controller, Player);
+	}
+	else
+	{
+		DrawStamina(Player);
+	}
+	DrawHeadline(*Match, bTouch);
 	if (Controller && Controller->IsHelpVisible())
 	{
-		DrawHelp();
+		bTouch ? DrawTouchHelp() : DrawHelp();
 	}
 }
 
@@ -115,7 +184,7 @@ void AFootballHUD::DrawLanding(const AFootballMatch& Match)
 	Ring(Spot, Mark + 90.0 * Closing, Fade(FLinearColor::White, 0.45), 2.0);
 }
 
-void AFootballHUD::DrawPlayerAids(const AFootballer& Player)
+void AFootballHUD::DrawPlayerAids(const AFootballer& Player, bool bShowAim)
 {
 	const FVector Feet(Player.GetFeet().X, Player.GetFeet().Y, 2.0);
 	const FLinearColor Colour = Bright(FootballLook::HomeColour);
@@ -130,8 +199,11 @@ void AFootballHUD::DrawPlayerAids(const AFootballer& Player)
 		Normal = FMath::Abs(FMath::Abs(Aim.X) - Arena.HalfLength) < 1.0 ? FVector::ForwardVector : FVector::RightVector;
 	}
 	const FVector Lifted = Aim + (Normal == FVector::UpVector ? FVector(0.0, 0.0, 2.0) : FVector::ZeroVector);
-	Ring(Lifted, 34.0, Fade(Colour, 0.95), 3.5, 1.0, Normal);
-	Ring(Lifted, 7.0, FLinearColor::White, 3.0, 1.0, Normal);
+	if (bShowAim)
+	{
+		Ring(Lifted, 34.0, Fade(Colour, 0.95), 3.5, 1.0, Normal);
+		Ring(Lifted, 7.0, FLinearColor::White, 3.0, 1.0, Normal);
+	}
 
 	// Strike meter closes around the aim point, jump meter around the feet. Gold means let go now.
 	if (const TOptional<FChargeReading> Strike = Player.GetStrikeCharge())
@@ -201,7 +273,7 @@ void AFootballHUD::DrawPickups(const AFootballMatch& Match)
 			const double Side = FVector::DotProduct(Offset, PlayerOwner->PlayerCameraManager->GetCameraRotation().RotateVector(FVector::RightVector));
 			Spot = FVector2D(Width * 0.5 + Side, DesignHeight);
 		}
-		const FVector2D Held(FMath::Clamp(Spot.X, Margin, Width - Margin), FMath::Clamp(Spot.Y, 20.0, DesignHeight - 130.0));
+		const FVector2D Held(FMath::Clamp(Spot.X, SafeLeft + Margin, Width - SafeRight - Margin), FMath::Clamp(Spot.Y, 20.0, DesignHeight - 130.0));
 		const bool bOutOfSight = !Held.Equals(Spot, 1.0);
 
 		const FLinearColor Colour = Bright(FootballLook::PowerUpColour(Waiting.Kind));
@@ -253,7 +325,7 @@ void AFootballHUD::DrawPowerRings(const AFootballMatch& Match, const AFootballer
 
 void AFootballHUD::DrawActivePowerUps(const AFootballMatch& Match)
 {
-	constexpr double Left = 28.0;
+	const double Left = SafeLeft + 28.0;
 	constexpr double BoardWidth = 400.0;
 	constexpr double RowHeight = 44.0;
 	constexpr double WarningTime = 1.8;
@@ -348,9 +420,9 @@ void AFootballHUD::DrawEdgeGlow(const AFootballMatch& Match)
 void AFootballHUD::DrawScore(const AFootballMatch& Match)
 {
 	// Top left, because the middle of the screen is where the goal is.
-	constexpr double Left = 28.0;
+	const double Left = SafeLeft + 28.0;
 	constexpr double BoardWidth = 400.0;
-	constexpr double Middle = Left + BoardWidth * 0.5;
+	const double Middle = Left + BoardWidth * 0.5;
 	const FMatchRules& Rules = Match.GetRules();
 
 	Panel(Left, 24.0, BoardWidth, 100.0, PanelColour);
@@ -391,7 +463,7 @@ void AFootballHUD::DrawStamina(const AFootballer& Player)
 	Write(LOCTEXT("Stamina", "STAMINA"), Width * 0.5, 998.0, 14, Muted, EAlign::Centre);
 }
 
-void AFootballHUD::DrawHeadline(const AFootballMatch& Match)
+void AFootballHUD::DrawHeadline(const AFootballMatch& Match, bool bTouch)
 {
 	const FText Headline = Match.GetHeadline();
 	if (Headline.IsEmpty())
@@ -403,8 +475,106 @@ void AFootballHUD::DrawHeadline(const AFootballMatch& Match)
 
 	if (Match.GetRules().GetPhase() == EMatchPhase::Finished)
 	{
-		Write(LOCTEXT("PressR", "Press R for a rematch"), Width * 0.5, 440.0, 28, FLinearColor::White, EAlign::Centre);
+		Write(bTouch ? LOCTEXT("TapRematch", "Tap for a rematch") : LOCTEXT("PressR", "Press R for a rematch"), Width * 0.5, 440.0, 28, FLinearColor::White, EAlign::Centre);
 	}
+}
+
+void AFootballHUD::DrawTouchscreen(const AFootballPlayerController& Controller, const AFootballer& Player)
+{
+	constexpr double TextRatio = 0.36;
+	constexpr double SmallestText = 22.0;
+
+	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
+	const FTouchscreen& Screen = Controller.GetTouchscreen();
+	const EThumbMove Main = Controller.GetThumbPlay().GetMain();
+	const bool bSmash = Main == EThumbMove::Smash;
+	const bool bLunge = Main == EThumbMove::Tackle || Main == EThumbMove::Save;
+
+	// Getting up from one lunge has to be paid for before the next.
+	const double Rested = bLunge ? FMath::Clamp(Player.GetStamina() / Settings.Footballer.LungeCost, 0.0, 1.0) : 1.0;
+
+	const auto DrawButton = [this, &Screen](EThumbButton Button, const FThumbFace& Face, double Swell, double Strength)
+	{
+		const FTouchscreen::FCircle Circle = Screen.GetButton(Button);
+		const double Radius = Circle.Radius + Swell;
+		const bool bDown = Screen.IsDown(Button);
+		Disc(Circle.Centre, Radius, bDown ? Fade(Face.Colour, 0.6 * Strength) : Fade(PanelColour, 0.45));
+		Hoop(Circle.Centre, Radius, Fade(Face.Colour, (bDown ? 1.0 : 0.85) * Strength), 7.0);
+
+		const int32 Size = FMath::RoundToInt32(FMath::Max(SmallestText, Radius * TextRatio));
+		Write(Face.Label, Circle.Centre.X, Circle.Centre.Y - Size * 0.6, Size, Fade(FLinearColor::White, 0.95 * Strength), EAlign::Centre);
+	};
+	const double Beat = 0.5 + 0.5 * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 14.0);
+	DrawButton(EThumbButton::Main, FaceOf(Main), bSmash ? 10.0 * Beat : 0.0, Rested < 1.0 ? 0.4 : 1.0);
+	DrawButton(EThumbButton::Second, FaceOf(Controller.GetThumbPlay().GetSecond()), 0.0, 1.0);
+	DrawButton(EThumbButton::Help, {LOCTEXT("TouchHelp", "?"), Muted}, 0.0, 0.8);
+	DrawButton(EThumbButton::Pause, {FText::GetEmpty(), Muted}, 0.0, 0.8);
+
+	// Two bars, as the font has no sign for pause.
+	constexpr double BarWidth = 8.0;
+	constexpr double BarHeight = 32.0;
+	const FVector2D Pause = Screen.GetButton(EThumbButton::Pause).Centre;
+	for (const double Side : {-1.0, 1.0})
+	{
+		Panel(Pause.X + Side * BarWidth - BarWidth * 0.5, Pause.Y - BarHeight * 0.5, BarWidth, BarHeight, Fade(FLinearColor::White, 0.8));
+	}
+
+	// The meters go round the outside of the buttons, where a thumb does not cover them.
+	constexpr double MeterGap = 18.0;
+	const auto DrawMeter = [this, &Screen](EThumbButton Button, const FLinearColor& Colour, double Thickness, double Fraction)
+	{
+		const FTouchscreen::FCircle Circle = Screen.GetButton(Button);
+		Hoop(Circle.Centre, Circle.Radius + MeterGap, Colour, Thickness, Fraction);
+	};
+	const auto DrawCharge = [&DrawMeter](EThumbButton Button, const TOptional<FChargeReading>& Charge)
+	{
+		if (Charge.IsSet())
+		{
+			DrawMeter(Button, Charge->bPerfect ? FootballLook::GoldColour : FLinearColor::White, Charge->bPerfect ? 22.0 : 13.0, Charge->Power);
+		}
+	};
+	if (IsAimed(Main))
+	{
+		DrawCharge(EThumbButton::Main, Player.GetStrikeCharge());
+	}
+	if (Rested < 1.0)
+	{
+		DrawMeter(EThumbButton::Main, FaceOf(Main).Colour, 13.0, Rested);
+	}
+	DrawCharge(EThumbButton::Second, Player.GetJumpCharge());
+
+	constexpr double ThumbSize = 62.0;
+	const double Shown = Screen.IsStickDown() ? 1.0 : 0.55;
+	const FVector2D Stick = Screen.GetStickCentre();
+	Disc(Stick, Settings.Touchscreen.StickRadius, Fade(PanelColour, 0.45 * Shown));
+	Hoop(Stick, Settings.Touchscreen.StickRadius, Fade(FLinearColor::White, 0.7 * Shown), 5.0);
+	Disc(Screen.GetStickThumb(), ThumbSize, Fade(FLinearColor::White, 0.65 * Shown));
+
+	if (bSmash)
+	{
+		// The ball is what to look at.
+		constexpr double Halo = 44.0;
+		const FVector Ball = Canvas->Project(MatchBallAt());
+		if (Ball.Z > 0.0)
+		{
+			Hoop(FVector2D(Ball) / Scale, Halo + 10.0 * Beat, FootballLook::GoldColour, 7.0);
+		}
+	}
+
+	constexpr double MarkSize = 34.0;
+	const FVector Aim = Canvas->Project(Player.GetIntent().AimPoint);
+	if (IsAimed(Main) && Aim.Z > 0.0)
+	{
+		const FVector2D At = FVector2D(Aim) / Scale;
+		Hoop(At, MarkSize, Fade(FLinearColor::Black, 0.5), 8.0);
+		Hoop(At, MarkSize, FLinearColor::White, 4.0);
+		Disc(At, 6.0, FLinearColor::White);
+	}
+}
+
+FVector AFootballHUD::MatchBallAt() const
+{
+	return GetWorld()->GetAuthGameMode<AFootballMatch>()->GetBall()->GetState().Position;
 }
 
 void AFootballHUD::DrawHelp()
@@ -424,24 +594,58 @@ void AFootballHUD::DrawHelp()
 		{LOCTEXT("KeyClose", "Shift"), LOCTEXT("DoClose", "Close control: face cursor, legs shut")},
 		{LOCTEXT("KeySprint", "Ctrl / 2x WASD"), LOCTEXT("DoSprint", "Sprint")},
 		{LOCTEXT("KeyCamera", "C / Wheel"), LOCTEXT("DoCamera", "Camera / zoom")},
+		{LOCTEXT("KeyTouch", "T"), LOCTEXT("DoTouch", "Touch controls, with the mouse as a finger")},
+		{LOCTEXT("KeyPause", "Esc"), LOCTEXT("DoPause", "Pause, or go back to the menu")},
 	};
-
-	constexpr double Left = 28.0;
 	constexpr double RowHeight = 27.0;
-	const double Height = RowHeight * UE_ARRAY_COUNT(Rows) + 84.0;
+	constexpr double Height = RowHeight * UE_ARRAY_COUNT(Rows) + 84.0;
 	double Y = DesignHeight - Height - 28.0;
 
-	Panel(Left, Y, 545.0, Height, PanelColour);
+	Panel(28.0, Y, 545.0, Height, PanelColour);
 	Y += 12.0;
-	Write(FText::Format(LOCTEXT("HelpGoal", "First to {0} goals wins. Grab the power-ups, or hit them with the ball"), UJustFootballSettings::Get().Match.GoalsToWin()), Left + 16.0, Y, 15, FootballLook::GoldColour);
+	Write(FText::Format(LOCTEXT("HelpGoal", "First to {0} goals wins. Grab the power-ups, or hit them with the ball"), UJustFootballSettings::Get().Match.GoalsToWin()), 44.0, Y, 15, FootballLook::GoldColour);
 	Y += 32.0;
 	for (const FRow& Row : Rows)
 	{
-		Write(Row.Key, Left + 16.0, Y, 15, FLinearColor::White);
-		Write(Row.Action, Left + 158.0, Y, 15, Muted);
+		Write(Row.Key, 44.0, Y, 15, FLinearColor::White);
+		Write(Row.Action, 186.0, Y, 15, Muted);
 		Y += RowHeight;
 	}
-	Write(LOCTEXT("HideHelp", "H to hide"), Left + 16.0, Y + 4.0, 13, Fade(Muted, 0.7));
+	Write(LOCTEXT("HideHelp", "H to hide"), 44.0, Y + 4.0, 13, Fade(Muted, 0.7));
+}
+
+void AFootballHUD::DrawTouchHelp()
+{
+	struct FRow
+	{
+		FText Label;
+		FLinearColor Colour;
+		FText Action;
+	};
+	const FRow Rows[] = {
+		{LOCTEXT("HelpRun", "LEFT THUMB"), FLinearColor::White, LOCTEXT("DoRun", "Run. Grab the power-ups")},
+		{FaceOf(EThumbMove::Shoot).Label, FaceOf(EThumbMove::Shoot).Colour, LOCTEXT("DoShoot", "Tap. Hold for power, slide to aim")},
+		{FaceOf(EThumbMove::Trick).Label, FaceOf(EThumbMove::Trick).Colour, LOCTEXT("DoTrick", "Pop the ball up...")},
+		{FaceOf(EThumbMove::Smash).Label, FaceOf(EThumbMove::Smash).Colour, LOCTEXT("DoSmash", "...and tap to volley it in")},
+		{FaceOf(EThumbMove::Tackle).Label, FaceOf(EThumbMove::Tackle).Colour, LOCTEXT("DoTackle", "Win it back. Hold to chase")},
+	};
+	constexpr double RowHeight = 42.0;
+	constexpr double PanelWidth = 640.0;
+	constexpr double Margin = 28.0;
+	constexpr double Height = RowHeight * UE_ARRAY_COUNT(Rows) + 76.0;
+	const double Left = Width - SafeRight - PanelWidth - Margin;
+	double Y = 134.0;
+
+	Panel(Left, Y, PanelWidth, Height, PanelColour);
+	Y += 14.0;
+	Write(FText::Format(LOCTEXT("TouchGoal", "First to {0} goals wins"), UJustFootballSettings::Get().Match.GoalsToWin()), Left + 20.0, Y, 24, FootballLook::GoldColour);
+	Y += 48.0;
+	for (const FRow& Row : Rows)
+	{
+		Write(Row.Label, Left + 20.0, Y, 24, Row.Colour);
+		Write(Row.Action, Left + 210.0, Y, 24, FLinearColor::White);
+		Y += RowHeight;
+	}
 }
 
 void AFootballHUD::Write(const FText& Text, double X, double Y, int32 Size, const FLinearColor& Colour, EAlign Align)
@@ -486,6 +690,36 @@ void AFootballHUD::Ring(const FVector& Centre, double Radius, const FLinearColor
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		WorldLine(PointAt(Index), PointAt(Index + 1), Colour, Thickness);
+	}
+}
+
+void AFootballHUD::Disc(const FVector2D& Centre, double Radius, const FLinearColor& Colour)
+{
+	constexpr int32 Sides = 48;
+
+	FCanvasNGonItem Item(Centre * Scale, FVector2D(Radius * Scale), Sides, Colour);
+	Item.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Item);
+}
+
+void AFootballHUD::Hoop(const FVector2D& Centre, double Radius, const FLinearColor& Colour, double Thickness, double Fraction)
+{
+	constexpr int32 Segments = 48;
+
+	const int32 Count = FMath::CeilToInt32(Segments * FMath::Clamp(Fraction, 0.0, 1.0));
+	const auto PointAt = [&](int32 Index)
+	{
+		// Clockwise from the top.
+		const double Angle = UE_DOUBLE_TWO_PI * Fraction * Index / FMath::Max(1, Count);
+		return (Centre + FVector2D(FMath::Sin(Angle), -FMath::Cos(Angle)) * Radius) * Scale;
+	};
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		FCanvasLineItem Line{PointAt(Index), PointAt(Index + 1)};
+		Line.SetColor(Colour);
+		Line.LineThickness = Thickness * Scale;
+		Line.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Line);
 	}
 }
 

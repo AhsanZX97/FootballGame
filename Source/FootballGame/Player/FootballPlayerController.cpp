@@ -1,16 +1,29 @@
 #include "Player/FootballPlayerController.h"
+#include "AI/FootballView.h"
 #include "Ball/MatchBall.h"
 #include "Core/JustFootballSettings.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "InputActionValue.h"
+#include "InputKeyEventArgs.h"
+#include "Kismet/GameplayStatics.h"
 #include "Match/FootballMatch.h"
 #include "Player/CursorAim.h"
 #include "Player/FootballCamera.h"
 #include "Player/FootballInput.h"
 #include "Player/Footballer.h"
+#include "UI/MainMenuMode.h"
+#include "UI/PauseMenu.h"
+
+namespace
+{
+	/** The mouse, when it stands in for a finger. Real ones are numbered below this. */
+	constexpr int32 MouseFinger = static_cast<int32>(ETouchIndex::CursorPointerIndex);
+}
 
 AFootballPlayerController::AFootballPlayerController()
 {
@@ -22,11 +35,77 @@ AFootballPlayerController::AFootballPlayerController()
 void AFootballPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+	TakeControls();
+	UseTouchscreen(HasTouchscreen());
+}
 
+void AFootballPlayerController::EndPlay(const EEndPlayReason::Type Reason)
+{
+	RemovePauseMenu();
+	Super::EndPlay(Reason);
+}
+
+void AFootballPlayerController::TakeControls()
+{
 	FInputModeGameAndUI InputMode;
 	InputMode.SetHideCursorDuringCapture(false);
 	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::LockInFullscreen);
 	SetInputMode(InputMode);
+}
+
+void AFootballPlayerController::OpenPauseMenu()
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (PauseMenu || !Viewport || !SetPause(true))
+	{
+		return;
+	}
+	Touchscreen.LiftAll();
+	SAssignNew(PauseMenu, SPauseMenu)
+		.Thumbs(bTouchscreen)
+		.OnResume_UObject(this, &AFootballPlayerController::Resume)
+		.OnMainMenu_UObject(this, &AFootballPlayerController::GoToMainMenu);
+	Viewport->AddViewportWidgetContent(PauseMenu.ToSharedRef());
+
+	FInputModeUIOnly InputMode;
+	InputMode.SetWidgetToFocus(PauseMenu);
+	SetInputMode(InputMode);
+}
+
+void AFootballPlayerController::RemovePauseMenu()
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (PauseMenu && Viewport)
+	{
+		Viewport->RemoveViewportWidgetContent(PauseMenu.ToSharedRef());
+	}
+	PauseMenu.Reset();
+}
+
+void AFootballPlayerController::Resume()
+{
+	RemovePauseMenu();
+	SetPause(false);
+	TakeControls();
+
+	// The keyboard was with the button that has just gone.
+	FSlateApplication::Get().SetAllUserFocusToGameViewport();
+}
+
+void AFootballPlayerController::GoToMainMenu()
+{
+	// Not what T has switched on: a computer's menu stays laid out for the mouse.
+	const AGameModeBase* Match = GetWorld()->GetAuthGameMode();
+	const bool bThumbs = Match && UGameplayStatics::HasOption(Match->OptionsString, TEXT("Touch"));
+
+	RemovePauseMenu();
+	const FString Menu = FString::Printf(TEXT("game=%s%s"), *AMainMenuMode::StaticClass()->GetPathName(), bThumbs ? TEXT("?Touch") : TEXT(""));
+	UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/Arena1v1"), true, Menu);
+}
+
+bool AFootballPlayerController::HasTouchscreen()
+{
+	return PLATFORM_ANDROID || PLATFORM_IOS || FSlateApplication::Get().IsFakingTouchEvents();
 }
 
 void AFootballPlayerController::SetupInputComponent()
@@ -48,11 +127,13 @@ void AFootballPlayerController::SetupInputComponent()
 	Bindings->BindAction(Input->Zoom, ETriggerEvent::Triggered, this, &AFootballPlayerController::OnZoom);
 	Bindings->BindAction(Input->ToggleHelp, ETriggerEvent::Started, this, &AFootballPlayerController::OnToggleHelp);
 	Bindings->BindAction(Input->Rematch, ETriggerEvent::Started, this, &AFootballPlayerController::OnRematch);
+	Bindings->BindAction(Input->ToggleTouchscreen, ETriggerEvent::Started, this, &AFootballPlayerController::OnToggleTouchscreen);
+	Bindings->BindAction(Input->Pause, ETriggerEvent::Started, this, &AFootballPlayerController::OpenPauseMenu);
 }
 
 void AFootballPlayerController::Follow(AFootballer* Subject, AMatchBall* Ball)
 {
-	Watched = Subject;
+	MatchBall = Ball;
 	FootballCamera = GetWorld()->SpawnActor<AFootballCamera>();
 	FootballCamera->Follow(Subject, Ball);
 	SetViewTarget(FootballCamera);
@@ -62,14 +143,31 @@ void AFootballPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 
+	if (bPausePressed)
+	{
+		bPausePressed = false;
+		OpenPauseMenu();
+	}
+	if (PauseMenu)
+	{
+		return;
+	}
+
 	AFootballer* Footballer = Cast<AFootballer>(GetPawn());
 	if (!Footballer || !Input)
 	{
 		return;
 	}
 
+	FitTouchscreen();
+	DragMouse();
+	Footballer->SetIntent(bTouchscreen ? ReadThumbs(*Footballer) : ReadKeys());
+}
+
+FFootballerIntent AFootballPlayerController::ReadKeys()
+{
 	FFootballerIntent Intent;
-	Intent.Move = ReadMove();
+	Intent.Move = ReadMove(FVector2D::ZeroVector);
 	Intent.AimPoint = ReadAim();
 	Intent.bStrikeHeld = IsHeld(Input->Strike);
 	Intent.bFlickHeld = IsHeld(Input->Flick);
@@ -77,7 +175,28 @@ void AFootballPlayerController::PlayerTick(float DeltaTime)
 	Intent.bLungeHeld = IsHeld(Input->Lunge);
 	Intent.bSprint = IsHeld(Input->Sprint) || bDashing;
 	Intent.bCloseControl = IsHeld(Input->CloseControl);
-	Footballer->SetIntent(Intent);
+	return Intent;
+}
+
+FFootballerIntent AFootballPlayerController::ReadThumbs(const AFootballer& Footballer)
+{
+	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
+	const AFootballMatch* Match = GetWorld()->GetAuthGameMode<AFootballMatch>();
+	if (!Match || !MatchBall.IsValid())
+	{
+		return FFootballerIntent();
+	}
+
+	FThumbReading Thumbs = Touchscreen.Read(Settings.Touchscreen);
+	const FVector2D Move = ReadMove(Thumbs.Move);
+
+	// On a computer there is only one finger, so WASD can be the stick and space the small button.
+	Thumbs.bSprint |= Thumbs.Move.IsZero() && !Move.IsZero();
+	if (IsHeld(Input->Jump))
+	{
+		Thumbs.Hold(EThumbButton::Second);
+	}
+	return ThumbPlay.Think(Football::See(Footballer, *Match->GetPlayer(Football::Opponent(Footballer.GetTeam())), *MatchBall), Thumbs, Move, Settings);
 }
 
 bool AFootballPlayerController::IsHeld(const UInputAction* Action) const
@@ -85,7 +204,7 @@ bool AFootballPlayerController::IsHeld(const UInputAction* Action) const
 	return CastChecked<UEnhancedInputComponent>(InputComponent)->GetBoundActionValue(Action).Get<bool>();
 }
 
-FVector2D AFootballPlayerController::ReadMove()
+FVector2D AFootballPlayerController::ReadMove(const FVector2D& Stick)
 {
 	constexpr double DoubleTapTime = 0.28;
 	constexpr double SameDirection = 0.7;
@@ -106,7 +225,8 @@ FVector2D AFootballPlayerController::ReadMove()
 	LastMove = Keys;
 
 	const double Yaw = FootballCamera ? FootballCamera->GetActorRotation().Yaw : 0.0;
-	return FVector2D(Keys.Y, Keys.X).GetRotated(Yaw);
+	const FVector2D Push = Stick.IsZero() ? Keys : Stick;
+	return FVector2D(Push.Y, Push.X).GetRotated(Yaw);
 }
 
 FVector AFootballPlayerController::ReadAim() const
@@ -118,6 +238,128 @@ FVector AFootballPlayerController::ReadAim() const
 		LastAim = CursorAim::PointFromRay(Origin, Direction, UJustFootballSettings::Get().Arena);
 	}
 	return LastAim;
+}
+
+void AFootballPlayerController::FitTouchscreen()
+{
+	int32 Width = 0;
+	int32 Height = 0;
+	GetViewportSize(Width, Height);
+	if (Width > 0 && Height > 0)
+	{
+		TouchscreenScale = Height / FTouchscreen::Height;
+		Touchscreen.SetWidth(Width / TouchscreenScale);
+
+		FMargin Safe;
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().GetSafeZoneSize(Safe, FVector2f(Width, Height));
+		}
+		Touchscreen.SetSafeArea(Safe.Left / TouchscreenScale, Safe.Right / TouchscreenScale);
+	}
+}
+
+void AFootballPlayerController::UseTouchscreen(bool bUse)
+{
+	bTouchscreen = bUse;
+	ThumbPlay.Reset();
+	Touchscreen.LiftAll();
+	CurrentMouseCursor = bUse ? EMouseCursor::Hand : EMouseCursor::Crosshairs;
+}
+
+bool AFootballPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	// Slate can turn the mouse into a finger too, but CommonInput switches that off as soon as it sees a touch.
+	if (Params.Key == EKeys::LeftMouseButton)
+	{
+		FVector2D Pixel;
+		if (Params.Event == IE_Released)
+		{
+			Touchscreen.Lift(MouseFinger);
+		}
+		else if (bTouchscreen && GetMousePosition(Pixel.X, Pixel.Y))
+		{
+			PressFinger(MouseFinger, Pixel);
+			return true;
+		}
+	}
+	return Super::InputKey(Params);
+}
+
+bool AFootballPlayerController::InputTouch(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const float Force, const uint64 Timestamp)
+{
+	const int32 Finger = static_cast<int32>(TouchId.GetIndex());
+	if (Type == ETouchType::Ended)
+	{
+		Touchscreen.Lift(Finger);
+	}
+	else if (bTouchscreen && Type == ETouchType::Began)
+	{
+		PressFinger(Finger, TouchLocation);
+	}
+	else if (bTouchscreen)
+	{
+		DragFinger(Finger, TouchLocation);
+	}
+	return Super::InputTouch(TouchId, Type, TouchLocation, Force, Timestamp);
+}
+
+void AFootballPlayerController::PressFinger(int32 Finger, const FVector2D& Pixel)
+{
+	const TOptional<EThumbButton> Button = Touchscreen.Press(Finger, Pixel / TouchscreenScale);
+	if (Button == EThumbButton::Help)
+	{
+		OnToggleHelp();
+	}
+	else if (Button == EThumbButton::Pause)
+	{
+		bPausePressed = true;
+	}
+	else if (Button.IsSet())
+	{
+		// Whoever is playing has read it.
+		bHelpVisible = false;
+		RematchOnTap();
+	}
+}
+
+void AFootballPlayerController::DragFinger(int32 Finger, const FVector2D& Pixel)
+{
+	Touchscreen.Drag(Finger, Pixel / TouchscreenScale, UJustFootballSettings::Get().Touchscreen);
+}
+
+void AFootballPlayerController::DragMouse()
+{
+	FVector2D Pixel;
+	if (GetMousePosition(Pixel.X, Pixel.Y))
+	{
+		DragFinger(MouseFinger, Pixel);
+	}
+}
+
+void AFootballPlayerController::FlushPressedKeys()
+{
+	Super::FlushPressedKeys();
+
+	// The window lost focus, so nobody will say when the fingers lift.
+	Touchscreen.LiftAll();
+}
+
+void AFootballPlayerController::RematchOnTap()
+{
+	/** Long enough that a thumb still playing does not skip the result. */
+	constexpr double ShowResult = 1.0;
+
+	const AFootballMatch* Match = GetWorld()->GetAuthGameMode<AFootballMatch>();
+	if (Match && Match->GetRules().GetPhaseTime() > ShowResult)
+	{
+		OnRematch();
+	}
+}
+
+void AFootballPlayerController::OnToggleTouchscreen()
+{
+	UseTouchscreen(!bTouchscreen);
 }
 
 void AFootballPlayerController::OnCycleCamera()

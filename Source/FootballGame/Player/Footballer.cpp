@@ -176,8 +176,17 @@ FBallBody AFootballer::GetBallBody() const
 
 TOptional<FChargeReading> AFootballer::GetStrikeCharge() const
 {
-	const double Held = FMath::Max(StrikeHeld, FlickHeld);
-	return Held > 0.0 ? ChargeMeter::Read(Held, UJustFootballSettings::Get().StrikeCharge) : TOptional<FChargeReading>();
+	if (StrikeHeld > 0.0)
+	{
+		return ChargeMeter::Read(StrikeHeld, GetStrikeTuning());
+	}
+	return FlickHeld > 0.0 ? ChargeMeter::Read(FlickHeld, UJustFootballSettings::Get().StrikeCharge) : TOptional<FChargeReading>();
+}
+
+const FChargeTuning& AFootballer::GetStrikeTuning() const
+{
+	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
+	return bEasy ? Settings.Easy.StrikeCharge : Settings.StrikeCharge;
 }
 
 TOptional<FChargeReading> AFootballer::GetJumpCharge() const
@@ -224,7 +233,8 @@ void AFootballer::TickPowers(double DeltaTime)
 
 	FPlayerPowers Eased = Powers;
 	Eased.Size = Size;
-	Stats = Eased.Apply(UJustFootballSettings::Get().Footballer, Ball->GetSwell());
+	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
+	Stats = Eased.Apply(bEasy ? Settings.Easy.Apply(Settings.Footballer) : Settings.Footballer, Ball->GetSwell());
 
 	GetCharacterMovement()->GravityScale = GravityScale * Powers.Gravity;
 	GetCharacterMovement()->MaxAcceleration = RunAcceleration * FMath::Max(1.0, Powers.Speed);
@@ -324,7 +334,7 @@ void AFootballer::TickSwing(double DeltaTime)
 {
 	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
 
-	if (const TOptional<FChargeReading> Strike = TickCharge(Intent.bStrikeHeld, DeltaTime, StrikeHeld, Settings.StrikeCharge))
+	if (const TOptional<FChargeReading> Strike = TickCharge(Intent.bStrikeHeld, DeltaTime, StrikeHeld, GetStrikeTuning()))
 	{
 		Swing = FSwing{*Strike, Stats.SwingWindow, false};
 	}
@@ -391,7 +401,8 @@ void AFootballer::PlayBall(const FSwing& InSwing)
 	Context.StyleChain = StyleChain;
 	Context.bFire = Powers.bFire;
 
-	const FTouchTuning TouchTuning = Powers.Apply(UJustFootballSettings::Get().Touch);
+	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
+	const FTouchTuning TouchTuning = Powers.Apply(bEasy ? Settings.Easy.Apply(Settings.Touch) : Settings.Touch);
 	const FTouchResult Touch = InSwing.bFlick
 		? TouchSolver::Flick(Context, TouchTuning, Ball->GetTuning())
 		: TouchSolver::Strike(Context, TouchTuning, Ball->GetTuning());

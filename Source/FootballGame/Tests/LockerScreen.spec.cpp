@@ -1,5 +1,6 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Kismet/GameplayStatics.h"
 #include "Locker/LockerSave.h"
 #include "Locker/LockerSession.h"
@@ -8,15 +9,18 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Player/FootballPlayerController.h"
 #include "Player/Footballer.h"
 #include "Player/FootballerAvatar.h"
 #include "Tests/AutomationCommon.h"
+#include "Tests/ScreenLayout.h"
 #include "UI/Locker.h"
 #include "UI/MainMenu.h"
 #include "UI/MainMenuMode.h"
 #include "UI/PictureBooth.h"
 #include "UnrealClient.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Text/STextBlock.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -40,6 +44,42 @@ BEGIN_DEFINE_SPEC(FLockerScreenSpec, "JustFootball.LockerScreen",
 	}
 
 	const FAppearance& Look() const { return Session->Get(); }
+
+	/** Shows every page in turn, with its sliders out. */
+	void ForEachPage(TFunctionRef<void(const FString&)> Do)
+	{
+		for (int32 Section = 0; Section <= static_cast<int32>(ELockerSection::Presets); ++Section)
+		{
+			for (int32 Tab = 0; Tab < SLocker::CountTabs(static_cast<ELockerSection>(Section)); ++Tab)
+			{
+				Locker->Open(static_cast<ELockerSection>(Section), Tab);
+				if (Section == static_cast<int32>(ELockerSection::Accessories))
+				{
+					Press(Tab == 0 ? TEXT("HeadItem.Cap") : Tab == 1 ? TEXT("FaceItem.Sunglasses") : TEXT("BodyItem.Wings"));
+				}
+				if ((Section == static_cast<int32>(ELockerSection::Face) && Tab < 4) || Section == static_cast<int32>(ELockerSection::Accessories))
+				{
+					Press(TEXT("Adjust"));
+				}
+				Do(FString::Printf(TEXT("page %d.%d"), Section, Tab));
+			}
+		}
+	}
+
+	/** Where a button is in a window of this size. */
+	FSlateRect AreaOf(const TCHAR* Name, const FVector2D& Window)
+	{
+		const TSharedPtr<SWidget> Wanted = Locker->Find(Name);
+		for (const FArrangedWidget& Shown : ScreenLayout::Arrange(Locker.ToSharedRef(), Window))
+		{
+			if (Shown.Widget == Wanted)
+			{
+				return Shown.Geometry.GetLayoutBoundingRect();
+			}
+		}
+		AddError(FString::Printf(TEXT("%s is not showing"), Name));
+		return FSlateRect();
+	}
 END_DEFINE_SPEC(FLockerScreenSpec)
 
 void FLockerScreenSpec::Define()
@@ -225,6 +265,119 @@ void FLockerScreenSpec::Define()
 		Press(TEXT("Code.Use"));
 		TestTrue("unchanged", Look() == Before);
 	});
+
+	Describe("on a phone", [this]()
+	{
+		// The usual shape for a phone, and the squarest.
+		static const FVector2D PhoneShapes[] = {FVector2D(2400.0, 1080.0), FVector2D(1920.0, 1080.0)};
+
+		BeforeEach([this]()
+		{
+			SAssignNew(Locker, SLocker)
+				.Session(Session)
+				.Save(Save.Get())
+				.Thumbs(true)
+				.OnClosed_Lambda([this]() { ++Closed; });
+		});
+
+		It("has nothing too small to press, or to read", [this]()
+		{
+			// about 5 mm and 1.4 mm on a phone.
+			constexpr double Smallest = 78.0;
+			constexpr float SmallestWords = 21.f;
+
+			ForEachPage([this](const FString& Page)
+			{
+				for (const FArrangedWidget& Shown : ScreenLayout::Arrange(Locker.ToSharedRef(), PhoneShapes[0]))
+				{
+					const FVector2D Size(Shown.Geometry.GetLocalSize());
+					if (ScreenLayout::IsForPressing(*Shown.Widget) && Size.GetMin() < Smallest)
+					{
+						AddError(FString::Printf(TEXT("%s has a %s only %.0f by %.0f"), *Page, *Shown.Widget->GetTypeAsString(), Size.X, Size.Y));
+					}
+					if (Shown.Widget->GetType() == "STextBlock")
+					{
+						const STextBlock& Words = static_cast<const STextBlock&>(*Shown.Widget);
+						if (Words.GetFont().Size < SmallestWords)
+						{
+							AddError(FString::Printf(TEXT("%s says \"%s\" in size %.0f"), *Page, *Words.GetText().ToString(), Words.GetFont().Size));
+						}
+						if (Words.GetDesiredSize().X > Size.X + 1.0)
+						{
+							AddError(FString::Printf(TEXT("%s cuts \"%s\" short, at %.0f of %.0f"), *Page, *Words.GetText().ToString(), Size.X, Words.GetDesiredSize().X));
+						}
+					}
+				}
+			});
+		});
+
+		It("never needs a keyboard", [this]()
+		{
+			ForEachPage([this](const FString& Page)
+			{
+				for (const FArrangedWidget& Shown : ScreenLayout::Arrange(Locker.ToSharedRef(), PhoneShapes[0]))
+				{
+					TestFalse(Page, Shown.Widget->GetType() == "SEditableTextBox");
+				}
+			});
+		});
+
+		It("reaches both edges of the screen", [this]()
+		{
+			for (const FVector2D& Window : PhoneShapes)
+			{
+				TestTrue("left", AreaOf(TEXT("Section.Face"), Window).Left < 70.f);
+				TestTrue("right", AreaOf(TEXT("Save"), Window).Right > Window.X - 70.0);
+			}
+		});
+
+		It("fits everything in without overlapping", [this]()
+		{
+			for (const FVector2D& Window : PhoneShapes)
+			{
+				const float PanelLeft = AreaOf(TEXT("Exit"), Window).Left;
+				const float PanelRight = AreaOf(TEXT("Save"), Window).Right;
+				TestTrue("the tools clear the sections", AreaOf(TEXT("Undo"), Window).Left > AreaOf(TEXT("Section.Face"), Window).Right);
+				TestTrue("and the panel", AreaOf(TEXT("Reset"), Window).Right < PanelLeft);
+				ForEachPage([&](const FString& Page)
+				{
+					for (const FArrangedWidget& Shown : ScreenLayout::Arrange(Locker.ToSharedRef(), Window))
+					{
+						const FSlateRect Area = Shown.Geometry.GetLayoutBoundingRect();
+						if (ScreenLayout::IsForPressing(*Shown.Widget) && Area.Right > PanelRight + 1.f)
+						{
+							AddError(FString::Printf(TEXT("%s runs %.0f off the panel"), *Page, Area.Right - PanelRight));
+						}
+					}
+				});
+			}
+		});
+
+		It("goes back when the phone's back button is pressed, but asks about changes", [this]()
+		{
+			const FKeyEvent Back(EKeys::Android_Back, FModifierKeysState(), 0, false, 0, 0);
+			Press(TEXT("Randomize"));
+			Locker->OnKeyDown(FGeometry(), Back);
+			TestEqual("asked", Closed, 0);
+			Press(TEXT("Question.Stay"));
+			Press(TEXT("Undo"));
+			Locker->OnKeyDown(FGeometry(), Back);
+			TestEqual("closed", Closed, 1);
+		});
+
+		It("wears a look from a copied code", [this]()
+		{
+			FRandomStream Dice(5);
+			const FAppearance Friend = Looks::Random(Dice);
+			FString Before;
+			FPlatformApplicationMisc::ClipboardPaste(Before);
+			FPlatformApplicationMisc::ClipboardCopy(*LookCode::Write(Friend));
+			Locker->Open(ELockerSection::Presets);
+			Press(TEXT("Code.Paste"));
+			TestTrue("worn", Look().Hair == Friend.Hair && Look().ShirtColour == Friend.ShirtColour);
+			FPlatformApplicationMisc::ClipboardCopy(*Before);
+		});
+	});
 }
 
 namespace LockerPlay
@@ -262,13 +415,13 @@ namespace LockerPlay
 		const TSet<FKey> Held = {EKeys::LeftMouseButton};
 		const FModifierKeysState NoModifiers;
 		Slate.SetCursorPos(From);
-		Slate.ProcessMouseMoveEvent(FPointerEvent(0, From, From, TSet<FKey>(), EKeys::Invalid, 0.f, NoModifiers));
-		Slate.ProcessMouseButtonDownEvent(nullptr, FPointerEvent(0, From, From, Held, EKeys::LeftMouseButton, 0.f, NoModifiers));
+		Slate.ProcessMouseMoveEvent(FPointerEvent(FSlateApplicationBase::CursorPointerIndex, From, From, TSet<FKey>(), EKeys::Invalid, 0.f, NoModifiers));
+		Slate.ProcessMouseButtonDownEvent(nullptr, FPointerEvent(FSlateApplicationBase::CursorPointerIndex, From, From, Held, EKeys::LeftMouseButton, 0.f, NoModifiers));
 		for (int32 Step = 1; Step <= Steps && From != To; ++Step)
 		{
-			Slate.ProcessMouseMoveEvent(FPointerEvent(0, FMath::Lerp(From, To, static_cast<double>(Step) / Steps), FMath::Lerp(From, To, (Step - 1.0) / Steps), Held, EKeys::Invalid, 0.f, NoModifiers));
+			Slate.ProcessMouseMoveEvent(FPointerEvent(FSlateApplicationBase::CursorPointerIndex, FMath::Lerp(From, To, static_cast<double>(Step) / Steps), FMath::Lerp(From, To, (Step - 1.0) / Steps), Held, EKeys::Invalid, 0.f, NoModifiers));
 		}
-		Slate.ProcessMouseButtonUpEvent(FPointerEvent(0, To, To, TSet<FKey>(), EKeys::LeftMouseButton, 0.f, NoModifiers));
+		Slate.ProcessMouseButtonUpEvent(FPointerEvent(FSlateApplicationBase::CursorPointerIndex, To, To, TSet<FKey>(), EKeys::LeftMouseButton, 0.f, NoModifiers));
 	}
 
 	void Click(const TSharedPtr<SWidget>& Target)
@@ -282,7 +435,43 @@ namespace LockerPlay
 	void Scroll(const FVector2D& At, float Notches)
 	{
 		FSlateApplication::Get().SetCursorPos(At);
-		FSlateApplication::Get().ProcessMouseWheelOrGestureEvent(FPointerEvent(0, At, At, TSet<FKey>(), EKeys::MouseWheelAxis, Notches, FModifierKeysState()), nullptr);
+		FSlateApplication::Get().ProcessMouseWheelOrGestureEvent(FPointerEvent(FSlateApplicationBase::CursorPointerIndex, At, At, TSet<FKey>(), EKeys::MouseWheelAxis, Notches, FModifierKeysState()), nullptr);
+	}
+
+	/** Slides fingers from some places to others, all at once. */
+	void Swipe(const TArray<TPair<FVector2D, FVector2D>>& Fingers)
+	{
+		constexpr int32 Steps = 12;
+
+		FSlateApplication& Slate = FSlateApplication::Get();
+		const FPlatformUserId User = FSlateApplicationBase::SlateAppPrimaryPlatformUser;
+		const FInputDeviceId Device = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+		for (int32 Finger = 0; Finger < Fingers.Num(); ++Finger)
+		{
+			Slate.OnTouchStarted(nullptr, Fingers[Finger].Key, 1.f, Finger, User, Device);
+		}
+		for (int32 Step = 1; Step <= Steps; ++Step)
+		{
+			for (int32 Finger = 0; Finger < Fingers.Num(); ++Finger)
+			{
+				if (Fingers[Finger].Key != Fingers[Finger].Value)
+				{
+					Slate.OnTouchMoved(FMath::Lerp(Fingers[Finger].Key, Fingers[Finger].Value, static_cast<double>(Step) / Steps), 1.f, Finger, User, Device);
+				}
+			}
+		}
+		for (int32 Finger = 0; Finger < Fingers.Num(); ++Finger)
+		{
+			Slate.OnTouchEnded(Fingers[Finger].Value, Finger, User, Device);
+		}
+	}
+
+	void Tap(const TSharedPtr<SWidget>& Target)
+	{
+		if (Target)
+		{
+			Swipe({{SpotOn(*Target, 0.5), SpotOn(*Target, 0.5)}});
+		}
 	}
 
 	void Capture(const FString& Name)
@@ -427,6 +616,146 @@ bool FPlayLockerTest::RunTest(const FString&)
 		TestTrue("they play in what was saved", Worn == ULockerSave::Load()->Worn);
 		TestTrue("cap and wings", Worn.HeadItems[0].Item == FName("Cap") && Worn.BodyItems[0].Item == FName("Wings"));
 		Capture(TEXT("locker_18_match"));
+	});
+	Do(0.3f, []() { UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0); });
+	return true;
+}
+
+/** The same screens with fingers instead of a mouse, all the way from the menu into a match. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayLockerThumbsTest, "JustFootball.PlayLocker.works with fingers on a phone",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FPlayLockerThumbsTest::RunTest(const FString&)
+{
+	using namespace LockerPlay;
+
+	const auto Do = [](float Wait, TFunction<void()> Step)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(Wait));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Step]() { Step(); return true; }));
+	};
+	const auto Until = [this](const TCHAR* What, TFunction<bool()> Ready)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([Ready]() { return Ready(); }, [this, What]() { AddError(FString::Printf(TEXT("never happened: %s"), What)); return true; }, 60.f));
+	};
+	const auto TapOn = [this](const TCHAR* Name)
+	{
+		const TSharedPtr<SLocker> Locker = FindLocker();
+		const TSharedPtr<SWidget> Widget = Locker ? Locker->Find(Name) : nullptr;
+		TestTrue(FString::Printf(TEXT("%s can be tapped"), Name), Widget.IsValid());
+		Tap(Widget);
+	};
+	const auto Shoot = [Do, Until](const TCHAR* Name)
+	{
+		Do(1.f, []() {});
+		Until(TEXT("pictures"), []() { return ArePicturesReady(); });
+		Do(0.2f, [Name]() { Capture(Name); });
+		Do(0.2f, []() {});
+	};
+	const auto Worn = []() -> const FAppearance& { return FindController()->GetStage()->GetPlayer()->GetWorn(); };
+	const auto HeightOf = [](const TCHAR* Name) { return SpotOn(*FindLocker()->Find(Name), 0.5).Y; };
+	const TSharedRef<double> Was = MakeShared<double>(0.0);
+
+	UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0);
+	AutomationOpenMap(TEXT("/Game/Maps/Arena1v1?Touch"), true);
+	Until(TEXT("the menu"), []() { return FindController() && FindController()->GetMenu(); });
+	Do(2.f, []() { Capture(TEXT("thumbs_01_menu")); });
+	Do(0.3f, []() { Tap(FindController()->GetMenu()->GetButton(EMainMenuButton::Customize)); });
+	Until(TEXT("the locker"), []() { return FindLocker().IsValid(); });
+	Shoot(TEXT("thumbs_02_eyes"));
+
+	// A swipe that starts on a card moves the page, and does not put the card on.
+	Do(0.f, [TapOn]() { TapOn(TEXT("Section.Hair")); });
+	Do(0.5f, [Was, HeightOf]()
+	{
+		*Was = HeightOf(TEXT("Hair.Spiky"));
+		const FVector2D From = SpotOn(*FindLocker()->Find("Hair.Spiky"), 0.5);
+		Swipe({{From, From - FVector2D(4.0, 150.0)}});
+	});
+	Do(1.f, [this, Was, HeightOf, Worn]()
+	{
+		TestTrue("swiping scrolls the cards", *Was - HeightOf(TEXT("Hair.Spiky")) > 80.0);
+		TestFalse("without wearing one", Worn().Hair == FName("Spiky"));
+		const FVector2D From = SpotOn(*FindLocker()->Find("Hair.Spiky"), 0.5);
+		Swipe({{From, From + FVector2D(0.0, 400.0)}});
+	});
+	Do(1.5f, [TapOn]() { TapOn(TEXT("Hair.Spiky")); });
+	Do(0.3f, [this, Worn]() { TestTrue("a tap wears it", Worn().Hair == FName("Spiky")); });
+	Shoot(TEXT("thumbs_03_hair"));
+
+	// Sliders only move sideways, so that the page can be scrolled across them.
+	Do(0.f, [TapOn]() { TapOn(TEXT("Section.Body")); });
+	Do(0.5f, [Was, HeightOf]()
+	{
+		*Was = HeightOf(TEXT("Height"));
+		const FVector2D From = SpotOn(*FindLocker()->Find("Height"), 0.8);
+		Swipe({{From, From - FVector2D(3.0, 120.0)}});
+	});
+	Do(1.f, [this, Was, HeightOf, Worn]()
+	{
+		TestTrue("swiping over a slider scrolls", *Was - HeightOf(TEXT("Height")) > 60.0);
+		TestEqual("and leaves it alone", Worn().Height, 0.f);
+		const TSharedPtr<SWidget> Dial = FindLocker()->Find("Height");
+		Swipe({{SpotOn(*Dial, 0.5), SpotOn(*Dial, 0.9) + FVector2D(0.0, 6.0)}});
+	});
+	Do(0.3f, [this, Worn]() { TestTrue("sliding it sideways moves it", Worn().Height > 0.5f); });
+	Shoot(TEXT("thumbs_04_body"));
+
+	const auto CameraDistance = []()
+	{
+		const AMainMenuStage* Stage = FindController()->GetStage();
+		return FVector::Dist2D(FindController()->PlayerCameraManager->GetCameraLocation(), Stage->GetPlayer()->GetComponentLocation());
+	};
+	const auto Yaw = []() { return FindController()->GetStage()->GetPlayer()->GetComponentRotation().Yaw; };
+	Do(0.f, [Was, Yaw]()
+	{
+		*Was = Yaw();
+		Swipe({{SpotOn(*FindLocker(), 0.25), SpotOn(*FindLocker(), 0.4)}});
+	});
+	Do(1.f, [this, Was, Yaw, CameraDistance]()
+	{
+		TestTrue("a swipe turns the player", FMath::Abs(FRotator::NormalizeAxis(Yaw() - *Was)) > 20.0);
+		*Was = CameraDistance();
+		const SLocker& Locker = *FindLocker();
+		Swipe({{SpotOn(Locker, 0.32), SpotOn(Locker, 0.25)}, {SpotOn(Locker, 0.38), SpotOn(Locker, 0.45)}});
+	});
+	Do(1.5f, [this, Was, CameraDistance]() { TestTrue("spreading two fingers goes closer", CameraDistance() < *Was * 0.8); });
+
+	const auto Go = [Do, Shoot](ELockerSection Section, int32 Tab, const TCHAR* Shot)
+	{
+		Do(0.f, [Section, Tab]() { FindLocker()->Open(Section, Tab); });
+		Shoot(Shot);
+	};
+	Do(0.f, []() { FindLocker()->Open(ELockerSection::Accessories); });
+	Do(0.5f, [TapOn]() { TapOn(TEXT("HeadItem.Cap")); });
+	Shoot(TEXT("thumbs_05_head"));
+	Do(0.f, []() { Scroll(SpotOn(*FindLocker(), 0.8, 0.4), -60.f); });
+	Do(0.8f, [TapOn]() { TapOn(TEXT("Adjust")); });
+	Do(0.3f, []() { Scroll(SpotOn(*FindLocker(), 0.8, 0.4), -60.f); });
+	Shoot(TEXT("thumbs_06_adjust"));
+	Go(ELockerSection::Kit, 0, TEXT("thumbs_07_shirt"));
+	Go(ELockerSection::Kit, 3, TEXT("thumbs_08_boots"));
+	Do(0.f, []() { FindLocker()->Open(ELockerSection::Presets); });
+	Do(0.3f, [TapOn]() { TapOn(TEXT("Preset.Keep")); });
+	Shoot(TEXT("thumbs_09_presets"));
+	Do(0.f, [TapOn]() { TapOn(TEXT("Exit")); });
+	Do(0.3f, []() { Capture(TEXT("thumbs_10_question")); });
+	Do(0.3f, [TapOn]() { TapOn(TEXT("Question.Save")); });
+	Do(1.5f, [this]()
+	{
+		TestFalse("the locker has closed", FindLocker().IsValid());
+		Tap(FindController()->GetMenu()->GetButton(EMainMenuButton::Play));
+	});
+	const auto FindMatch = []()
+	{
+		const UWorld* World = AutomationCommon::GetAnyGameWorld();
+		return World ? World->GetAuthGameMode<AFootballMatch>() : nullptr;
+	};
+	Until(TEXT("the match"), [FindMatch]() { return FindMatch() && FindMatch()->GetRules().GetPhase() == EMatchPhase::Playing; });
+	Do(0.f, [this, FindMatch]()
+	{
+		TestTrue("they wear what was saved", FindMatch()->GetPlayer(EFootballTeam::Home)->GetAvatar()->GetWorn().Hair == FName("Spiky"));
+		const AFootballPlayerController* Controller = Cast<AFootballPlayerController>(FindMatch()->GetWorld()->GetFirstPlayerController());
+		TestTrue("the touch controls are up", Controller && Controller->IsUsingTouchscreen());
 	});
 	Do(0.3f, []() { UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0); });
 	return true;

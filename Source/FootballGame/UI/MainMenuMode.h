@@ -22,7 +22,8 @@ class FOOTBALLGAME_API AMainMenuController : public APlayerController
 public:
 	AMainMenuController();
 
-	void OpenMenu(AMainMenuStage* InStage);
+	/** With bInThumbs the menus are laid out for a phone. */
+	void OpenMenu(AMainMenuStage* InStage, bool bInThumbs);
 	TSharedPtr<SMainMenu> GetMenu() const { return Menu; }
 
 	/** Null unless it is open. */
@@ -49,12 +50,14 @@ private:
 	TSharedPtr<SLocker> Locker;
 	TSharedPtr<FLockerSession> Session;
 
+	bool bThumbs = false;
+
 	/** The change to the look that the player on stage was last dressed for. */
 	uint32 DressedFor = 0;
 };
 
 /**
- * Shows the main menu on the arena map instead of a match. The game starts here, because GlobalDefaultGameMode in
+ * Shows the main menu on the arena map instead of a match. ?Touch on the URL shows it as it is on a phone. The game starts here, because GlobalDefaultGameMode in
  * Config/DefaultEngine.ini is set to this class.
  */
 UCLASS()

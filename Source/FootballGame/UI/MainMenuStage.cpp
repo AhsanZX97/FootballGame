@@ -45,9 +45,6 @@ namespace
 	constexpr double MenuFocus = PlayersX - CameraAtX;
 	constexpr float MenuFstop = 1.4f;
 
-	/** How far left of the middle the player stands while they are being dressed, where 1 is the edge of the screen. */
-	constexpr double ToTheLeft = 0.27;
-
 	/** How the camera looks at the player in the locker. */
 	struct FShot
 	{
