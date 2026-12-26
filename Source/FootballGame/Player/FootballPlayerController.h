@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Core/FootballTypes.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/SkillKeys.h"
 #include "Player/ThumbPlay.h"
 #include "Player/Touchscreen.h"
 #include "FootballPlayerController.generated.h"
@@ -94,6 +95,8 @@ private:
 	void ReturnToLobby();
 	void LeaveLobby();
 
+	/** The way the move keys point: X is to the right of the screen, Y up the pitch. */
+	FVector2D ReadMoveKeys() const;
 	FVector2D ReadMove(const FVector2D& Stick);
 	FVector ReadAim() const;
 	FFootballerIntent ReadIntent();
@@ -138,6 +141,8 @@ private:
 
 	/** Window pixels to one of the touchscreen's. */
 	double TouchscreenScale = 1.0;
+
+	FSkillKeys SkillKeys;
 
 	/** Double-tapping a direction sprints until it is released. */
 	bool bDashing = false;

@@ -83,6 +83,8 @@ void AMatchState::SetUp()
 	Home->SetRival(Away);
 	Away->SetRival(Home);
 	Ball->OnBounced.AddUObject(this, &AMatchState::OnBallBounced);
+	Home->OnSkill.AddUObject(this, &AMatchState::OnSkill);
+	Away->OnSkill.AddUObject(this, &AMatchState::OnSkill);
 
 	Effects = GetWorld()->SpawnActor<APowerUpEffects>();
 	Effects->Watch(this);
@@ -416,6 +418,18 @@ void AMatchState::OnOwnTouch(const FBallTouch& Touch)
 	if (Touch.bDeliberate && Touch.Player == GetMe() && Rules.GetPhase() == EMatchPhase::Playing)
 	{
 		PlayKick(Touch, true);
+	}
+}
+
+void AMatchState::OnSkill(AFootballer* Player)
+{
+	constexpr double Volume = 0.35;
+	constexpr double Pitch = 1.35;
+
+	// A light touch. Each screen sees tricks for itself, so it is not sent.
+	if (Rules.GetPhase() == EMatchPhase::Playing)
+	{
+		Show(FMatchCue::MakeSound(EMatchSound::Kick, Volume, Pitch / FMath::Sqrt(Player->GetSize())), true);
 	}
 }
 

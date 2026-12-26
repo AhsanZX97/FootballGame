@@ -84,6 +84,7 @@ private:
 	void OnNutmeg(AFootballer* Attacker, AFootballer* Victim);
 	void OnBlasted(AFootballer* Attacker, AFootballer* Victim);
 	void OnTrampled(AFootballer* Trampler, AFootballer* Victim);
+	void OnFooled(AFootballer* Attacker, AFootballer* Victim, ESkill Skill);
 	void OnGoal(EFootballTeam Scorer);
 	void OnSuperJump(AFootballer* Player);
 

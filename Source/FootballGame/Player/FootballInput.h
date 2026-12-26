@@ -20,7 +20,7 @@ public:
 
 	UPROPERTY() TObjectPtr<UInputAction> Move;
 	UPROPERTY() TObjectPtr<UInputAction> Strike;
-	UPROPERTY() TObjectPtr<UInputAction> Flick;
+	UPROPERTY() TObjectPtr<UInputAction> Skill;
 	UPROPERTY() TObjectPtr<UInputAction> Jump;
 	UPROPERTY() TObjectPtr<UInputAction> Lunge;
 	UPROPERTY() TObjectPtr<UInputAction> Sprint;

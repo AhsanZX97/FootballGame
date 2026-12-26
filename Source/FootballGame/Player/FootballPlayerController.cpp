@@ -149,7 +149,7 @@ void AFootballPlayerController::SetupInputComponent()
 	}
 
 	UEnhancedInputComponent* Bindings = CastChecked<UEnhancedInputComponent>(InputComponent);
-	for (const UInputAction* Polled : {Input->Move, Input->Strike, Input->Flick, Input->Jump, Input->Lunge, Input->Sprint, Input->CloseControl})
+	for (const UInputAction* Polled : {Input->Move, Input->Strike, Input->Skill, Input->Jump, Input->Lunge, Input->Sprint, Input->CloseControl})
 	{
 		Bindings->BindActionValue(Polled);
 	}
@@ -372,11 +372,11 @@ FFootballerIntent AFootballPlayerController::ReadKeys()
 	Intent.Move = ReadMove(FVector2D::ZeroVector);
 	Intent.AimPoint = ReadAim();
 	Intent.bStrikeHeld = IsHeld(Input->Strike);
-	Intent.bFlickHeld = IsHeld(Input->Flick);
 	Intent.bJumpHeld = IsHeld(Input->Jump);
 	Intent.bLungeHeld = IsHeld(Input->Lunge);
 	Intent.bSprint = IsHeld(Input->Sprint) || bDashing;
 	Intent.bCloseControl = IsHeld(Input->CloseControl);
+	Intent.Skill = SkillKeys.Read(IsHeld(Input->Skill), ReadMoveKeys(), Intent.bStrikeHeld, Intent.bCloseControl, GetWorld()->GetTimeSeconds());
 	return Intent;
 }
 
@@ -406,12 +406,17 @@ bool AFootballPlayerController::IsHeld(const UInputAction* Action) const
 	return CastChecked<UEnhancedInputComponent>(InputComponent)->GetBoundActionValue(Action).Get<bool>();
 }
 
+FVector2D AFootballPlayerController::ReadMoveKeys() const
+{
+	return CastChecked<UEnhancedInputComponent>(InputComponent)->GetBoundActionValue(Input->Move).Get<FVector2D>().GetSafeNormal();
+}
+
 FVector2D AFootballPlayerController::ReadMove(const FVector2D& Stick)
 {
 	constexpr double DoubleTapTime = 0.28;
 	constexpr double SameDirection = 0.7;
 
-	const FVector2D Keys = CastChecked<UEnhancedInputComponent>(InputComponent)->GetBoundActionValue(Input->Move).Get<FVector2D>().GetSafeNormal();
+	const FVector2D Keys = ReadMoveKeys();
 
 	if (Keys.IsNearlyZero())
 	{

@@ -100,7 +100,7 @@ namespace
 		case EThumbMove::Smash: return {LOCTEXT("TouchSmash", "SMASH!"), FootballLook::GoldColour};
 		case EThumbMove::Tackle: return {LOCTEXT("TouchTackle", "TACKLE"), FLinearColor(1.0f, 0.3f, 0.25f)};
 		case EThumbMove::Save: return {LOCTEXT("TouchSave", "SAVE!"), FLinearColor(1.0f, 0.3f, 0.25f)};
-		case EThumbMove::Trick: return {LOCTEXT("TouchTrick", "TRICK"), FLinearColor(1.0f, 0.62f, 0.15f)};
+		case EThumbMove::Trick: return {LOCTEXT("TouchTrick", "SKILL"), FLinearColor(1.0f, 0.62f, 0.15f)};
 		case EThumbMove::Jump: return {LOCTEXT("TouchJump", "JUMP"), FLinearColor(0.35f, 1.0f, 0.55f)};
 		}
 		return {};
@@ -568,18 +568,27 @@ void AFootballHUD::DrawTouchscreen(const AFootballPlayerController& Controller, 
 
 	const auto DrawButton = [this, &Screen](EThumbButton Button, const FThumbFace& Face, double Swell, double Strength)
 	{
+		constexpr double WidestText = 1.7;
+
 		const FTouchscreen::FCircle Circle = Screen.GetButton(Button);
 		const double Radius = Circle.Radius + Swell;
 		const bool bDown = Screen.IsDown(Button);
 		Disc(Circle.Centre, Radius, bDown ? Fade(Face.Colour, 0.6 * Strength) : Fade(PanelColour, 0.45));
 		Hoop(Circle.Centre, Radius, Fade(Face.Colour, (bDown ? 1.0 : 0.85) * Strength), 7.0);
 
-		const int32 Size = FMath::RoundToInt32(FMath::Max(SmallestText, Radius * TextRatio));
+		const int32 Size = SizeToFit(Face.Label, FMath::RoundToInt32(FMath::Max(SmallestText, Radius * TextRatio)), Radius * WidestText);
 		Write(Face.Label, Circle.Centre.X, Circle.Centre.Y - Size * 0.6, Size, Fade(FLinearColor::White, 0.95 * Strength), EAlign::Centre);
 	};
 	const double Beat = 0.5 + 0.5 * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 14.0);
 	DrawButton(EThumbButton::Main, FaceOf(Main), bSmash ? 10.0 * Beat : 0.0, Rested < 1.0 ? 0.4 : 1.0);
-	DrawButton(EThumbButton::Second, FaceOf(Controller.GetThumbPlay().GetSecond()), 0.0, 1.0);
+
+	const EThumbMove Second = Controller.GetThumbPlay().GetSecond();
+	FThumbFace SecondFace = FaceOf(Second);
+	if (Second == EThumbMove::Trick)
+	{
+		SecondFace.Label = Football::StyleMoveName(Football::StyleMoveFor(Controller.GetThumbPlay().GetTrick())).ToUpper();
+	}
+	DrawButton(EThumbButton::Second, SecondFace, 0.0, 1.0);
 	DrawButton(EThumbButton::Help, {LOCTEXT("TouchHelp", "?"), Muted}, 0.0, 0.8);
 	DrawButton(EThumbButton::Pause, {FText::GetEmpty(), Muted}, 0.0, 0.8);
 
@@ -662,9 +671,14 @@ void AFootballHUD::DrawHelp(const AMatchState& Match)
 		{LOCTEXT("KeyMove", "WASD"), LOCTEXT("DoMove", "Move. Held as you strike: bend, drive or knuckle")},
 		{LOCTEXT("KeyStrike", "Left click"), LOCTEXT("DoStrike", "Tap to pass, hold to shoot. Release on gold")},
 		{LOCTEXT("KeyFlick", "E"), LOCTEXT("DoFlick", "Flick the ball up. Hold for a flatter flick")},
+		{LOCTEXT("KeyStepOver", "E + A or D"), LOCTEXT("DoStepOver", "Step-over that way. Press E twice for an elastico")},
+		{LOCTEXT("KeyRoulette", "E + W"), LOCTEXT("DoRoulette", "Roulette: spin past your rival")},
+		{LOCTEXT("KeyDragBack", "E + S"), LOCTEXT("DoDragBack", "Drag the ball back and turn")},
+		{LOCTEXT("KeyBallRoll", "Shift + E + A or D"), LOCTEXT("DoBallRoll", "Roll the ball across")},
+		{LOCTEXT("KeyFakeShot", "Left click + E"), LOCTEXT("DoFakeShot", "Pull out of a shot you are holding")},
 		{LOCTEXT("KeyJump", "Space"), LOCTEXT("DoJump", "Hold to charge a jump. Strike in the air")},
 		{LOCTEXT("KeyLunge", "Right click"), LOCTEXT("DoLunge", "Slide tackle, or dive to save")},
-		{LOCTEXT("KeyClose", "Shift"), LOCTEXT("DoClose", "Close control: face cursor, legs shut")},
+		{LOCTEXT("KeyClose", "Shift"), LOCTEXT("DoClose", "Face the cursor, legs shut. Tricks do not fool you")},
 		{LOCTEXT("KeySprint", "Ctrl / 2x WASD"), LOCTEXT("DoSprint", "Sprint")},
 		{LOCTEXT("KeyCamera", "C / Wheel"), LOCTEXT("DoCamera", "Camera / zoom")},
 		{LOCTEXT("KeyTouch", "T"), LOCTEXT("DoTouch", "Touch controls, with the mouse as a finger")},
@@ -698,7 +712,7 @@ void AFootballHUD::DrawTouchHelp(const AMatchState& Match)
 	const FRow Rows[] = {
 		{LOCTEXT("HelpRun", "LEFT THUMB"), FLinearColor::White, LOCTEXT("DoRun", "Run. Grab the power-ups")},
 		{FaceOf(EThumbMove::Shoot).Label, FaceOf(EThumbMove::Shoot).Colour, LOCTEXT("DoShoot", "Tap. Hold for power, slide to aim")},
-		{FaceOf(EThumbMove::Trick).Label, FaceOf(EThumbMove::Trick).Colour, LOCTEXT("DoTrick", "Pop the ball up...")},
+		{FaceOf(EThumbMove::Trick).Label, FaceOf(EThumbMove::Trick).Colour, LOCTEXT("DoTrick", "Tap for a trick. Hold to lift the ball...")},
 		{FaceOf(EThumbMove::Smash).Label, FaceOf(EThumbMove::Smash).Colour, LOCTEXT("DoSmash", "...and tap to volley it in")},
 		{FaceOf(EThumbMove::Tackle).Label, FaceOf(EThumbMove::Tackle).Colour, LOCTEXT("DoTackle", "Win it back. Hold to chase")},
 	};

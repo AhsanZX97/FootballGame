@@ -52,15 +52,22 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 
 ## Architecture
 
-**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `FTouchscreen`, `FThumbPlay`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`, `FLockerSession`, `FWallet`, `MatchPay`, and for playing online `Lobby`, `FControlSender`, `FControlReceiver` and `FPastMoments`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
+**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `FTouchscreen`, `FThumbPlay`, `FSkillKeys`, `Skills`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`, `FLockerSession`, `FWallet`, `MatchPay`, and for playing online `Lobby`, `FControlSender`, `FControlReceiver` and `FPastMoments`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
 
 **One frame of play:**
 1. `AFootballPlayerController` (human, through `FThumbPlay` on a touchscreen) or `AFootballAIController` → `FFootballBrain` (AI) fills an `FFootballerIntent`. This is the only way to control a player, so the AI gets no abilities a human lacks. Keep it that way.
-2. `AFootballer` turns the intent into movement, charge meters, lunges and dribbling. Releasing strike or flick opens a short swing window; if the ball comes within reach, `TouchSolver` turns the context (aim, facing, charge, move keys, ball height) into velocity, spin and style moves.
+2. `AFootballer` turns the intent into movement, charge meters, lunges, tricks and dribbling. Releasing strike or flick opens a short swing window; if the ball comes within reach, `TouchSolver` turns the context (aim, facing, charge, move keys, ball height) into velocity, spin and style moves.
 3. `AMatchBall::Strike` applies that and broadcasts `OnTouched`, `OnBounced`, `OnNutmeg` and `OnGoal`.
 4. `AFootballMatch` (the game mode) listens, and drives `FMatchRules`, `FStyleChain` and `FPowerUps`. All there is to see and hear is in `AMatchState` (the game state): the players, the ball, the score, sounds, popups and slow motion. `AFootballHUD` and the effects only read from that. The game mode does not exist on a joiner's computer, so nothing that draws or plays may ask for it.
 
 **Tackles win the ball, and do not shoot it.** `TouchSolver::Tackle` knocks it `FTouchTuning::TackleDistance` toward the cursor and no further, out from under the rival (`AMatchBall::SlipPast`), who is off balance for `FFootballerTuning::TackledTime`: about as long as the tackler takes to get back up. Any longer is a free run at goal, which shows in `JustFootball.Balance` before it does between two AIs. They used to send it 46 m on a 30 m pitch, and a fifth of all goals went straight in off one.
+
+**Tricks** are `ESkill`: the flick, which `TouchSolver` plays as a touch like any other, and six on the ground. `FFootballerIntent::Skill` says which one is wanted for as long as its button is down, and `Move` the way out of it.
+- On the PC they are all on E, and `FSkillKeys` goes by what else is held as it is pressed: nothing flicks, A or D is a step-over (E again makes it an elastico), W a roulette, S a drag-back, Shift with A or D a ball roll, and left click a fake shot. On a touchscreen the small button always does one on the ground, a different one each time, and says which (`FThumbPlay::PickTrick`). Only keeping hold of it past the end of the trick flicks the ball up, so the flick is never what the button says.
+- `Skills` works out the ground ones from tables of beats: how fast they go, which way they face and where the ball is. `AFootballer::TickSkill` follows that, so a trick goes just as far at any frame rate, and it goes round a rival rather than into them.
+- Nobody can win the ball in the middle of one (`AFootballer::IsBallSafe`), but there is a rest after each. A rival who is close and moving falls for it (`FallFor`) and stumbles. Somebody holding still or in close control does not, nor somebody who fell for the same one a moment ago, so tricks can be defended. It only counts as style when it fools somebody. How often the computer holds its ground is `FBrainTuning::Composure`.
+- The numbers are in `FSkillTuning`. `JustFootball.PlaySkills` plays each trick through the keys against a rival running in.
+- To add one: extend `ESkill`, `EStyleMove` and `EAvatarAction` (at the end, but before `Celebrate` in the last), give it a table and a duration in `Skills`, keys in `FSkillKeys`, and a clip for each foot in `moves.py` that lasts as long as the trick and 0.14 s more.
 
 **The ball is not a Chaos body.** `BallPhysics` steps it at 240 Hz, and the same code solves launches onto the cursor (`SolveLaunch`), predicts landings and lets the AI and lunges look ahead. A change to flight or bounce belongs there, or aiming and prediction will disagree with what the ball does.
 
@@ -84,7 +91,7 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 
 **Touch controls** are a game of their own, not the PC controls on glass: a stick, one big button and one small one. Tests and code call them "thumbs", as "touch" means a touch of the ball here.
 - `FTouchscreen` turns fingers into an `FThumbReading`, in 1080p pixels like the HUD, which draws the same circles.
-- `FThumbPlay` turns that into an `FFootballerIntent`. It reads the moment to decide what each button means (`EThumbMove`: shoot, smash, tackle or save, and trick or jump), then does the aiming, timing and running for it. It sees the same `FBrainView` as the AI, from `Football::See`, and goes through the intent like everybody else.
+- `FThumbPlay` turns that into an `FFootballerIntent`. It reads the moment to decide what each button means (`EThumbMove`: shoot, smash, tackle or save, and trick or jump), and which trick, then does the aiming, timing and running for it. It sees the same `FBrainView` as the AI, from `Football::See`, and goes through the intent like everybody else.
 - `UJustFootballSettings::Easy` holds what is made easier: a stickier ball, no stamina, simpler charging and a gentler rival (`Easy.Rival` in place of `Opponent`). `AFootballMatch::HelpThumbs` switches it on only while the touch controls are up, so keyboard and mouse play must not change with it.
 - Tackles and saves go out wide (`FBrainView::FindClearance`). Saves sent straight can roll the length of the pitch into an empty net.
 - Unreal moves the HUD clear of a phone's camera hole, but not the touches. So `AFootballHUD` takes the whole screen back (`FWholeScreen`), and it and `FTouchscreen` both keep clear by the same `GetSafeLeft` and `GetSafeRight`. Use those for anything near the sides.
@@ -140,7 +147,7 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 
 ## Rebuilding the characters
 
-`Art/Footballer/scripts` generates both footballers with Blender 5.2 and needs `mocap.npz`. In Git Bash run `go.sh model`, `go.sh anim`, then `go.sh export`; then run `characters.ps1` to import them, which overwrites `Content/Characters/Footballer`. Body and clothes are in `model.py`, football moves in `moves.py`. After changing only shapes, `go.sh parts` is enough in place of the last two, and does not need `mocap.npz`.
+`Art/Footballer/scripts` generates both footballers with Blender 5.2 and needs `mocap.npz`. In Git Bash run `go.sh model`, `go.sh anim`, then `go.sh export`; then run `characters.ps1` to import them, which overwrites `Content/Characters/Footballer`. Body and clothes are in `model.py`, football moves in `moves.py`. To import only some clips, set `JF_ONLY=A_Flick_L,A_Flick_R` first; either way it saves `M_Footballer` again, so put that back if nothing about it has changed. After changing only shapes, `go.sh parts` is enough in place of the last two, and does not need `mocap.npz`.
 
 ## Rebuilding the locker's items
 

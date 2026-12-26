@@ -15,6 +15,12 @@ namespace
 		case EAvatarAction::BicycleKick: return TEXT("Bicycle");
 		case EAvatarAction::Flick: return TEXT("Flick");
 		case EAvatarAction::Slide: return TEXT("Slide");
+		case EAvatarAction::StepOver: return TEXT("StepOver");
+		case EAvatarAction::Elastico: return TEXT("Elastico");
+		case EAvatarAction::BallRoll: return TEXT("BallRoll");
+		case EAvatarAction::DragBack: return TEXT("DragBack");
+		case EAvatarAction::Roulette: return TEXT("Roulette");
+		case EAvatarAction::FakeShot: return TEXT("FakeShot");
 		default: return nullptr;
 		}
 	}

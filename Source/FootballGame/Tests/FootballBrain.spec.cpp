@@ -243,7 +243,7 @@ void FFootballBrainSpec::Define()
 		FFootballBrain Brain(1);
 		TestTrue("runs to it", Brain.Think(View, UJustFootballSettings::Get()).Move.X < -0.5);
 
-		const auto Kicks = [](const FFootballerIntent& Intent) { return Intent.bStrikeHeld || Intent.bFlickHeld || Intent.bLungeHeld; };
+		const auto Kicks = [](const FFootballerIntent& Intent) { return Intent.bStrikeHeld || Intent.Skill != ESkill::None || Intent.bLungeHeld; };
 		for (const EFootballTeam Holder : {EFootballTeam::Home, EFootballTeam::Away})
 		{
 			View.Possession = Holder;
@@ -283,6 +283,64 @@ void FFootballBrainSpec::Define()
 		TestTrue("then it steers the other way", Brain.Think(View, UJustFootballSettings::Get()).Move.X > 0.5);
 		View.Self.bDizzy = false;
 		TestTrue("and back when it wears off", Brain.Think(View, UJustFootballSettings::Get()).Move.X < -0.5);
+	});
+
+	Describe("one on one", [this]()
+	{
+		/** It has the ball in its own half, with the rival right in front of it. */
+		const auto FaceToFace = [this]()
+		{
+			FBrainView View = OpenPlay();
+			View.Self.Feet = FVector(700, 0, 0);
+			View.Ball.Position = FVector(642, 0, 18);
+			View.Rival.Feet = FVector(480, 0, 0);
+			View.Possession = EFootballTeam::Away;
+			return View;
+		};
+
+		It("has several tricks, and never does the same one twice in a row", [this, FaceToFace]()
+		{
+			FFootballBrain Brain(5);
+			FBrainView View = FaceToFace();
+			TArray<ESkill> Done;
+			ESkill Before = ESkill::None;
+			for (View.Now = 0.0; View.Now < 30.0; View.Now += 1.0 / 60.0)
+			{
+				const FFootballerIntent Intent = Brain.Think(View, UJustFootballSettings::Get());
+				if (Intent.Skill != ESkill::None && Before == ESkill::None)
+				{
+					Done.Add(Intent.Skill);
+					TestTrue("toward goal", Intent.Move.X < -0.3);
+				}
+				Before = Intent.Skill;
+			}
+			TestTrue("tries plenty", Done.Num() > 8);
+			TestTrue("a good few kinds", TSet<ESkill>(Done).Num() >= 4);
+			for (int32 Index = 1; Index < Done.Num(); ++Index)
+			{
+				TestTrue("something else each time", Done[Index] != Done[Index - 1]);
+			}
+		});
+
+		It("stands its ground against somebody with the ball, if it has the composure", [this]()
+		{
+			FBrainView View = OpenPlay();
+			View.Self.Feet = FVector(700, 0, 0);
+			View.Rival.Feet = FVector(400, 0, 0);
+			View.Ball.Position = FVector(458, 0, 18);
+			View.Possession = EFootballTeam::Home;
+			const auto Holds = [](const FFootballerIntent& Intent) { return Intent.bCloseControl; };
+
+			View.Skill.Composure = 1.f;
+			TestTrue("every time", EverDoes(View, 2.0, Holds));
+			View.Skill.Composure = 0.f;
+			TestFalse("never", EverDoes(View, 2.0, Holds));
+
+			View.Skill.Composure = 1.f;
+			View.Rival.Feet = FVector(-400, 0, 0);
+			View.Ball.Position = FVector(-342, 0, 18);
+			TestFalse("not until they are close", EverDoes(View, 2.0, Holds));
+		});
 	});
 
 	It("never asks to move faster than full tilt", [this]()

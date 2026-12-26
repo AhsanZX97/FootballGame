@@ -221,6 +221,12 @@ namespace OnlineTest
 				Link.GetLead(), Link.GetLastError(), Link.GetBallCorrections()));
 			TotalError += Link.GetLastError();
 			LongestLead = FMath::Max(LongestLead, Link.GetLead());
+			for (const EFootballTeam Team : {EFootballTeam::Home, EFootballTeam::Away})
+			{
+				const bool bNow = Match->GetPlayer(Team)->IsBallSafe();
+				Tricks[static_cast<int32>(Team)] += bNow && !bTricking[static_cast<int32>(Team)];
+				bTricking[static_cast<int32>(Team)] = bNow;
+			}
 		}
 
 		void Write() const
@@ -231,11 +237,16 @@ namespace OnlineTest
 		double GetAverageError() const { return Rows.IsEmpty() ? 0.0 : TotalError / Rows.Num(); }
 		double GetLongestLead() const { return LongestLead; }
 
+		/** How many tricks this screen showed. Both should show about the same. */
+		FString DescribeTricks() const { return FString::Printf(TEXT("TRICKS home %d away %d"), Tricks[0], Tricks[1]); }
+
 	private:
 		FString Name;
 		TArray<FString> Rows;
 		double TotalError = 0.0;
 		double LongestLead = 0.0;
+		int32 Tricks[2] = {0, 0};
+		bool bTricking[2] = {false, false};
 	};
 
 	/** What a test does, one step after another. */
@@ -347,6 +358,7 @@ bool FOnlineHostTest::RunTest(const FString&)
 	{
 		Recorder->Write();
 		CheckPay(*this, Coins);
+		AddInfo(Recorder->DescribeTricks());
 		AddInfo(FString::Printf(TEXT("SCORE %d-%d"), FindMatch()->GetRules().GetScore(EFootballTeam::Home), FindMatch()->GetRules().GetScore(EFootballTeam::Away)));
 		Capture(TEXT("online_host_finish"));
 	}, 1.5f);
@@ -499,6 +511,7 @@ bool FOnlineJoinTest::RunTest(const FString&)
 		Recorder->Write();
 		CheckPay(*this, Coins);
 		const FMatchRules& Rules = FindMatch()->GetRules();
+		AddInfo(Recorder->DescribeTricks());
 		AddInfo(FString::Printf(TEXT("SCORE %d-%d. On average %.1f cm out, at most %.0f ms behind"), Rules.GetScore(EFootballTeam::Home), Rules.GetScore(EFootballTeam::Away),
 			Recorder->GetAverageError(), Recorder->GetLongestLead() * 1000.0));
 		const bool bWon = Rules.GetScore(EFootballTeam::Away) > Rules.GetScore(EFootballTeam::Home);

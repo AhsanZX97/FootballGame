@@ -1,5 +1,6 @@
 #include "Ball/BallPhysics.h"
 #include "Misc/AutomationTest.h"
+#include "Player/SkillMoves.h"
 #include "Player/ThumbPlay.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -463,22 +464,22 @@ void FThumbPlaySpec::Define()
 		});
 	});
 
-	Describe("tricks", [this]()
+	Describe("flicks", [this]()
 	{
-		/** Where the ball is flicked to, and whether it was a tap. */
+		/** Where the ball is flicked to by keeping hold of the small button. */
 		const auto Flick = [this](const FBrainView& Start) -> TOptional<FVector>
 		{
 			FThumbPlay Thumbs;
 			FBrainView View = Start;
 			bool bHeld = false;
-			for (double Time = 0.0; Time < 0.2; Time += Frame, View.Now += Frame)
+			for (double Time = 0.0; Time < 1.0; Time += Frame, View.Now += Frame)
 			{
-				const FFootballerIntent Intent = Thumbs.Think(View, Time == 0.0 ? Holding(EThumbButton::Second) : FThumbReading(), FVector2D::ZeroVector, Settings());
-				if (bHeld && !Intent.bFlickHeld)
+				const FFootballerIntent Intent = Thumbs.Think(View, Holding(EThumbButton::Second), FVector2D::ZeroVector, Settings());
+				if (bHeld && Intent.Skill == ESkill::None)
 				{
 					return Intent.AimPoint;
 				}
-				bHeld = Intent.bFlickHeld;
+				bHeld = Intent.Skill == ESkill::Flick;
 			}
 			return {};
 		};
@@ -493,7 +494,7 @@ void FThumbPlaySpec::Define()
 		It("goes over a rival in the way and lands behind them", [this, Flick]()
 		{
 			FBrainView View = OnTheBall();
-			View.Rival.Feet = FVector(260, 0, 0);
+			View.Rival.Feet = FVector(380, 0, 0);
 			const TOptional<FVector> At = Flick(View);
 			TestTrue("beyond them", At.IsSet() && At->X > View.Rival.Feet.X + 120.0);
 		});
@@ -516,6 +517,131 @@ void FThumbPlaySpec::Define()
 			{
 				View.Ball.Velocity = BallPhysics::SolveLaunch(View.Ball, FVector(At->X, At->Y, 18.0), Settings().Touch.FlickHighTime, View.BallTuning);
 				TestTrue("smash", MainFor(View) == EThumbMove::Smash);
+			}
+		});
+	});
+
+	Describe("tricks", [this]()
+	{
+		const FVector2D Forward(1.0, 0.0);
+		const FVector2D Back(-1.0, 0.0);
+
+		const auto FaceToFace = [this]()
+		{
+			FBrainView View = OnTheBall();
+			View.Rival.Feet = FVector(200, 0, 0);
+			return View;
+		};
+
+		/** Taps the small button, and says what it asked for. */
+		const auto Tap = [this](FThumbPlay& Thumbs, FBrainView& View, const FVector2D& Stick)
+		{
+			const FFootballerIntent Intent = Thumbs.Think(View, Holding(EThumbButton::Second), Stick, Settings());
+			for (int32 Later = 0; Later < 30; ++Later)
+			{
+				View.Now += Frame;
+				Thumbs.Think(View, FThumbReading(), Stick, Settings());
+			}
+			return Intent;
+		};
+
+		It("always offers a proper one, wherever the rival is", [this, Forward, FaceToFace, Tap]()
+		{
+			FBrainView Chased = OnTheBall();
+			Chased.Rival.Feet = FVector(-200, 0, 0);
+			for (FBrainView View : {OnTheBall(), FaceToFace(), Chased})
+			{
+				FThumbPlay Thumbs;
+				for (int32 Time = 0; Time < 4; ++Time)
+				{
+					Thumbs.Think(View, FThumbReading(), Forward, Settings());
+					TestTrue("on the button", Skills::IsGroundMove(Thumbs.GetTrick()));
+					TestTrue("and when it is tapped", Skills::IsGroundMove(Tap(Thumbs, View, Forward).Skill));
+				}
+			}
+		});
+
+		It("lifts the ball only if the button is still held once the trick is over", [this, Forward]()
+		{
+			const auto Flicks = [this, Forward](double HoldTime)
+			{
+				FThumbPlay Thumbs;
+				FBrainView View = OnTheBall();
+				double FlickedAt = -1.0;
+				for (double Time = 0.0; Time < 1.5; Time += Frame, View.Now += Frame)
+				{
+					const FThumbReading Reading = Time < HoldTime ? Holding(EThumbButton::Second) : FThumbReading();
+					if (Thumbs.Think(View, Reading, Forward, Settings()).Skill == ESkill::Flick && FlickedAt < 0.0)
+					{
+						FlickedAt = Time;
+					}
+				}
+				return FlickedAt;
+			};
+			TestTrue("not for a slow tap", Flicks(0.4) < 0.0);
+			TestTrue("after the longest of them", Flicks(1.4) > Settings().Skills.RouletteTime);
+		});
+
+		It("does what the button said it would, once", [this, Forward, FaceToFace]()
+		{
+			FThumbPlay Thumbs;
+			FBrainView View = FaceToFace();
+			Thumbs.Think(View, FThumbReading(), Forward, Settings());
+			const ESkill Promised = Thumbs.GetTrick();
+			const FFootballerIntent Intent = Thumbs.Think(View, Holding(EThumbButton::Second), Forward, Settings());
+			TestEqual("that trick", Intent.Skill, Promised);
+			TestTrue("toward the goal", Intent.Move.X > 0.9);
+			for (int32 Later = 0; Later < 24; ++Later)
+			{
+				View.Now += Frame;
+				TestEqual("no more until the next press", Thumbs.Think(View, Holding(EThumbButton::Second), Forward, Settings()).Skill, ESkill::None);
+			}
+		});
+
+		It("has a different one for them every time", [this, Forward, FaceToFace, Tap]()
+		{
+			FThumbPlay Thumbs;
+			FBrainView View = FaceToFace();
+			TSet<ESkill> Seen;
+			for (int32 Time = 0; Time < 3; ++Time)
+			{
+				Seen.Add(Tap(Thumbs, View, Forward).Skill);
+			}
+			TestEqual("three in a row", Seen.Num(), 3);
+		});
+
+		It("goes the way the stick points, and toward goal if it is let go", [this, FaceToFace, Tap]()
+		{
+			FBrainView View = FaceToFace();
+			FThumbPlay Thumbs;
+			TestTrue("to the side", Tap(Thumbs, View, FVector2D(0, 1)).Move.Y > 0.9);
+			TestTrue("toward goal", Tap(Thumbs, View, FVector2D::ZeroVector).Move.X > 0.9);
+		});
+
+		It("drags the ball back when they pull away", [this, Back, FaceToFace, Tap]()
+		{
+			FBrainView View = FaceToFace();
+			FThumbPlay Thumbs;
+			const FFootballerIntent Intent = Tap(Thumbs, View, Back);
+			TestEqual("drag-back", Intent.Skill, ESkill::DragBack);
+			TestTrue("that way", Intent.Move.X < -0.9);
+		});
+
+		It("pulls out of a shot that is being held, and does not take it after all", [this, Forward]()
+		{
+			FThumbPlay Thumbs;
+			FBrainView View = OnTheBall();
+			FThumbReading Both = Holding(EThumbButton::Main);
+			TestTrue("winding up", Thumbs.Think(View, Both, Forward, Settings()).bStrikeHeld);
+			Thumbs.Think(View, Both, Forward, Settings());
+			TestEqual("the button says so", Thumbs.GetTrick(), ESkill::FakeShot);
+
+			Both.Hold(EThumbButton::Second);
+			TestEqual("fakes", Thumbs.Think(View, Both, Forward, Settings()).Skill, ESkill::FakeShot);
+			for (int32 Later = 0; Later < 30; ++Later)
+			{
+				View.Now += Frame;
+				TestFalse("no shot", Thumbs.Think(View, Both, Forward, Settings()).bStrikeHeld);
 			}
 		});
 	});

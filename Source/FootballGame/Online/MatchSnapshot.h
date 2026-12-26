@@ -49,6 +49,7 @@ struct FFootballerSnapshot
 	UPROPERTY() bool bAirborne = false;
 	UPROPERTY() bool bStumbling = false;
 	UPROPERTY() bool bDribbling = false;
+	UPROPERTY() bool bBallSafe = false;
 	UPROPERTY() bool bPullingBall = false;
 	UPROPERTY() bool bCloseControl = false;
 

@@ -40,7 +40,7 @@ UFootballInput* UFootballInput::Create(UObject* Outer)
 
 	const EInputActionValueType Button = EInputActionValueType::Boolean;
 	Input->Strike = AddAction(TEXT("Strike"), Button, {EKeys::LeftMouseButton});
-	Input->Flick = AddAction(TEXT("Flick"), Button, {EKeys::E});
+	Input->Skill = AddAction(TEXT("Skill"), Button, {EKeys::E});
 	Input->Jump = AddAction(TEXT("Jump"), Button, {EKeys::SpaceBar});
 	Input->Lunge = AddAction(TEXT("Lunge"), Button, {EKeys::RightMouseButton});
 	Input->Sprint = AddAction(TEXT("Sprint"), Button, {EKeys::LeftControl});

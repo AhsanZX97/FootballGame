@@ -64,7 +64,7 @@ private:
 	{
 		None,
 		Shoot,
-		Flick,
+		Trick,
 		Poke,
 		Lunge
 	};
@@ -88,13 +88,19 @@ private:
 	bool WantsPowerUp(const FBrainView& View, bool bOnBall, const UJustFootballSettings& Settings) const;
 
 	void StartPlay(EPlay NewPlay, const FVector& Aim, double HoldTime, double Now);
+
+	/** Takes on the rival with a different trick from last time. */
+	void StartTrick(const FBrainView& View, const FVector2D& ToGoal);
 	void ContinuePlay(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
 	FVector PickShotTarget(const FBrainView& View, const UJustFootballSettings& Settings);
 
 	FRandomStream Random;
 	EPlay Play = EPlay::None;
 	FVector PlayAim = FVector::ZeroVector;
+
+	/** The move keys held as a strike is let go or a trick starts. */
 	FVector2D PlayTilt = FVector2D::ZeroVector;
+	ESkill PlaySkill = ESkill::None;
 	double PlayEnds = 0.0;
 
 	/** Until then the move keys only shape the strike just released. */
@@ -102,6 +108,12 @@ private:
 	double NextDecision = 0.0;
 	double ShotSeenAt = -1.0;
 	double DizzySince = -1.0;
+
+	/** Running the wrong way on purpose, to go the right way. */
+	bool bCoping = false;
+
+	/** Standing its ground, where it is hard to fool. */
+	bool bHolding = false;
 
 	/** Waiting for the ice to melt, to get a tackle in. */
 	bool bPouncing = false;

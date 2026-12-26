@@ -46,6 +46,9 @@ public:
 	EThumbMove GetMain() const { return Main; }
 	EThumbMove GetSecond() const { return Second; }
 
+	/** Which trick the small button would do, while it does tricks. */
+	ESkill GetTrick() const { return NextTrick; }
+
 	bool IsSmashing() const { return Doing == EThumbMove::Smash; }
 
 	/** The best moment to leap at a ball in the air. Unset if it cannot be reached. */
@@ -55,8 +58,8 @@ public:
 	static bool CanLunge(const FBrainPlayer& Self, const UJustFootballSettings& Settings);
 
 private:
-	void ReadMoment(const FBrainView& View, const UJustFootballSettings& Settings);
-	void Start(EThumbMove Move, const FBrainView& View, const UJustFootballSettings& Settings);
+	void ReadMoment(const FBrainView& View, const FVector2D& Stick, const UJustFootballSettings& Settings);
+	void Start(EThumbMove Move, const FBrainView& View, const FVector2D& Stick, const UJustFootballSettings& Settings);
 	void Stop();
 
 	/** Lets go of the button, which is what plays the ball, and holds the aim while the foot swings. */
@@ -66,12 +69,17 @@ private:
 	void Smash(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
 	void Tackle(const FBrainView& View, bool bHeld, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
 	void Save(const FBrainView& View, bool bHeld, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
-	void Trick(const FBrainView& View, FFootballerIntent& Intent);
+	void Trick(const FBrainView& View, bool bHeld, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
 	void Jump(bool bHeld, FFootballerIntent& Intent);
 
 	/** The corner away from the rival, or wherever in the goal the thumb is pointing. */
 	void Aim(const FBrainView& View, const FThumbReading& Thumbs, const UJustFootballSettings& Settings);
-	static FVector PickTrick(const FBrainView& View, const UJustFootballSettings& Settings);
+
+	/** The trick for the moment, which is always one on the ground. Stick is where they are running, in world space. */
+	ESkill PickTrick(const FBrainView& View, const FVector2D& Stick, const UJustFootballSettings& Settings) const;
+
+	/** Where to flick the ball: over the rival, or up in front to be smashed. */
+	static FVector PickFlick(const FBrainView& View, const UJustFootballSettings& Settings);
 
 	/** Bends a run toward something worth running to. */
 	static FVector2D Steer(const FBrainView& View, const FVector2D& Move, const UJustFootballSettings& Settings);
@@ -99,6 +107,15 @@ private:
 
 	FSmashPlan Plan;
 	bool bLeapt = false;
+
+	ESkill NextTrick = ESkill::StepOver;
+
+	/** The one being done, where a flick goes, and the way to come out of the others. */
+	ESkill Tricking = ESkill::None;
 	FVector TrickAim = FVector::ZeroVector;
-	bool bFlicking = false;
+	FVector2D TrickWay = FVector2D::ZeroVector;
+	bool bAsked = false;
+
+	/** Moves on to a different way past each time, as nobody falls for the same one twice in a row. */
+	int32 TimesPast = 0;
 };

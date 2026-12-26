@@ -105,7 +105,9 @@ END_DEFINE_SPEC(FFootballerClipsSpec)
 void FFootballerClipsSpec::Define()
 {
 	const TArray<EAvatarAction> Moves = {EAvatarAction::Kick, EAvatarAction::Pass, EAvatarAction::Volley, EAvatarAction::Header, EAvatarAction::BicycleKick,
-		EAvatarAction::Flick, EAvatarAction::Slide, EAvatarAction::Dive, EAvatarAction::Stumble, EAvatarAction::Celebrate, EAvatarAction::Despair};
+		EAvatarAction::Flick, EAvatarAction::Slide, EAvatarAction::Dive, EAvatarAction::Stumble, EAvatarAction::StepOver,
+		EAvatarAction::Elastico, EAvatarAction::BallRoll, EAvatarAction::DragBack, EAvatarAction::Roulette, EAvatarAction::FakeShot, EAvatarAction::Celebrate,
+		EAvatarAction::Despair};
 
 	It("has a body that fits the space the rules give it", [this]()
 	{
@@ -166,6 +168,48 @@ void FFootballerClipsSpec::Define()
 				TestTrue(FString::Printf(TEXT("%s reaches out: %.0f cm"), *Clip->GetName(), Reach), Reach > 12.0);
 			}
 		}
+	});
+
+	It("takes as long over a trick as the player does", [this]()
+	{
+		/** It blends back into running at the end. */
+		constexpr double Blend = 0.14;
+		const FSkillTuning Tuning;
+		const TPair<EAvatarAction, float> Tricks[] = {{EAvatarAction::StepOver, Tuning.StepOverTime}, {EAvatarAction::Elastico, Tuning.ElasticoTime},
+			{EAvatarAction::BallRoll, Tuning.BallRollTime}, {EAvatarAction::DragBack, Tuning.DragBackTime}, {EAvatarAction::Roulette, Tuning.RouletteTime},
+			{EAvatarAction::FakeShot, Tuning.FakeShotTime}};
+		for (const TPair<EAvatarAction, float>& Trick : Tricks)
+		{
+			TestTrue("one of them", FootballerClips::IsTrick(Trick.Key));
+			if (const UAnimSequence* Clip = FootballerClips::Load(FootballerClips::ForAction(Trick.Key, DribbleFoot::Right)))
+			{
+				TestEqual(Clip->GetName(), Clip->GetPlayLength() - Blend, static_cast<double>(Trick.Value), 0.08);
+			}
+		}
+	});
+
+	It("spins right round in a roulette, and ends up facing forward", [this]()
+	{
+		const UAnimSequence* Clip = FootballerClips::Load(FootballerClips::ForAction(EAvatarAction::Roulette, DribbleFoot::Right));
+		if (!TestNotNull("clip", Clip))
+		{
+			return;
+		}
+		const auto Facing = [Clip](double Time)
+		{
+			// The model faces +Y, so its left hip is toward +X.
+			const FVector Across = BoneAt(*Clip, FName("thigh_l"), Time) - BoneAt(*Clip, FName("thigh_r"), Time);
+			return FMath::RadiansToDegrees(FMath::Atan2(Across.Y, Across.X));
+		};
+		double Before = Facing(0.0);
+		double Turned = 0.0;
+		for (double Time = 0.02; Time <= Clip->GetPlayLength(); Time += 0.02)
+		{
+			const double Now = Facing(Time);
+			Turned += FMath::FindDeltaAngleDegrees(Before, Now);
+			Before = Now;
+		}
+		TestTrue(FString::Printf(TEXT("a full turn: %.0f degrees"), Turned), FMath::Abs(FMath::Abs(Turned) - 360.0) < 30.0);
 	});
 
 	It("turns upside down for a bicycle kick", [this]()

@@ -69,6 +69,7 @@ void AFootballMatch::StartPlay()
 	{
 		Player->OnSuperJump.AddUObject(this, &AFootballMatch::OnSuperJump);
 		Player->OnTrampled.AddUObject(this, &AFootballMatch::OnTrampled);
+		Player->OnFooled.AddUObject(this, &AFootballMatch::OnFooled);
 	}
 
 	AFootballPlayerController* Human = Cast<AFootballPlayerController>(GetWorld()->GetFirstPlayerController());
@@ -522,6 +523,16 @@ void AFootballMatch::OnTrampled(AFootballer* Trampler, AFootballer* Victim)
 	State->Show(FMatchCue::MakePopup(LOCTEXT("Flattened", "FLATTENED!"), Colour, Victim->GetActorLocation() + FVector(0.0, 0.0, 90.0)));
 	State->Show(FMatchCue::MakeSound(EMatchSound::Kick, 1.0, 0.55));
 	State->Show(FMatchCue::MakeShake(0.7));
+}
+
+void AFootballMatch::OnFooled(AFootballer* Attacker, AFootballer* Victim, ESkill Skill)
+{
+	if (GetRules().GetPhase() == EMatchPhase::Playing)
+	{
+		UE_LOG(LogJustFootball, Verbose, TEXT("%.2fs %s fell for %s at %s"), GetRules().GetPhaseTime(), *UEnum::GetValueAsString(Victim->GetTeam()),
+			*UEnum::GetValueAsString(Skill), *Victim->GetFeet().ToCompactString());
+		AddStyle(Attacker->GetTeam(), {Football::StyleMoveFor(Skill)});
+	}
 }
 
 void AFootballMatch::OnGoal(EFootballTeam Scorer)

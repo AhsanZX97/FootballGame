@@ -213,11 +213,9 @@ void AMatchBall::Strike(AFootballer* Player, const FTouchResult& Touch)
 	OnTouched.Broadcast(Event);
 }
 
-void AMatchBall::Dribble(AFootballer* Player, const FVector& Goal, double Grip, double DeltaTime)
+void AMatchBall::Dribble(AFootballer* Player, const FVector& Goal, double Grip, double DeltaTime, double Rate)
 {
-	constexpr double PullRate = 9.0;
-
-	const FVector Wanted = Player->GetVelocity() + (Goal - State.Position) * PullRate;
+	const FVector Wanted = Player->GetVelocity() + (Goal - State.Position) * Rate;
 	const FVector Change = FVector(Wanted - State.Velocity) * FVector(1.0, 1.0, 0.0);
 	State.Velocity += Change.GetClampedToMaxSize(Grip * DeltaTime);
 	State.Spin = FVector::ZeroVector;
@@ -317,7 +315,8 @@ void AMatchBall::CollideWithPlayers()
 		}
 		const bool bOwnBall = LastToucher == Player && (TimeSinceKick < OwnKickGrace || Player->IsDribbling() || Player->IsSliding() || State.bOnFire);
 		const bool bJustBeaten = Beaten == Player && BeatenTime < BeatenGrace;
-		if (bOwnBall || bJustBeaten)
+		const bool bSafe = LastToucher != Player && LastToucher.IsValid() && LastToucher->IsBallSafe();
+		if (bOwnBall || bJustBeaten || bSafe)
 		{
 			continue;
 		}

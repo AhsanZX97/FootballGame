@@ -112,18 +112,20 @@ FFootballerIntent FThumbPlay::Think(const FBrainView& View, const FThumbReading&
 	{
 		Stop();
 	}
-	ReadMoment(View, Settings);
+	ReadMoment(View, Move, Settings);
 	if (!View.Self.bBusy)
 	{
+		// The other button pulls out of a shot, as long as there is a ball to trick somebody with.
+		const bool bCanFake = Doing == EThumbMove::Shoot && Second == EThumbMove::Trick;
 		if (bMainWaiting)
 		{
 			bMainWaiting = false;
-			Start(Main, View, Settings);
+			Start(Main, View, Move, Settings);
 		}
-		else if (bSecondWaiting && !Doing.IsSet())
+		else if (bSecondWaiting && (!Doing.IsSet() || bCanFake))
 		{
 			bSecondWaiting = false;
-			Start(Second, View, Settings);
+			Start(Second, View, Move, Settings);
 		}
 	}
 	Aim(View, Thumbs, Settings);
@@ -141,7 +143,7 @@ FFootballerIntent FThumbPlay::Think(const FBrainView& View, const FThumbReading&
 		case EThumbMove::Smash: Smash(View, Settings, Intent); break;
 		case EThumbMove::Tackle: Tackle(View, bMainHeld, Settings, Intent); break;
 		case EThumbMove::Save: Save(View, bMainHeld, Settings, Intent); break;
-		case EThumbMove::Trick: Trick(View, Intent); break;
+		case EThumbMove::Trick: Trick(View, bSecondHeld, Settings, Intent); break;
 		case EThumbMove::Jump: Jump(bSecondHeld, Intent); break;
 		}
 	}
@@ -170,7 +172,7 @@ FFootballerIntent FThumbPlay::Think(const FBrainView& View, const FThumbReading&
 	return Intent;
 }
 
-void FThumbPlay::ReadMoment(const FBrainView& View, const UJustFootballSettings& Settings)
+void FThumbPlay::ReadMoment(const FBrainView& View, const FVector2D& Stick, const UJustFootballSettings& Settings)
 {
 	const bool bSecondBusy = Doing == EThumbMove::Trick || Doing == EThumbMove::Jump;
 	if (!Doing.IsSet() || bSecondBusy)
@@ -192,10 +194,11 @@ void FThumbPlay::ReadMoment(const FBrainView& View, const UJustFootballSettings&
 	if (!bSecondBusy)
 	{
 		Second = HasBall(View) ? EThumbMove::Trick : EThumbMove::Jump;
+		NextTrick = PickTrick(View, Stick, Settings);
 	}
 }
 
-void FThumbPlay::Start(EThumbMove Move, const FBrainView& View, const UJustFootballSettings& Settings)
+void FThumbPlay::Start(EThumbMove Move, const FBrainView& View, const FVector2D& Stick, const UJustFootballSettings& Settings)
 {
 	Stop();
 	Doing = Move;
@@ -207,7 +210,9 @@ void FThumbPlay::Start(EThumbMove Move, const FBrainView& View, const UJustFootb
 	}
 	else if (Move == EThumbMove::Trick)
 	{
-		TrickAim = PickTrick(View, Settings);
+		Tricking = NextTrick;
+		TrickWay = Stick.IsNearlyZero() ? ToGoal(View, Settings) : Stick.GetSafeNormal();
+		++TimesPast;
 	}
 }
 
@@ -216,7 +221,7 @@ void FThumbPlay::Stop()
 	Doing.Reset();
 	bOwnAim = false;
 	bLeapt = false;
-	bFlicking = false;
+	bAsked = false;
 }
 
 void FThumbPlay::LetFly(const FBrainView& View, const FVector& At)
@@ -435,7 +440,29 @@ void FThumbPlay::Save(const FBrainView& View, bool bHeld, const UJustFootballSet
 	}
 }
 
-FVector FThumbPlay::PickTrick(const FBrainView& View, const UJustFootballSettings& Settings)
+ESkill FThumbPlay::PickTrick(const FBrainView& View, const FVector2D& Stick, const UJustFootballSettings& Settings) const
+{
+	/** Close enough to pull the ball away from, and in front rather than chasing. As the cosine of the angle off the goal. */
+	constexpr double FaceToFace = 300.0;
+	constexpr double InFront = -0.2;
+	constexpr double PullingBack = -0.5;
+	constexpr ESkill WaysPast[] = {ESkill::StepOver, ESkill::Roulette, ESkill::Elastico};
+
+	if (Doing == EThumbMove::Shoot)
+	{
+		return ESkill::FakeShot;
+	}
+	const FVector2D Forward = ToGoal(View, Settings);
+	const FVector2D Gap(View.Rival.Feet - View.Self.Feet);
+	const bool bFacingThem = Gap.Size() < FaceToFace && FVector2D::DotProduct(Gap.GetSafeNormal(), Forward) > InFront;
+	if (bFacingThem && FVector2D::DotProduct(Stick, Forward) < PullingBack)
+	{
+		return ESkill::DragBack;
+	}
+	return WaysPast[TimesPast % UE_ARRAY_COUNT(WaysPast)];
+}
+
+FVector FThumbPlay::PickFlick(const FBrainView& View, const UJustFootballSettings& Settings)
 {
 	constexpr double RivalRange = 450.0;
 	constexpr double RivalWidth = 170.0;
@@ -457,16 +484,34 @@ FVector FThumbPlay::PickTrick(const FBrainView& View, const UJustFootballSetting
 	return FVector(FMath::Clamp(At.X, -Length, Length), FMath::Clamp(At.Y, -Width, Width), 0.0);
 }
 
-void FThumbPlay::Trick(const FBrainView& View, FFootballerIntent& Intent)
+void FThumbPlay::Trick(const FBrainView& View, bool bHeld, const UJustFootballSettings& Settings, FFootballerIntent& Intent)
 {
-	Intent.AimPoint = TrickAim;
-	if (bFlicking)
+	/** Longer than any of the tricks, so that the ball is lifted out of the end of one. */
+	constexpr double HoldToLift = 0.65;
+
+	if (!bAsked)
 	{
-		LetFly(View, TrickAim);
-		return;
+		// At once, as they are nearly always after the trick itself.
+		bAsked = true;
+		Intent.Skill = Tricking;
+		Intent.Move = TrickWay;
 	}
-	Intent.bFlickHeld = true;
-	bFlicking = true;
+	else if (Tricking == ESkill::Flick)
+	{
+		// It leaves as its button is let go.
+		LetFly(View, TrickAim);
+	}
+	else if (!bHeld || Tricking == ESkill::FakeShot || !HasBall(View))
+	{
+		Stop();
+	}
+	else if (View.Now - HeldAt >= HoldToLift)
+	{
+		Tricking = ESkill::Flick;
+		TrickAim = PickFlick(View, Settings);
+		Intent.Skill = Tricking;
+		Intent.AimPoint = TrickAim;
+	}
 }
 
 void FThumbPlay::Jump(bool bHeld, FFootballerIntent& Intent)

@@ -17,6 +17,12 @@ enum class EAvatarAction : uint8
 	Slide,
 	Dive,
 	Stumble,
+	StepOver,
+	Elastico,
+	BallRoll,
+	DragBack,
+	Roulette,
+	FakeShot,
 	Celebrate,
 	Despair
 };
@@ -26,6 +32,9 @@ namespace FootballerClips
 {
 	/** Every clip that is not a one-off move. */
 	FOOTBALLGAME_API TConstArrayView<FName> Stances();
+
+	/** One of the tricks on the ground, which is an ESkill too. */
+	inline bool IsTrick(EAvatarAction Action) { return Action >= EAvatarAction::StepOver && Action <= EAvatarAction::FakeShot; }
 
 	/** The clip for a move made with the given foot: DribbleFoot::Left or DribbleFoot::Right. */
 	FOOTBALLGAME_API FName ForAction(EAvatarAction Action, double Foot);

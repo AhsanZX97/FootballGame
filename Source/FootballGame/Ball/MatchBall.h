@@ -53,8 +53,8 @@ public:
 	/** A deliberate touch: the ball leaves with the solved velocity and spin. */
 	void Strike(AFootballer* Player, const FTouchResult& Touch);
 
-	/** Gently herds the ball toward Goal at up to Grip cm/s^2. */
-	void Dribble(AFootballer* Player, const FVector& Goal, double Grip, double DeltaTime);
+	/** Gently herds the ball toward Goal at up to Grip cm/s^2. The higher Rate is, the harder it hurries when it is a way off. */
+	void Dribble(AFootballer* Player, const FVector& Goal, double Grip, double DeltaTime, double Rate = 9.0);
 
 	/** Draws the ball toward a point, for a player with a magnet. */
 	void Attract(const FVector& Point, double Pull, double TopSpeed, double DeltaTime);

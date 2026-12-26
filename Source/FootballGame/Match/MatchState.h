@@ -157,6 +157,7 @@ private:
 	UFUNCTION() void OnRep_People();
 	UFUNCTION() void OnRep_Venue();
 
+	void OnSkill(AFootballer* Player);
 	void OnBallBounced(const FBallStep& Step);
 	void OnOwnTouch(const FBallTouch& Touch);
 

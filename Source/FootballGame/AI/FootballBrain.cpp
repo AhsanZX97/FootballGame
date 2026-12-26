@@ -73,6 +73,8 @@ void FFootballBrain::Reset()
 	SetAt = -1.0;
 	DizzySince = -1.0;
 	bPouncing = false;
+	bCoping = false;
+	bHolding = false;
 }
 
 FFootballerIntent FFootballBrain::Think(const FBrainView& View, const UJustFootballSettings& Settings)
@@ -167,9 +169,7 @@ FFootballerIntent FFootballBrain::Attack(const FBrainView& View, const FVector& 
 	}
 	else if (bBlocked && bFlair && RivalDistance < 300.0)
 	{
-		// Over the top and run on to it.
-		const FVector Beyond = View.Rival.Feet + FVector(ToGoal, 0.0) * 260.0;
-		StartPlay(EPlay::Flick, Beyond, TapHold, View.Now);
+		StartTrick(View, ToGoal);
 	}
 	else if (bBlocked && bFlair && Range < View.Skill.ShootingRange)
 	{
@@ -186,6 +186,9 @@ FFootballerIntent FFootballBrain::Attack(const FBrainView& View, const FVector& 
 
 FFootballerIntent FFootballBrain::Defend(const FBrainView& View, const UJustFootballSettings& Settings)
 {
+	/** Anybody this close with the ball might be about to take them on. */
+	constexpr double TakenOn = 330.0;
+
 	const FVector Home = OwnGoal(View.Team, Settings.Arena);
 	const FVector& Ball = View.Ball.Position;
 	const double BallToGoal = FVector::Dist2D(Ball, Home);
@@ -201,13 +204,16 @@ FFootballerIntent FFootballBrain::Defend(const FBrainView& View, const UJustFoot
 	Intent.Move = SpotDistance > 25.0 ? DirectionTo(View.Self.Feet, Spot) : FVector2D::ZeroVector;
 	Intent.bSprint = SpotDistance > 220.0 && View.Self.Stamina > 15.0;
 
+	const bool bGoalSide = FVector::Dist2D(View.Self.Feet, Home) < BallToGoal;
+	Intent.bCloseControl = bHolding && bGoalSide && BallDistance < TakenOn;
+
 	if (Play != EPlay::None || View.Self.bBusy || View.Now < NextDecision)
 	{
 		return Intent;
 	}
 	NextDecision = View.Now + View.Skill.ReactionTime + Random.FRandRange(0.0, 0.2);
+	bHolding = Random.FRand() < View.Skill.Composure;
 
-	const bool bGoalSide = FVector::Dist2D(View.Self.Feet, Home) < BallToGoal;
 	const bool bPounce = bPouncing && BallDistance < 300.0;
 	bPouncing = false;
 	if (bPounce)
@@ -253,10 +259,12 @@ void FFootballBrain::CopeWithDizziness(const FBrainView& View, FFootballerIntent
 	if (!View.Self.bDizzy)
 	{
 		DizzySince = -1.0;
+		bCoping = false;
 		return;
 	}
 	DizzySince = DizzySince < 0.0 ? View.Now : DizzySince;
-	if (View.Now - DizzySince >= View.Skill.DizzyLag)
+	bCoping = View.Now - DizzySince >= View.Skill.DizzyLag;
+	if (bCoping)
 	{
 		Intent.Move = -Intent.Move;
 	}
@@ -375,6 +383,23 @@ void FFootballBrain::StartPlay(EPlay NewPlay, const FVector& Aim, double HoldTim
 	PlayEnds = Now + HoldTime;
 }
 
+void FFootballBrain::StartTrick(const FBrainView& View, const FVector2D& ToGoal)
+{
+	constexpr ESkill Repertoire[] = {ESkill::Flick, ESkill::StepOver, ESkill::Elastico, ESkill::Roulette, ESkill::FakeShot};
+	constexpr double RunOnTo = 260.0;
+
+	ESkill Chosen = PlaySkill;
+	while (Chosen == PlaySkill)
+	{
+		Chosen = Repertoire[Random.RandHelper(UE_ARRAY_COUNT(Repertoire))];
+	}
+	PlaySkill = Chosen;
+
+	// A flick goes over the top, to be run on to.
+	StartPlay(EPlay::Trick, View.Rival.Feet + FVector(ToGoal, 0.0) * RunOnTo, TapHold, View.Now);
+	PlayTilt = Chosen == ESkill::Roulette ? ToGoal : (ToGoal + FVector2D(-ToGoal.Y, ToGoal.X) * WeaveSign).GetSafeNormal();
+}
+
 void FFootballBrain::ContinuePlay(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent)
 {
 	constexpr double FollowThrough = 0.12;
@@ -404,7 +429,11 @@ void FFootballBrain::ContinuePlay(const FBrainView& View, const UJustFootballSet
 	}
 
 	Intent.bStrikeHeld = Play == EPlay::Shoot || Play == EPlay::Poke;
-	Intent.bFlickHeld = Play == EPlay::Flick;
+	if (Play == EPlay::Trick)
+	{
+		Intent.Skill = PlaySkill;
+		Intent.Move = bCoping ? -PlayTilt : PlayTilt;
+	}
 	Intent.bLungeHeld = Play == EPlay::Lunge;
 }
 

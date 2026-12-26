@@ -7,6 +7,7 @@
 #include "Match/PowerUps.h"
 #include "Online/PastMoments.h"
 #include "Player/ChargeMeter.h"
+#include "Player/SkillMoves.h"
 #include "Player/TouchSolver.h"
 #include "Footballer.generated.h"
 
@@ -19,6 +20,8 @@ enum class EAvatarAction : uint8;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnSuperJump, AFootballer*);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnTrampled, AFootballer* /*Trampler*/, AFootballer* /*Victim*/);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnFooled, AFootballer* /*Attacker*/, AFootballer* /*Victim*/, ESkill /*Skill*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnSkill, AFootballer*);
 
 /**
  * A player on the pitch. Does whatever its FFootballerIntent asks, whether that came from a
@@ -51,6 +54,15 @@ public:
 
 	/** Sent flying. False if they are encased in ice or have only just got up. */
 	bool KnockDown(const FVector& Launch);
+
+	/**
+	 * Sent the wrong way by a trick, and off balance for a moment. False if they are not having it: they are
+	 * standing their ground, or have fallen for that one too recently.
+	 */
+	bool FallFor(ESkill Skill);
+
+	/** Holding still or in close control, and so hard to fool. */
+	bool IsStandingFirm() const;
 	void Celebrate(bool bWon);
 
 	/** Turns their head to Point, or back to the ball if it is unset. */
@@ -83,6 +95,12 @@ public:
 	FBallBody GetBallBody() const;
 	bool IsDribbling() const { return bDribbling; }
 
+	/** In the middle of a trick, when nobody else can get a foot to the ball. */
+	bool IsBallSafe() const;
+
+	/** ESkill::None unless they are doing one on the ground. */
+	ESkill GetSkill() const { return Trick.IsSet() ? Trick->Move.Skill : ESkill::None; }
+
 	/** True while lunging, recovering, stumbling or frozen solid. */
 	bool IsBusy() const { return Lunge != ELunge::None || StumbleLeft > 0.0 || Powers.bIced; }
 	bool IsAirborne() const;
@@ -106,6 +124,10 @@ public:
 
 	FOnSuperJump OnSuperJump;
 	FOnTrampled OnTrampled;
+	FOnFooled OnFooled;
+
+	/** They have started a trick on the ground. Puppets say so as well. */
+	FOnSkill OnSkill;
 
 private:
 	enum class ELunge : uint8
@@ -123,6 +145,22 @@ private:
 		bool bFlick = false;
 	};
 
+	/** A trick on the ground, and how far they have got with it. */
+	struct FTrick
+	{
+		FSkillMove Move;
+		double Time = 0.0;
+
+		/** Straight out of another one, so the ball never comes free in between. */
+		bool bFollowsOn = false;
+
+		/** The rival was not behind them as it began, and so could see it. By the time it turns they may be level. */
+		bool bWatched = false;
+
+		/** The ball has gone the other way, so whoever was going to fall for it has. */
+		bool bTurned = false;
+	};
+
 	bool CanAct() const { return !bFrozen && !IsBusy(); }
 	const FChargeTuning& GetStrikeTuning() const;
 
@@ -130,6 +168,7 @@ private:
 	void TickStamina(double DeltaTime);
 	void TickMovement(double DeltaTime);
 	void TickJump(double DeltaTime);
+	void TickSkill(double DeltaTime);
 	void TickSwing(double DeltaTime);
 	void TickLunge(double DeltaTime);
 	void TickMagnet(double DeltaTime);
@@ -139,7 +178,8 @@ private:
 	void TickPuppet(double DeltaTime);
 
 	/** Acts out a move with whichever foot is nearer the ball. */
-	void ActOut(EAvatarAction Action);
+	void ActOut(EAvatarAction Action) { ActOut(Action, StrikingFoot()); }
+	void ActOut(EAvatarAction Action, double WithFoot);
 	double StrikingFoot() const;
 	bool HasBackToAim() const;
 
@@ -155,6 +195,17 @@ private:
 	bool IsBallInReach() const;
 	bool IsBallShielded() const;
 	void PlayBall(const FSwing& Swing);
+
+	bool CanStart(ESkill Skill) const;
+	void StartSkill(ESkill Skill);
+	void EndSkill();
+	void FoolRival();
+
+	/** The rival can see enough of the ball to be fooled by what they do with it. */
+	bool IsRivalWatching(const FVector& Front) const;
+
+	/** The side with more room on it, or the foot the ball is on if they are in the middle of the pitch. */
+	double FindOpenSide() const;
 
 	void StartLunge();
 	FVector FindLungePoint(double Speed, double Duration) const;
@@ -195,6 +246,21 @@ private:
 	double JumpHeld = 0.0;
 	TOptional<FSwing> Swing;
 
+	/** A fake shot uses up the button. It has to be let go before it winds up another. */
+	bool bStrikeSpent = false;
+
+	TOptional<FTrick> Trick;
+
+	/** One that has been asked for, and how much longer it can wait for the ball. */
+	ESkill SkillAsked = ESkill::None;
+	ESkill SkillWaiting = ESkill::None;
+	double SkillPatience = 0.0;
+	double SkillRest = 0.0;
+
+	/** When they last fell for each trick, and when one last put them off balance, in the world's time. */
+	TMap<ESkill, double> Fooled;
+	double FooledAt = -100.0;
+
 	ELunge Lunge = ELunge::None;
 	FVector LungeDirection = FVector::ForwardVector;
 	double LungeTime = 0.0;
@@ -212,6 +278,9 @@ private:
 
 	/** Shows what the host says, and does nothing of its own accord. */
 	bool bPuppet = false;
+
+	/** Whether the host says that the puppet is in the middle of a trick. */
+	bool bPuppetBallSafe = false;
 
 	/** Where the puppet really is. It is drawn gliding there. */
 	FVector PuppetFeet = FVector::ZeroVector;

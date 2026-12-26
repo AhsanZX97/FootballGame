@@ -14,8 +14,28 @@ FText Football::StyleMoveName(EStyleMove Move)
 	case EStyleMove::Header: return LOCTEXT("MoveHeader", "Header");
 	case EStyleMove::BicycleKick: return LOCTEXT("MoveBicycle", "Bicycle Kick");
 	case EStyleMove::Nutmeg: return LOCTEXT("MoveNutmeg", "Nutmeg");
+	case EStyleMove::StepOver: return LOCTEXT("MoveStepOver", "Step-over");
+	case EStyleMove::Elastico: return LOCTEXT("MoveElastico", "Elastico");
+	case EStyleMove::BallRoll: return LOCTEXT("MoveBallRoll", "Ball Roll");
+	case EStyleMove::DragBack: return LOCTEXT("MoveDragBack", "Drag-back");
+	case EStyleMove::Roulette: return LOCTEXT("MoveRoulette", "Roulette");
+	case EStyleMove::FakeShot: return LOCTEXT("MoveFakeShot", "Fake Shot");
 	}
 	return FText::GetEmpty();
+}
+
+EStyleMove Football::StyleMoveFor(ESkill Skill)
+{
+	switch (Skill)
+	{
+	case ESkill::StepOver: return EStyleMove::StepOver;
+	case ESkill::Elastico: return EStyleMove::Elastico;
+	case ESkill::BallRoll: return EStyleMove::BallRoll;
+	case ESkill::DragBack: return EStyleMove::DragBack;
+	case ESkill::Roulette: return EStyleMove::Roulette;
+	case ESkill::FakeShot: return EStyleMove::FakeShot;
+	default: return EStyleMove::Flick;
+	}
 }
 
 FText Football::TouchName(ETouchKind Kind)

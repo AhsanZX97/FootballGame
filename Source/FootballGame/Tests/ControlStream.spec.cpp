@@ -77,6 +77,22 @@ void FControlStreamSpec::Define()
 			TestEqual("caught up", Receiver.Get().Number, 4u);
 		});
 
+		It("sees every trick, even one straight after another", [this]()
+		{
+			const auto Trick = [](uint32 Number, ESkill Skill)
+			{
+				FControlFrame Made = Make(Number);
+				Made.Intent.Skill = Skill;
+				return Made;
+			};
+			Receiver.Receive({Make(1), Trick(2, ESkill::StepOver), Trick(3, ESkill::None), Trick(4, ESkill::Elastico), Trick(5, ESkill::None)});
+			for (const ESkill Expected : {ESkill::StepOver, ESkill::None, ESkill::Elastico, ESkill::None})
+			{
+				TestTrue("something new", Receiver.Next(Frame));
+				TestEqual("in turn", Receiver.Get().Intent.Skill, Expected);
+			}
+		});
+
 		It("ignores repeats and anything that arrives late", [this]()
 		{
 			Receiver.Receive({Make(5)});

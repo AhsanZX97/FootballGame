@@ -116,6 +116,49 @@ struct FTouchTuning
 	UPROPERTY(EditAnywhere, Category = "Touch") float HeaderHeight = 105.f;
 };
 
+/** Tricks on the ground. How a flick flies is with the other touches. */
+USTRUCT(BlueprintType)
+struct FSkillTuning
+{
+	GENERATED_BODY()
+
+	/** Seconds each one takes. */
+	UPROPERTY(EditAnywhere, Category = "Skills") float StepOverTime = 0.4f;
+	UPROPERTY(EditAnywhere, Category = "Skills") float ElasticoTime = 0.42f;
+	UPROPERTY(EditAnywhere, Category = "Skills") float BallRollTime = 0.36f;
+	UPROPERTY(EditAnywhere, Category = "Skills") float DragBackTime = 0.46f;
+	UPROPERTY(EditAnywhere, Category = "Skills") float RouletteTime = 0.6f;
+	UPROPERTY(EditAnywhere, Category = "Skills") float FakeShotTime = 0.4f;
+
+	/** Pace they come out of one with, as a multiple of a sprint. */
+	UPROPERTY(EditAnywhere, Category = "Skills") float Burst = 1.05f;
+
+	/** Seconds before they can do another. The ball can be won in between. */
+	UPROPERTY(EditAnywhere, Category = "Skills") float Rest = 0.3f;
+
+	/** Asked for this long before the ball arrives, a trick still comes off. */
+	UPROPERTY(EditAnywhere, Category = "Skills") float Window = 0.2f;
+
+	/** Nobody can win the ball in the middle of a trick. This is how long it takes to get it under the foot first. */
+	UPROPERTY(EditAnywhere, Category = "Skills") float ExposedTime = 0.05f;
+
+	/** How far through a trick the ball goes the other way, which is when the rival falls for it. 0..1. */
+	UPROPERTY(EditAnywhere, Category = "Fooling", meta = (ClampMin = 0, ClampMax = 1)) float TurnsAt = 0.4f;
+
+	/** Somebody closer than this falls for it, unless they are standing their ground. People brace for a shot from further off. */
+	UPROPERTY(EditAnywhere, Category = "Fooling") float FoolRange = 270.f;
+	UPROPERTY(EditAnywhere, Category = "Fooling") float FakeShotRange = 480.f;
+
+	/** How long they are off balance. Much longer, and every trick is a free run at goal. */
+	UPROPERTY(EditAnywhere, Category = "Fooling") float FooledTime = 0.4f;
+
+	/** Then no other trick puts them off balance for this long. */
+	UPROPERTY(EditAnywhere, Category = "Fooling") float FooledRespite = 1.5f;
+
+	/** They have seen a trick coming if they last fell for it this recently. */
+	UPROPERTY(EditAnywhere, Category = "Fooling") float Memory = 8.f;
+};
+
 USTRUCT(BlueprintType)
 struct FFootballerTuning
 {
@@ -309,6 +352,9 @@ struct FBrainTuning
 	/** 0..1 chance of picking a trick over a plain option when both are on. */
 	UPROPERTY(EditAnywhere, Category = "AI") float Flair = 0.45f;
 
+	/** 0..1 chance of standing its ground when somebody comes at it with the ball, where tricks do not fool it. */
+	UPROPERTY(EditAnywhere, Category = "AI") float Composure = 0.3f;
+
 	/** 0..1 chance of committing to a slide when one is on. */
 	UPROPERTY(EditAnywhere, Category = "AI") float Aggression = 0.35f;
 
@@ -369,8 +415,11 @@ struct FEasyTuning
 		StrikeCharge.MinPower = 0.45f;
 
 		Rival.ReactionTime = 0.25f;
-		Rival.AimError = 190.f;
+		Rival.AimError = 230.f;
 		Rival.ShootingRange = 850.f;
+
+		// Tricks are most of what a thumb has to get past it with, so they should come off.
+		Rival.Composure = 0.f;
 		Rival.Aggression = 0.6f;
 		Rival.WindUp = 1.8f;
 		Rival.CarryPace = 0.75f;
@@ -440,6 +489,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FArenaTuning Arena;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FBallTuning Ball;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FTouchTuning Touch;
+	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FSkillTuning Skills;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FChargeTuning StrikeCharge;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FChargeTuning JumpCharge;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FFootballerTuning Footballer;

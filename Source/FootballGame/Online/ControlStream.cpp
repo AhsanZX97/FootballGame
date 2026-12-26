@@ -23,7 +23,7 @@ namespace
 bool FControlFrame::HasSameButtons(const FControlFrame& Other) const
 {
 	return Intent.bStrikeHeld == Other.Intent.bStrikeHeld
-		&& Intent.bFlickHeld == Other.Intent.bFlickHeld
+		&& Intent.Skill == Other.Intent.Skill
 		&& Intent.bJumpHeld == Other.Intent.bJumpHeld
 		&& Intent.bLungeHeld == Other.Intent.bLungeHeld;
 }

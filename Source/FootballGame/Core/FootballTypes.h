@@ -38,7 +38,44 @@ enum class EStyleMove : uint8
 	Volley,
 	Header,
 	BicycleKick,
-	Nutmeg
+	Nutmeg,
+	StepOver,
+	Elastico,
+	BallRoll,
+	DragBack,
+	Roulette,
+	FakeShot
+};
+
+/**
+ * Tricks to beat somebody with. The flick is a touch like any other, and TouchSolver plays it. The rest are done
+ * on the ground with the ball at the feet, and Skills works those out.
+ */
+UENUM(BlueprintType)
+enum class ESkill : uint8
+{
+	None,
+
+	/** Lifts the ball up toward the cursor. */
+	Flick,
+
+	/** A foot round the ball one way, and off the other. */
+	StepOver,
+
+	/** Pushed one way and snapped back the other. */
+	Elastico,
+
+	/** Rolled across under the sole, without turning. */
+	BallRoll,
+
+	/** Pulled back under the sole, and turned away with. */
+	DragBack,
+
+	/** Spins all the way round over the ball. */
+	Roulette,
+
+	/** Shapes to shoot, and does not. */
+	FakeShot
 };
 
 UENUM(BlueprintType)
@@ -111,6 +148,9 @@ namespace Football
 	}
 
 	FOOTBALLGAME_API FText StyleMoveName(EStyleMove Move);
+
+	/** What a trick counts as in the style chain. Not for ESkill::None. */
+	FOOTBALLGAME_API EStyleMove StyleMoveFor(ESkill Skill);
 	FOOTBALLGAME_API FText TouchName(ETouchKind Kind);
 
 	constexpr int32 PowerUpCount = static_cast<int32>(EPowerUp::MoonGravity) + 1;
@@ -145,7 +185,9 @@ struct FFootballerIntent
 	UPROPERTY() FVector AimPoint = FVector::ZeroVector;
 
 	UPROPERTY() bool bStrikeHeld = false;
-	UPROPERTY() bool bFlickHeld = false;
+
+	/** The trick they are asking for, for as long as its button is down. Move is the way they want to come out of it. */
+	UPROPERTY() ESkill Skill = ESkill::None;
 	UPROPERTY() bool bJumpHeld = false;
 	UPROPERTY() bool bLungeHeld = false;
 	UPROPERTY() bool bSprint = false;
