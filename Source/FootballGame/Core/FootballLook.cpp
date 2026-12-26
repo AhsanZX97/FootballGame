@@ -2,6 +2,7 @@
 #include "Components/MeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
+#include "Match/VenueLook.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace
@@ -43,6 +44,7 @@ UStaticMesh* FootballLook::Shape(EShape Shape)
 	case EShape::Cube: return LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	case EShape::Cylinder: return LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	case EShape::Cone: return LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	case EShape::Plane: return LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
 	}
 	return nullptr;
 }
@@ -106,6 +108,39 @@ UMaterialInstanceDynamic* FootballLook::Glass(UObject* Outer, const FLinearColor
 	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(LoadMaterial(TEXT("/Game/Materials/M_Glass.M_Glass")), Outer);
 	Material->SetVectorParameterValue(TEXT("Colour"), Colour);
 	Material->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+	return Material;
+}
+
+UMaterialInstanceDynamic* FootballLook::Scenery(UObject* Outer, float Glow, float Roughness)
+{
+	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(LoadMaterial(TEXT("/Game/Materials/M_Scenery.M_Scenery")), Outer);
+	Material->SetScalarParameterValue(TEXT("Glow"), Glow);
+	Material->SetScalarParameterValue(TEXT("Roughness"), Roughness);
+	return Material;
+}
+
+UMaterialInstanceDynamic* FootballLook::Fence(UObject* Outer, const FVenueFence& Fence)
+{
+	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(LoadMaterial(TEXT("/Game/Materials/M_Fence.M_Fence")), Outer);
+	Material->SetVectorParameterValue(TEXT("Colour"), Fence.Colour);
+	Material->SetScalarParameterValue(TEXT("Opacity"), Fence.Opacity);
+	Material->SetScalarParameterValue(TEXT("Fill"), Fence.Fill);
+	Material->SetScalarParameterValue(TEXT("Spacing"), Fence.Spacing);
+	Material->SetScalarParameterValue(TEXT("Width"), Fence.Width);
+	Material->SetScalarParameterValue(TEXT("Slant"), Fence.bSlant ? 1.f : 0.f);
+	return Material;
+}
+
+UMaterialInstanceDynamic* FootballLook::Sky(UObject* Outer, const FVenueSky& Sky, const FVector& ToSun)
+{
+	UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(LoadMaterial(TEXT("/Game/Materials/M_Sky.M_Sky")), Outer);
+	Material->SetVectorParameterValue(TEXT("Zenith"), Sky.Zenith);
+	Material->SetVectorParameterValue(TEXT("Horizon"), Sky.Horizon);
+	Material->SetVectorParameterValue(TEXT("Below"), Sky.Below);
+	Material->SetVectorParameterValue(TEXT("Sun"), Sky.Sun);
+	Material->SetVectorParameterValue(TEXT("SunWay"), FLinearColor(ToSun));
+	Material->SetScalarParameterValue(TEXT("SunSize"), Sky.SunSize);
+	Material->SetScalarParameterValue(TEXT("Stars"), Sky.Stars);
 	return Material;
 }
 

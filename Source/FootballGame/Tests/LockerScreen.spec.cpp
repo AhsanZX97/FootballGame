@@ -1,6 +1,7 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "Core/JustFootballSettings.h"
 #include "Kismet/GameplayStatics.h"
 #include "Locker/LockerSave.h"
 #include "Locker/LockerSession.h"
@@ -31,6 +32,7 @@ BEGIN_DEFINE_SPEC(FLockerScreenSpec, "JustFootball.LockerScreen",
 	TSharedPtr<SLocker> Locker;
 	TArray<EStageView> Views;
 	int32 Closed = 0;
+	int32 Sales = 0;
 
 	void Press(const TCHAR* Name)
 	{
@@ -44,6 +46,13 @@ BEGIN_DEFINE_SPEC(FLockerScreenSpec, "JustFootball.LockerScreen",
 	}
 
 	const FAppearance& Look() const { return Session->Get(); }
+
+	/** Whether it can be seen, and pressed. */
+	bool IsOffering(const TCHAR* Name)
+	{
+		const TSharedPtr<SWidget> Wanted = Locker->Find(Name);
+		return ScreenLayout::Arrange(Locker.ToSharedRef(), FVector2D(1920.0, 1080.0)).ContainsByPredicate([&Wanted](const FArrangedWidget& Shown) { return Shown.Widget == Wanted; }) && Wanted->IsEnabled();
+	}
 
 	/** Shows every page in turn, with its sliders out. */
 	void ForEachPage(TFunctionRef<void(const FString&)> Do)
@@ -91,10 +100,12 @@ void FLockerScreenSpec::Define()
 		Session = MakeShared<FLockerSession>(Save->Worn);
 		Views.Reset();
 		Closed = 0;
+		Sales = 0;
 		SAssignNew(Locker, SLocker)
 			.Session(Session)
 			.Save(Save.Get())
 			.OnView_Lambda([this](EStageView View) { Views.Add(View); })
+			.OnBought_Lambda([this]() { ++Sales; })
 			.OnClosed_Lambda([this]() { ++Closed; });
 	});
 	AfterEach([this]()
@@ -119,7 +130,7 @@ void FLockerScreenSpec::Define()
 			{EWardrobe::Mouth, TEXT("Mouth"), ELockerSection::Face, 3}, {EWardrobe::Cheeks, TEXT("Cheeks"), ELockerSection::Face, 4}, {EWardrobe::Jaw, TEXT("Jaw"), ELockerSection::Body, 0}, {EWardrobe::Ears, TEXT("Ears"), ELockerSection::Body, 0},
 			{EWardrobe::Hair, TEXT("Hair"), ELockerSection::Hair, 0}, {EWardrobe::Beard, TEXT("Beard"), ELockerSection::Hair, 1}, {EWardrobe::HeadItem, TEXT("HeadItem"), ELockerSection::Accessories, 0},
 			{EWardrobe::FaceItem, TEXT("FaceItem"), ELockerSection::Accessories, 1}, {EWardrobe::BodyItem, TEXT("BodyItem"), ELockerSection::Accessories, 2}, {EWardrobe::Pattern, TEXT("Pattern"), ELockerSection::Kit, 0},
-			{EWardrobe::Shirt, TEXT("Shirt"), ELockerSection::Kit, 0}, {EWardrobe::Shorts, TEXT("Shorts"), ELockerSection::Kit, 1}, {EWardrobe::Socks, TEXT("Socks"), ELockerSection::Kit, 2}, {EWardrobe::Boots, TEXT("Boots"), ELockerSection::Kit, 3}, {EWardrobe::Knees, TEXT("Knees"), ELockerSection::Kit, 4}};
+			{EWardrobe::Shirt, TEXT("Shirt"), ELockerSection::Kit, 0}, {EWardrobe::Shorts, TEXT("Shorts"), ELockerSection::Kit, 1}, {EWardrobe::Socks, TEXT("Socks"), ELockerSection::Kit, 2}, {EWardrobe::Boots, TEXT("Boots"), ELockerSection::Kit, 3}, {EWardrobe::Knees, TEXT("Knees"), ELockerSection::Kit, 4}, {EWardrobe::Extra, TEXT("Extra"), ELockerSection::Kit, 4}};
 		TestEqual("every kind has a page", UE_ARRAY_COUNT(Places), UE_ARRAY_COUNT(Wardrobe::Kinds));
 		for (const FPlace& Place : Places)
 		{
@@ -137,6 +148,7 @@ void FLockerScreenSpec::Define()
 		TestTrue("eyes", Look().Eyes.Style == Wardrobe::Items(EWardrobe::Eyes).Last().Id);
 		TestTrue("hat", Look().HeadItems[0].Item == Wardrobe::Items(EWardrobe::HeadItem).Last().Id);
 		TestTrue("knees", Look().Knees == Wardrobe::Items(EWardrobe::Knees).Last().Id);
+		TestTrue("gloves and armband", Look().bGloves && Look().bArmband);
 	});
 
 	It("wears an accessory in each of the three slots", [this]()
@@ -266,6 +278,136 @@ void FLockerScreenSpec::Define()
 		TestTrue("unchanged", Look() == Before);
 	});
 
+	It("takes gloves off again when their card is pressed again", [this]()
+	{
+		Locker->Open(ELockerSection::Kit, 4);
+		Press(TEXT("Extra.Gloves"));
+		TestTrue("on", Look().bGloves);
+		Press(TEXT("Extra.Gloves"));
+		TestFalse("off", Look().bGloves);
+	});
+
+	Describe("buying", [this]()
+	{
+		const auto TryOn = [this](int32 Coins)
+		{
+			Save->Wallet.Earn(Coins);
+			Locker->Open(ELockerSection::Accessories);
+			Press(TEXT("HeadItem.Crown"));
+		};
+		const int32 Price = UJustFootballSettings::Get().Money.Best;
+
+		It("is only offered for what is not theirs", [this, TryOn, Price]()
+		{
+			TestFalse("nothing to buy", IsOffering(TEXT("Buy")));
+			TryOn(Price);
+			TestTrue("it can be tried on", Look().HeadItems[0].Item == FName("Crown"));
+			TestTrue("and bought", IsOffering(TEXT("Buy")));
+			Press(TEXT("HeadItem.Cap"));
+			TestFalse("caps are free", IsOffering(TEXT("Buy")));
+		});
+
+		It("asks whether they are sure, and keeps what was bought", [this, TryOn, Price]()
+		{
+			TryOn(Price + 70);
+			Press(TEXT("Buy"));
+			TestEqual("not yet", Save->Wallet.GetCoins(), Price + 70);
+			Press(TEXT("Buy"));
+			TestEqual("paid", Save->Wallet.GetCoins(), 70);
+			TestEqual("sales", Sales, 1);
+			TestFalse("not offered again", IsOffering(TEXT("Buy")));
+
+			// Leaving without saving the look does not lose it.
+			Press(TEXT("Exit"));
+			Press(TEXT("Question.Discard"));
+			const ULockerSave* Back = ULockerSave::Load();
+			TestTrue("theirs", Back->Wallet.Owns(EWardrobe::HeadItem, "Crown"));
+			TestEqual("coins on disk", Back->Wallet.GetCoins(), 70);
+			TestTrue("not worn", Back->Worn.HeadItems[0].Item.IsNone());
+		});
+
+		It("asks again if something else has been put on since", [this, TryOn, Price]()
+		{
+			TryOn(Price * 2);
+			Press(TEXT("Buy"));
+			Press(TEXT("Slot.1"));
+			Press(TEXT("HeadItem.Halo"));
+			Press(TEXT("Buy"));
+			TestEqual("nothing paid", Save->Wallet.GetCoins(), Price * 2);
+			Press(TEXT("Buy"));
+			TestEqual("both paid for", Save->Wallet.GetCoins(), 0);
+		});
+
+		It("cannot be done without the coins", [this, TryOn, Price]()
+		{
+			TryOn(Price - 1);
+			TestFalse("cannot be pressed", IsOffering(TEXT("Buy")));
+			Press(TEXT("Buy"));
+			Press(TEXT("Buy"));
+			TestEqual("nothing paid", Save->Wallet.GetCoins(), Price - 1);
+			TestEqual("sales", Sales, 0);
+		});
+
+		It("comes up when they try to save, and buys on the way out", [this, TryOn, Price]()
+		{
+			TryOn(Price);
+			Press(TEXT("Save"));
+			TestEqual("still open", Closed, 0);
+			TestTrue("asks", IsOffering(TEXT("Question.Buy")) && IsOffering(TEXT("Question.TakeOff")) && IsOffering(TEXT("Question.Stay")));
+			TestFalse("instead of about saving", IsOffering(TEXT("Question.Save")) || IsOffering(TEXT("Question.Discard")));
+			Press(TEXT("Question.Buy"));
+			TestEqual("closed", Closed, 1);
+			TestEqual("sales", Sales, 1);
+			TestTrue("worn", ULockerSave::Load()->Worn.HeadItems[0].Item == FName("Crown"));
+		});
+
+		It("can be left, going out without the things", [this, TryOn, Price]()
+		{
+			TryOn(Price - 1);
+			Session->Change([](FAppearance& Changed) { Changed.Number = 42; });
+			Press(TEXT("Save"));
+			TestFalse("cannot pay", IsOffering(TEXT("Question.Buy")));
+			Press(TEXT("Question.TakeOff"));
+			TestEqual("closed", Closed, 1);
+			const ULockerSave* Back = ULockerSave::Load();
+			TestTrue("no crown", Back->Worn.HeadItems[0].Item.IsNone());
+			TestEqual("but the number", Back->Worn.Number, 42);
+			TestEqual("nothing paid", Back->Wallet.GetCoins(), Price - 1);
+		});
+
+		It("still asks about saving on the way out by Exit", [this, TryOn, Price]()
+		{
+			TryOn(Price);
+			Press(TEXT("Exit"));
+			TestTrue("about saving", IsOffering(TEXT("Question.Save")) && IsOffering(TEXT("Question.Discard")) && !IsOffering(TEXT("Question.Buy")));
+			Press(TEXT("Question.Save"));
+			TestTrue("then about paying", IsOffering(TEXT("Question.Buy")) && !IsOffering(TEXT("Question.Save")));
+			Press(TEXT("Question.Stay"));
+			TestEqual("still open", Closed, 0);
+		});
+
+		It("sells what is missing from a friend's look", [this, Price]()
+		{
+			FAppearance Friend = Looks::Default(EFootballTeam::Home);
+			Friend.HeadItems[0].Item = "Crown";
+			Friend.bGloves = true;
+			Locker->Open(ELockerSection::Presets);
+			StaticCastSharedPtr<SEditableTextBox>(Locker->Find("Code"))->SetText(FText::FromString(LookCode::Write(Friend)));
+			Press(TEXT("Code.Use"));
+			TestTrue("shown", Look().bGloves);
+			Press(TEXT("Save"));
+			TestEqual("cannot be worn out of here", Closed, 0);
+			Press(TEXT("Question.Stay"));
+			Press(TEXT("Preset.0"));
+			Press(TEXT("Preset.Keep"));
+			TestTrue("but can be kept to save up for", ULockerSave::Load()->Presets[0].Look.bGloves);
+			Save->Wallet.Earn(Price + UJustFootballSettings::Get().Money.Common);
+			Press(TEXT("Buy"));
+			Press(TEXT("Buy"));
+			TestEqual("both at once", Save->Wallet.GetCoins(), 0);
+		});
+	});
+
 	Describe("on a phone", [this]()
 	{
 		// The usual shape for a phone, and the squarest.
@@ -353,6 +495,27 @@ void FLockerScreenSpec::Define()
 			}
 		});
 
+		It("has room for the coins and the button to buy with, however much there is", [this]()
+		{
+			Session->Change([](FAppearance& Changed)
+			{
+				Changed.HeadItems[0].Item = "Crown";
+				Changed.FaceItems[0].Item = "NinjaMask";
+				Changed.BodyItems[0].Item = "Wings";
+			});
+			for (const int32 Coins : {0, 99999})
+			{
+				Save->Wallet.Earn(Coins);
+				for (const FVector2D& Window : PhoneShapes)
+				{
+					const FSlateRect Buy = AreaOf(TEXT("Buy"), Window);
+					TestTrue("clear of the sections", Buy.Left > AreaOf(TEXT("Section.Face"), Window).Right);
+					TestTrue("and the panel", Buy.Right < AreaOf(TEXT("Exit"), Window).Left);
+					TestTrue("and the tools", Buy.Bottom < AreaOf(TEXT("Undo"), Window).Top);
+				}
+			}
+		});
+
 		It("goes back when the phone's back button is pressed, but asks about changes", [this]()
 		{
 			const FKeyEvent Back(EKeys::Android_Back, FModifierKeysState(), 0, false, 0, 0);
@@ -392,6 +555,15 @@ namespace LockerPlay
 	{
 		const AMainMenuController* Controller = FindController();
 		return Controller ? Controller->GetLocker() : nullptr;
+	}
+
+	/** Starts again from a new save, with some coins in it. */
+	void StartWith(int32 Coins)
+	{
+		UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0);
+		ULockerSave* Save = ULockerSave::Load();
+		Save->Wallet.Earn(Coins);
+		Save->Store();
 	}
 
 	bool ArePicturesReady()
@@ -520,7 +692,9 @@ bool FPlayLockerTest::RunTest(const FString&)
 		Shoot(Shot);
 	};
 
-	UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0);
+	const FMoneyTuning& Money = UJustFootballSettings::Get().Money;
+	constexpr int32 Spare = 45;
+	StartWith(Money.Common + Money.Best + Money.Nice + Spare);
 	AutomationOpenMap(TEXT("/Game/Maps/Arena1v1"), true);
 	Until(TEXT("the menu"), []() { return FindController() && FindController()->GetMenu(); });
 	Do(2.f, []() { Click(FindController()->GetMenu()->GetButton(EMainMenuButton::Customize)); });
@@ -577,6 +751,18 @@ bool FPlayLockerTest::RunTest(const FString&)
 	Go(ELockerSection::Accessories, 2, TEXT("locker_06_body_items"));
 	Do(0.f, [Press]() { Press(TEXT("BodyItem.Wings")); });
 	Shoot(TEXT("locker_07_wings"));
+
+	// The hair and the wings together, which takes a second click to be sure.
+	Do(0.f, [Press]() { Press(TEXT("Buy")); });
+	Do(0.3f, []() { Capture(TEXT("locker_07_sure")); });
+	Do(0.3f, [Press]() { Press(TEXT("Buy")); });
+	Do(0.3f, [this, Nice = Money.Nice]()
+	{
+		const ULockerSave* Bought = ULockerSave::Load();
+		TestTrue("both bought", Bought->Wallet.Owns(EWardrobe::Hair, "Spiky") && Bought->Wallet.Owns(EWardrobe::BodyItem, "Wings"));
+		TestEqual("and paid for", Bought->Wallet.GetCoins(), Nice + Spare);
+		Capture(TEXT("locker_07_bought"));
+	});
 	Go(ELockerSection::Kit, 0, TEXT("locker_08_shirt"));
 	Go(ELockerSection::Kit, 1, TEXT("locker_09_shorts"));
 	Go(ELockerSection::Kit, 2, TEXT("locker_10_socks"));
@@ -596,9 +782,16 @@ bool FPlayLockerTest::RunTest(const FString&)
 		Capture(TEXT("locker_16_question"));
 	});
 	Do(0.3f, [Press]() { Press(TEXT("Question.Save")); });
+	Do(0.3f, [this]()
+	{
+		TestTrue("the boots still have to be paid for", FindLocker().IsValid());
+		Capture(TEXT("locker_16_question_buy"));
+	});
+	Do(0.3f, [Press]() { Press(TEXT("Question.Buy")); });
 	Do(1.5f, [this]()
 	{
 		TestFalse("the locker has closed", FindLocker().IsValid());
+		TestEqual("with the change", ULockerSave::Load()->Wallet.GetCoins(), Spare);
 		TestTrue("back on the menu", FindController()->GetStage()->GetView() == EStageView::Menu);
 		Capture(TEXT("locker_17_menu"));
 	});
@@ -615,7 +808,7 @@ bool FPlayLockerTest::RunTest(const FString&)
 	{
 		const FAppearance& Worn = FindMatch()->GetPlayer(EFootballTeam::Home)->GetAvatar()->GetWorn();
 		TestTrue("they play in what was saved", Worn == ULockerSave::Load()->Worn);
-		TestTrue("cap and wings", Worn.HeadItems[0].Item == FName("Cap") && Worn.BodyItems[0].Item == FName("Wings"));
+		TestTrue("cap, wings and high-tops", Worn.HeadItems[0].Item == FName("Cap") && Worn.BodyItems[0].Item == FName("Wings") && Worn.Boots == FName("HighTop"));
 		Capture(TEXT("locker_18_match"));
 	});
 	Do(0.3f, []() { UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0); });
@@ -656,7 +849,7 @@ bool FPlayLockerThumbsTest::RunTest(const FString&)
 	const auto HeightOf = [](const TCHAR* Name) { return SpotOn(*FindLocker()->Find(Name), 0.5).Y; };
 	const TSharedRef<double> Was = MakeShared<double>(0.0);
 
-	UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0);
+	StartWith(UJustFootballSettings::Get().Money.Common);
 	AutomationOpenMap(TEXT("/Game/Maps/Arena1v1?Touch"), true);
 	Until(TEXT("the menu"), []() { return FindController() && FindController()->GetMenu(); });
 	Do(2.f, []() { Capture(TEXT("thumbs_01_menu")); });
@@ -741,6 +934,8 @@ bool FPlayLockerThumbsTest::RunTest(const FString&)
 	Do(0.f, [TapOn]() { TapOn(TEXT("Exit")); });
 	Do(0.3f, []() { Capture(TEXT("thumbs_10_question")); });
 	Do(0.3f, [TapOn]() { TapOn(TEXT("Question.Save")); });
+	Do(0.3f, []() { Capture(TEXT("thumbs_10_question_buy")); });
+	Do(0.3f, [TapOn]() { TapOn(TEXT("Question.Buy")); });
 	Do(1.5f, [this]()
 	{
 		TestFalse("the locker has closed", FindLocker().IsValid());

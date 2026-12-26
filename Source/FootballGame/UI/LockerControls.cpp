@@ -2,6 +2,7 @@
 #include "Core/FootballLook.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Styling/SlateBrush.h"
+#include "UI/Coins.h"
 #include "UI/LockerWidgets.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
@@ -47,6 +48,7 @@ namespace
 		case EWardrobe::Beard:
 		case EWardrobe::FaceItem: return EPictureOf::Face;
 		case EWardrobe::BodyItem: return Known && Known->bOnBack ? EPictureOf::Back : EPictureOf::Chest;
+		case EWardrobe::Extra: return Item == "Gloves" ? EPictureOf::Hips : EPictureOf::Chest;
 		case EWardrobe::Shorts: return EPictureOf::Hips;
 		case EWardrobe::Socks:
 		case EWardrobe::Boots:
@@ -58,13 +60,6 @@ namespace
 	TSharedRef<STextBlock> Words(const TAttribute<FText>& Text, int32 Size)
 	{
 		return SNew(STextBlock).Text(Text).Font(LockerLook::Font(Size)).ColorAndOpacity(StickerLook::Ink);
-	}
-
-	FName Join(EWardrobe Kind, FName Item)
-	{
-		const TCHAR* Kinds[] = {TEXT("Jaw"), TEXT("Ears"), TEXT("Eyes"), TEXT("Brows"), TEXT("Nose"), TEXT("Mouth"), TEXT("Cheeks"), TEXT("Hair"), TEXT("Beard"), TEXT("HeadItem"), TEXT("FaceItem"), TEXT("BodyItem"), TEXT("Pattern"), TEXT("Shirt"), TEXT("Shorts"), TEXT("Socks"), TEXT("Boots"), TEXT("Knees")};
-		static_assert(UE_ARRAY_COUNT(Kinds) == UE_ARRAY_COUNT(Wardrobe::Kinds));
-		return FName(FString::Printf(TEXT("%s.%s"), Kinds[static_cast<int32>(Kind)], *Item.ToString()));
 	}
 }
 
@@ -172,7 +167,7 @@ TSharedRef<SWidget> FLockerControls::FaceIcon(int32 Cell, TFunction<TPair<FColor
 		];
 }
 
-TSharedRef<SWidget> FLockerControls::Card(FName Name, const FText& Label, const TSharedRef<SWidget>& Picture, TAttribute<bool> bPicked, FSimpleDelegate OnChosen)
+TSharedRef<SWidget> FLockerControls::Card(EWardrobe Kind, FName Item, const FText& Label, const TSharedRef<SWidget>& Picture, TAttribute<bool> bPicked, FSimpleDelegate OnChosen)
 {
 	FPlatePaint Paint;
 	Paint.EdgeWidth = 5.f;
@@ -185,14 +180,26 @@ TSharedRef<SWidget> FLockerControls::Card(FName Name, const FText& Label, const 
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 			[
-				SNew(SBox).WidthOverride(Sizes.CardPicture).HeightOverride(Sizes.CardPicture).HAlign(HAlign_Center).VAlign(VAlign_Center)[Picture]
+				SNew(SOverlay)
+				+ SOverlay::Slot()
+				[
+					SNew(SBox).WidthOverride(Sizes.CardPicture).HeightOverride(Sizes.CardPicture).HAlign(HAlign_Center).VAlign(VAlign_Center)[Picture]
+				]
+				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom)
+				[
+					SNew(SCoins)
+					.Coins_Lambda([this, Kind, Item]() { return Wallet.PriceOf(Kind, Item); })
+					.FontSize(Sizes.CardText)
+					.Plate(true)
+					.Visibility_Lambda([this, Kind, Item]() { return Wallet.Owns(Kind, Item) ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+				]
 			]
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 3.f, 0.f, 0.f)
 			[
 				SNew(SBox).MaxDesiredWidth(Sizes.CardWidth - 16.f)[Words(Label, Sizes.CardText)]
 			]
 		];
-	Remember(Name, Made);
+	Remember(Wardrobe::Key(Kind, Item), Made);
 	return Made;
 }
 
@@ -231,7 +238,7 @@ TSharedRef<SWidget> FLockerControls::CardPicture(EWardrobe Kind, FName Item, TFu
 	case EWardrobe::Cheeks:
 		return FaceIcon(Cell, [this]() { return TPair<FColor, FColor>(Look().Cheeks.Colour, Look().Cheeks.Colour); }, PairView, Pair);
 	default:
-		return Picture(Join(Kind, Item), PictureOf(Kind, Item), MoveTemp(With), Sizes.CardPicture);
+		return Picture(Wardrobe::Key(Kind, Item), PictureOf(Kind, Item), MoveTemp(With), Sizes.CardPicture);
 	}
 }
 
@@ -259,7 +266,7 @@ void FLockerControls::Cards(EWardrobe Kind, const TLookPart<FName>& Style, TFunc
 				}
 			}
 		};
-		Made.Add(Card(Join(Kind, Item), Label, CardPicture(Kind, Item, With),
+		Made.Add(Card(Kind, Item, Label, CardPicture(Kind, Item, With),
 			TAttribute<bool>::CreateLambda([this, Style, Item]() { return Read(Style) == Item; }),
 			FSimpleDelegate::CreateLambda([this, Style, Item, OnChosen]()
 			{
@@ -294,7 +301,7 @@ void FLockerControls::ItemCards(EWardrobe Kind, const TLookPart<FWornItem>& Slot
 				Looks::PutOn(Slot(Changed), Kind, Item);
 			}
 		};
-		Made.Add(Card(Join(Kind, Item), Label, CardPicture(Kind, Item, Wear),
+		Made.Add(Card(Kind, Item, Label, CardPicture(Kind, Item, Wear),
 			TAttribute<bool>::CreateLambda([this, Slot, Item]() { return Read(Slot).Item == Item; }),
 			FSimpleDelegate::CreateLambda([this, Wear, Item, OnChosen]()
 			{
@@ -306,6 +313,24 @@ void FLockerControls::ItemCards(EWardrobe Kind, const TLookPart<FWornItem>& Slot
 	for (const FWardrobeItem& Item : Wardrobe::Items(Kind))
 	{
 		Add(Item.Id, Item.Name);
+	}
+	Grid(Made);
+}
+
+void FLockerControls::ExtraCards()
+{
+	constexpr EWardrobe Kind = EWardrobe::Extra;
+
+	TArray<TSharedRef<SWidget>> Made;
+	for (const FWardrobeItem& Item : Wardrobe::Items(Kind))
+	{
+		const FName Id = Item.Id;
+		Made.Add(Card(Kind, Id, Item.Name, CardPicture(Kind, Id, [Id](FAppearance& Shown) { Shown.GetExtra(Id) = true; }),
+			TAttribute<bool>::CreateLambda([this, Id]() { return FAppearance(Look()).GetExtra(Id); }),
+			FSimpleDelegate::CreateLambda([this, Id]()
+			{
+				Session->Change([Id](FAppearance& Changed) { Changed.GetExtra(Id) = !Changed.GetExtra(Id); });
+			})));
 	}
 	Grid(Made);
 }

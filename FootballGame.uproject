@@ -5,6 +5,11 @@
 	"Description": "Just Football: 1v1 cage football where the cursor aims every touch.",
 	"Modules": [
 		{
+			"Name": "FootballLoading",
+			"Type": "Runtime",
+			"LoadingPhase": "PreLoadingScreen"
+		},
+		{
 			"Name": "FootballGame",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"

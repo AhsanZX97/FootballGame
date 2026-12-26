@@ -7,6 +7,8 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMeshComponent;
 class UStaticMesh;
+struct FVenueFence;
+struct FVenueSky;
 
 /** Colours and basic-shape lookups shared by everything that is drawn. */
 namespace FootballLook
@@ -31,7 +33,10 @@ namespace FootballLook
 		Sphere,
 		Cube,
 		Cylinder,
-		Cone
+		Cone,
+
+		/** Flat, facing up, and only there from above. */
+		Plane
 	};
 
 	FOOTBALLGAME_API UStaticMesh* Shape(EShape Shape);
@@ -69,6 +74,15 @@ namespace FootballLook
 
 	/** See-through surface for the cage walls. */
 	FOOTBALLGAME_API UMaterialInstanceDynamic* Glass(UObject* Outer, const FLinearColor& Colour, float Opacity);
+
+	/** For the models in /Game/Venues, which bring their own colours. Each instance can be tinted, and Glow lights up all of it. */
+	FOOTBALLGAME_API UMaterialInstanceDynamic* Scenery(UObject* Outer, float Glow = 0.f, float Roughness = 0.85f);
+
+	/** Netting for the walls of the cage, which cannot be seen from behind. */
+	FOOTBALLGAME_API UMaterialInstanceDynamic* Fence(UObject* Outer, const FVenueFence& Fence);
+
+	/** For the inside of a huge ball. ToSun is the way to the sun. */
+	FOOTBALLGAME_API UMaterialInstanceDynamic* Sky(UObject* Outer, const FVenueSky& Sky, const FVector& ToSun);
 
 	/** Glowing skin for people, bubbles and beams. Fill is how solid the middle is, Rim how much more the edges are. */
 	FOOTBALLGAME_API UMaterialInstanceDynamic* Aura(UObject* Outer, const FLinearColor& Colour, float Glow, float Fill, float Rim);

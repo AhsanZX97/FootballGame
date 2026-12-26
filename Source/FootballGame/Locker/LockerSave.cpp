@@ -1,9 +1,17 @@
 #include "Locker/LockerSave.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 FString ULockerSave::FileName()
 {
-	return GIsAutomationTesting ? TEXT("LockerTest") : TEXT("Locker");
+	FString Name = GIsAutomationTesting ? TEXT("LockerTest") : TEXT("Locker");
+	FString Copy;
+	if (FParse::Value(FCommandLine::Get(), TEXT("JFSave="), Copy))
+	{
+		Name += Copy;
+	}
+	return Name;
 }
 
 ULockerSave* ULockerSave::Load()
@@ -15,11 +23,17 @@ ULockerSave* ULockerSave::Load()
 		Save->Worn = Looks::Default(EFootballTeam::Home);
 	}
 	Save->Worn.Tidy();
+	Save->Wallet.TakeBack(Save->Worn);
 	Save->Presets.SetNum(PresetCount);
 	for (FSavedLook& Preset : Save->Presets)
 	{
 		Preset.Look.Tidy();
+		if (!Save->bHasPrices)
+		{
+			Save->Wallet.TakeBack(Preset.Look);
+		}
 	}
+	Save->bHasPrices = true;
 	return Save;
 }
 

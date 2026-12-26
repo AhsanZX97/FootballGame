@@ -2,6 +2,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Locker/LockerSave.h"
+#include "UI/Coins.h"
 #include "UI/LockerControls.h"
 #include "UI/LockerWidgets.h"
 #include "Widgets/Images/SImage.h"
@@ -28,6 +29,9 @@ namespace
 	constexpr float DesignHeight = 1080.f;
 
 	constexpr float ExitGap = 16.f;
+
+	/** Between the coins and the panel. */
+	constexpr float PurseGap = 22.f;
 
 	/** One page of the locker, and where the camera goes for it. */
 	struct FTab
@@ -121,8 +125,9 @@ void SLocker::Construct(const FArguments& Args)
 	OnTurn = Args._OnTurn;
 	OnZoom = Args._OnZoom;
 	OnSpin = Args._OnSpin;
+	OnBought = Args._OnBought;
 	OnClosed = Args._OnClosed;
-	Controls = MakeShared<FLockerControls>(Session.ToSharedRef(), Args._Pictures, *Sizes);
+	Controls = MakeShared<FLockerControls>(Session.ToSharedRef(), Save->Wallet, Args._Pictures, *Sizes);
 
 	const float Margin = Sizes->Margin;
 	ChildSlot
@@ -138,6 +143,10 @@ void SLocker::Construct(const FArguments& Args)
 				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Fill).Padding(Margin * 1.6f + Sizes->RailWidth, Margin, 0.f, Margin)
 				[
 					MakeTools()
+				]
+				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f, Margin + 4.f, Margin + Sizes->PanelWidth + PurseGap, 0.f)
+				[
+					SNew(SCoins).Coins_Lambda([this]() { return Save->Wallet.GetCoins(); }).FontSize(Sizes->PurseText).Plate(true).Visibility(EVisibility::HitTestInvisible)
 				]
 				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Fill).Padding(0.f, Margin, Margin, Margin + Sizes->ExitHeight + ExitGap)
 				[
@@ -247,6 +256,10 @@ TSharedRef<SWidget> SLocker::MakeTools()
 		[
 			SNullWidget::NullWidget
 		]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0.f, 0.f, 0.f, 14.f)
+		[
+			MakeBuyButton()
+		]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)
 		[
 			SNew(SHorizontalBox)
@@ -255,10 +268,87 @@ TSharedRef<SWidget> SLocker::MakeTools()
 			+ SHorizontalBox::Slot().AutoWidth()[Tool("Randomize", LOCTEXT("Randomize", "Randomize"), [this]()
 			{
 				FRandomStream Dice(FPlatformTime::Cycles());
-				Session->Change([&Dice](FAppearance& Look) { Look = Looks::Random(Dice); });
+				Session->Change([this, &Dice](FAppearance& Look) { Look = Looks::Random(Dice, &Save->Wallet); });
 			})]
 			+ SHorizontalBox::Slot().AutoWidth()[Tool("Reset", LOCTEXT("Reset", "Reset"), [this]() { Session->Change([](FAppearance& Look) { Look = Looks::Default(EFootballTeam::Home); }); })]
 		];
+}
+
+TSharedRef<SWidget> SLocker::MakeBuyButton()
+{
+	FPlatePaint Paint;
+	Paint.Fill = LockerLook::Gold;
+	Paint.Hovered = LockerLook::PaleGold;
+	Paint.Edge = Paint.PickedEdge = StickerLook::Ink;
+	Paint.EdgeWidth = 5.f;
+	Paint.Radius = Sizes->ActionHeight * 0.5f;
+
+	const auto Label = [this]()
+	{
+		const TArray<FWardrobePick> Wanted = GetWanted();
+		const FText What = Describe(Wanted);
+		return !CanAfford() ? FText::Format(LOCTEXT("CannotAfford", "Not Enough for {0}"), What)
+			: AskedAbout == SureToBuy() ? FText::Format(LOCTEXT("BuySure", "Sure? Buy {0}"), What)
+			: FText::Format(LOCTEXT("Buy", "Buy {0}"), What);
+	};
+	const TSharedRef<SWidget> Button = SNew(SPlate)
+		.Paint(Paint)
+		.Padding(FMargin(Sizes->ActionPadding, 0.f))
+		.IsEnabled_Lambda([this]() { return CanAfford(); })
+		.OnChosen_Lambda([this]()
+		{
+			if (IsSure(SureToBuy()))
+			{
+				Buy();
+			}
+		})
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Words(TAttribute<FText>::CreateLambda(Label), Sizes->RowText)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(Sizes->ActionPadding * 0.7f, 0.f, 0.f, 0.f)
+			[
+				SNew(SCoins).Coins_Lambda([this]() { return Save->Wallet.PriceOf(GetWanted()); }).FontSize(Sizes->RowText)
+			]
+		];
+	Controls->Remember("Buy", Button);
+	return SNew(SBox)
+		.HeightOverride(Sizes->ActionHeight * 1.2f)
+		.Visibility_Lambda([this]() { return GetWanted().IsEmpty() ? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible; })
+		[
+			Button
+		];
+}
+
+TArray<FWardrobePick> SLocker::GetWanted() const
+{
+	return Save->Wallet.Missing(Session->Get());
+}
+
+bool SLocker::CanAfford() const
+{
+	return Save->Wallet.PriceOf(GetWanted()) <= Save->Wallet.GetCoins();
+}
+
+FText SLocker::Describe(const TArray<FWardrobePick>& Wanted)
+{
+	return Wanted.Num() == 1 ? Wardrobe::Find(Wanted[0].Kind, Wanted[0].Id)->Name : FText::Format(LOCTEXT("BuyThings", "{0} Things"), Wanted.Num());
+}
+
+bool SLocker::Buy()
+{
+	const FWallet Before = Save->Wallet;
+	if (!Save->Wallet.Buy(GetWanted()))
+	{
+		return false;
+	}
+	if (!Save->Store())
+	{
+		Save->Wallet = Before;
+		Ask(LOCTEXT("BuyFailed", "That could not be saved, so nothing has been bought.\nIs the disk full? Try again?"));
+		return false;
+	}
+	OnBought.ExecuteIfBound();
+	return true;
 }
 
 TSharedRef<SWidget> SLocker::MakeExits()
@@ -280,17 +370,21 @@ TSharedRef<SWidget> SLocker::MakeQuestion()
 {
 	static const FSlateColorBrush Shade(StickerLook::Ink.CopyWithNewOpacity(0.55f));
 
-	const auto Answer = [this](FName Name, const FText& Label, TFunction<void()> Do)
+	const auto Answer = [this](FName Name, const FText& Label, TFunction<void()> Do, TFunction<bool()> IsNeeded, TAttribute<bool> bEnabled = true)
 	{
 		return SNew(SBox).Padding(FMargin(6.f, 0.f))
+			.Visibility_Lambda([IsNeeded]() { return IsNeeded() ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
 			[
 				Controls->Action(Name, Label, FSimpleDelegate::CreateLambda([this, Do]()
 				{
 					Question = FText::GetEmpty();
 					Do();
-				}))
+				}), false, bEnabled)
 			];
 	};
+	const auto IsAboutPaying = [this]() { return bAskingToPay; };
+	const auto IsAboutSaving = [this]() { return !bAskingToPay; };
+	const auto IsAlways = []() { return true; };
 	return SNew(SBorder)
 		.BorderImage(&Shade)
 		.HAlign(HAlign_Fill)
@@ -303,14 +397,26 @@ TSharedRef<SWidget> SLocker::MakeQuestion()
 				LockerLook::Panel(LockerLook::Gold, FMargin(46.f, 34.f), SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 26.f)
 					[
-						Words(TAttribute<FText>::CreateLambda([this]() { return Question; }), Sizes->QuestionText)
+						SNew(STextBlock).Text_Lambda([this]() { return Question; }).Font(LockerLook::Font(Sizes->QuestionText)).ColorAndOpacity(StickerLook::Ink).Justification(ETextJustify::Center)
 					]
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 					[
 						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Save", LOCTEXT("QuestionSave", "Save"), [this]() { SaveAndExit(); })]
-						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Discard", LOCTEXT("QuestionDiscard", "Don't Save"), [this]() { OnClosed.ExecuteIfBound(); })]
-						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Stay", LOCTEXT("QuestionStay", "Keep Editing"), []() {})]
+						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Save", LOCTEXT("QuestionSave", "Save"), [this]() { SaveAndExit(); }, IsAboutSaving)]
+						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Discard", LOCTEXT("QuestionDiscard", "Don't Save"), [this]() { OnClosed.ExecuteIfBound(); }, IsAboutSaving)]
+						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Buy", LOCTEXT("QuestionBuy", "Buy"), [this]()
+						{
+							if (Buy())
+							{
+								SaveAndExit();
+							}
+						}, IsAboutPaying, TAttribute<bool>::CreateLambda([this]() { return CanAfford(); }))]
+						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.TakeOff", LOCTEXT("QuestionTakeOff", "Take Off"), [this]()
+						{
+							Session->Change([this](FAppearance& Look) { Save->Wallet.TakeBack(Look); });
+							SaveAndExit();
+						}, IsAboutPaying)]
+						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Stay", LOCTEXT("QuestionStay", "Keep Editing"), []() {}, IsAlways)]
 					])
 			])
 		];
@@ -545,17 +651,16 @@ void SLocker::BuildKit()
 		break;
 	default:
 	{
+		const auto HasGloves = [&Look]() { return Look.bGloves; };
 		const auto HasKnees = [&Look]() { return !Look.Knees.IsNone(); };
 		Controls->Heading(LOCTEXT("Knees", "Knees"));
 		Controls->Cards(EWardrobe::Knees, [](FAppearance& Changed) -> FName& { return Changed.Knees; });
 		Controls->Sides(LOCTEXT("KneesOn", "Worn On"), [](FAppearance& Changed) -> ESides& { return Changed.KneesOn; }, HasKnees);
 		Paint(LOCTEXT("KneeColour", "Colour"), &FAppearance::KneeColour, HasKnees);
-		Controls->Heading(LOCTEXT("Gloves", "Gloves"));
-		Controls->Toggle(LOCTEXT("WearGloves", "Wear Gloves"), [](FAppearance& Changed) -> bool& { return Changed.bGloves; });
-		Paint(LOCTEXT("GloveColour", "Gloves"), &FAppearance::GloveColour, [&Look]() { return Look.bGloves; });
-		Paint(LOCTEXT("GloveTrim", "Cuffs"), &FAppearance::GloveTrim, [&Look]() { return Look.bGloves; });
-		Controls->Heading(LOCTEXT("Armband", "Captain's Armband"));
-		Controls->Toggle(LOCTEXT("WearArmband", "Wear Armband"), [](FAppearance& Changed) -> bool& { return Changed.bArmband; });
+		Controls->Heading(LOCTEXT("GlovesAndArmband", "Gloves and Armband"));
+		Controls->ExtraCards();
+		Paint(LOCTEXT("GloveColour", "Gloves"), &FAppearance::GloveColour, HasGloves);
+		Paint(LOCTEXT("GloveTrim", "Cuffs"), &FAppearance::GloveTrim, HasGloves);
 		Paint(LOCTEXT("ArmbandColour", "Armband"), &FAppearance::ArmbandColour, [&Look]() { return Look.bArmband; });
 		break;
 	}
@@ -614,7 +719,7 @@ void SLocker::BuildPresets()
 		if (!Save->Presets[Preset].bUsed || IsSure("Preset.Keep"))
 		{
 			Save->Presets[Preset] = {true, Session->Get()};
-			Store(LOCTEXT("PresetKept", "Kept. Wear it again whenever you like."));
+			Store(GetWanted().IsEmpty() ? LOCTEXT("PresetKept", "Kept. Wear it again whenever you like.") : LOCTEXT("PresetWished", "Kept, for when you can buy all of it."));
 		}
 	};
 	const auto Clear = [this, Store]()
@@ -712,7 +817,9 @@ void SLocker::UseCode(const FString& Code)
 	if (const TOptional<FAppearance> Read = LookCode::Read(Code))
 	{
 		Session->Change([&Read](FAppearance& Look) { Look = *Read; });
-		Message = LOCTEXT("CodeUsed", "Looking good.");
+		const int32 Wanted = GetWanted().Num();
+		Message = Wanted == 0 ? LOCTEXT("CodeUsed", "Looking good.")
+			: FText::Format(LOCTEXT("CodeWanted", "Looking good. {0} {0}|plural(one=thing,other=things) in it you do not have yet."), Wanted);
 	}
 	else
 	{
@@ -731,7 +838,7 @@ void SLocker::Exit()
 {
 	if (Session->IsUnsaved())
 	{
-		Question = LOCTEXT("QuestionUnsaved", "Save the changes to your look?");
+		Ask(LOCTEXT("QuestionUnsaved", "Save the changes to your look?"));
 	}
 	else
 	{
@@ -739,12 +846,26 @@ void SLocker::Exit()
 	}
 }
 
+void SLocker::Ask(const FText& About, bool bToPay)
+{
+	Question = About;
+	bAskingToPay = bToPay;
+}
+
 void SLocker::SaveAndExit()
 {
+	if (const TArray<FWardrobePick> Wanted = GetWanted(); !Wanted.IsEmpty())
+	{
+		const int32 Price = Save->Wallet.PriceOf(Wanted);
+		const int32 Coins = Save->Wallet.GetCoins();
+		Ask(Wanted.Num() == 1 ? FText::Format(LOCTEXT("QuestionBuyOne", "Not yours yet: {0}.\nThe price is {1} coins, and you have {2}."), Describe(Wanted), Price, Coins)
+			: FText::Format(LOCTEXT("QuestionBuyMany", "{0} things here are not yours yet.\nTogether they cost {1} coins, and you have {2}."), Wanted.Num(), Price, Coins), true);
+		return;
+	}
 	Save->Worn = Session->Get();
 	if (!Save->Store())
 	{
-		Question = LOCTEXT("QuestionFailed", "Your look could not be saved. Is the disk full? Try again?");
+		Ask(LOCTEXT("QuestionFailed", "Your look could not be saved. Is the disk full? Try again?"));
 		return;
 	}
 	Session->MarkSaved();

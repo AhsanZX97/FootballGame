@@ -2,15 +2,18 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Locker/LockerSave.h"
 #include "Locker/LockerSession.h"
 #include "Match/FootballMatch.h"
+#include "MoviePlayer.h"
 #include "Online/EpicLogin.h"
 #include "Online/MatchLobbies.h"
 #include "Online/LobbySave.h"
 #include "Player/FootballPlayerController.h"
+#include "Sound/SoundBase.h"
 #include "UI/Locker.h"
 #include "UI/LockerWidgets.h"
 #include "UI/MainMenu.h"
@@ -31,15 +34,20 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 	Stage->StandAside(FLockerSizes::For(bThumbs).PlayerLeft);
 	SetViewTarget(Stage);
 
+	Coins = ULockerSave::Load()->Wallet.GetCoins();
 	Logo = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/T_Logo.T_Logo"));
 	SAssignNew(Menu, SMainMenu)
 		.Logo(Logo)
 		.Thumbs(bThumbs)
+		.Coins_Lambda([this]() { return Coins; })
 		.OnVsComputer_UObject(this, &AMainMenuController::PlayMatch)
 		.OnVsHuman_UObject(this, &AMainMenuController::OpenVersus)
 		.OnCustomize_UObject(this, &AMainMenuController::OpenLocker)
 		.OnExit_UObject(this, &AMainMenuController::ExitGame);
 	ShowOnScreen(Menu.ToSharedRef());
+
+	// The loading screen is still up, and hands the keyboard to the game once it goes.
+	GetMoviePlayer()->OnMoviePlaybackFinished().AddUObject(this, &AMainMenuController::TakeKeyboard);
 
 	// Whoever has just left a lobby, or not got into one, is likely to want another.
 	if (UMatchLobbies::Get(this).TakeWasOnline())
@@ -55,6 +63,15 @@ void AMainMenuController::ShowOnScreen(const TSharedRef<SWidget>& Widget)
 	FInputModeUIOnly InputMode;
 	InputMode.SetWidgetToFocus(Widget);
 	SetInputMode(InputMode);
+	Shown = Widget;
+}
+
+void AMainMenuController::TakeKeyboard()
+{
+	if (const TSharedPtr<SWidget> Widget = Shown.Pin())
+	{
+		FSlateApplication::Get().SetAllUserFocus(Widget);
+	}
 }
 
 void AMainMenuController::OpenLocker()
@@ -77,6 +94,7 @@ void AMainMenuController::OpenLocker()
 		.OnTurn_UObject(Stage.Get(), &AMainMenuStage::Turn)
 		.OnZoom_UObject(Stage.Get(), &AMainMenuStage::Zoom)
 		.OnSpin_UObject(Stage.Get(), &AMainMenuStage::SetSpinning)
+		.OnBought_UObject(this, &AMainMenuController::RingTill)
 		.OnClosed_UObject(this, &AMainMenuController::CloseLocker);
 	ShowOnScreen(Locker.ToSharedRef());
 }
@@ -87,9 +105,18 @@ void AMainMenuController::CloseLocker()
 	Locker.Reset();
 	Session.Reset();
 
+	const ULockerSave* Save = ULockerSave::Load();
+	Coins = Save->Wallet.GetCoins();
 	Stage->Show(EStageView::Menu);
-	Stage->Dress(ULockerSave::Load()->Worn);
+	Stage->Dress(Save->Worn);
 	ShowOnScreen(Menu.ToSharedRef());
+}
+
+void AMainMenuController::RingTill()
+{
+	constexpr float Volume = 0.8f;
+	constexpr float Pitch = 1.4f;
+	UGameplayStatics::PlaySound2D(this, LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/SFX_Style.SFX_Style")), Volume, Pitch);
 }
 
 void AMainMenuController::OpenVersus()

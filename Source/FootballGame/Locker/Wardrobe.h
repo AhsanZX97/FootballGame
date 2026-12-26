@@ -25,7 +25,20 @@ enum class EWardrobe : uint8
 	Shorts,
 	Socks,
 	Boots,
-	Knees
+	Knees,
+
+	/** Gloves and the armband, which are simply on or off. */
+	Extra
+};
+
+/** What sort of price something has. FMoneyTuning says how many coins that is. */
+enum class EPrice : uint8
+{
+	/** Everybody has it from the start. */
+	Free,
+	Common,
+	Nice,
+	Best
 };
 
 /** One thing to choose. */
@@ -55,21 +68,29 @@ struct FWardrobeItem
 
 	/** Reaches down over the jaw, so there is a model for each shape of it. */
 	bool bOnJaw = false;
+
+	EPrice Price = EPrice::Common;
+
+	/** See Wardrobe::Key. Filled in for you. */
+	FName Key;
 };
 
 /**
- * Every hairstyle, hat and boot there is. All of it is there for everybody. To add something, sculpt it in
- * Art/Footballer/scripts/wardrobe.py, import it, and give it a line in Wardrobe.cpp.
+ * Every hairstyle, hat and boot there is. To add something, sculpt it in Art/Footballer/scripts/wardrobe.py, import it,
+ * and give it a line in Wardrobe.cpp. FWallet knows which of it somebody has.
  */
 namespace Wardrobe
 {
 	inline const EWardrobe Kinds[] = {EWardrobe::Jaw, EWardrobe::Ears, EWardrobe::Eyes, EWardrobe::Brows, EWardrobe::Nose, EWardrobe::Mouth, EWardrobe::Cheeks, EWardrobe::Hair, EWardrobe::Beard,
-		EWardrobe::HeadItem, EWardrobe::FaceItem, EWardrobe::BodyItem, EWardrobe::Pattern, EWardrobe::Shirt, EWardrobe::Shorts, EWardrobe::Socks, EWardrobe::Boots, EWardrobe::Knees};
+		EWardrobe::HeadItem, EWardrobe::FaceItem, EWardrobe::BodyItem, EWardrobe::Pattern, EWardrobe::Shirt, EWardrobe::Shorts, EWardrobe::Socks, EWardrobe::Boots, EWardrobe::Knees, EWardrobe::Extra};
 
 	FOOTBALLGAME_API TConstArrayView<FWardrobeItem> Items(EWardrobe Kind);
 
 	/** Null for none, or an id it has never heard of. */
 	FOOTBALLGAME_API const FWardrobeItem* Find(EWardrobe Kind, FName Id);
+
+	/** The one name that is different for everything: "HeadItem.Crown". It is what gets saved once something is bought, so it can never change. */
+	FOOTBALLGAME_API FName Key(EWardrobe Kind, FName Id);
 
 	/** Whether it is possible to go without. */
 	FOOTBALLGAME_API bool IsOptional(EWardrobe Kind);
@@ -80,6 +101,6 @@ namespace Wardrobe
 	/** The model of something that bends with the body: shirts, shorts, socks, boots and knee pads. */
 	FOOTBALLGAME_API USkeletalMesh* LoadPart(EWardrobe Kind, FName Id);
 
-	/** The ones there is no choice of: Body, Gloves and Armband. */
+	/** The ones with no kind of their own: Body, Gloves and Armband. */
 	FOOTBALLGAME_API USkeletalMesh* LoadPart(const TCHAR* Name);
 }

@@ -1,5 +1,6 @@
 #include "Locker/Appearance.h"
 #include "Core/FootballLook.h"
+#include "Locker/Wallet.h"
 #include "Locker/Wardrobe.h"
 #include "Misc/Base64.h"
 #include "Misc/Compression.h"
@@ -31,9 +32,8 @@ namespace
 		}
 	}
 
-	void TidyFace(FFacePart& Part, EWardrobe Kind)
+	void TidyFace(FFacePart& Part)
 	{
-		TidyStyle(Part.Style, Kind);
 		MakeSolid(Part.Colour);
 		MakeSolid(Part.Second);
 		for (float* Value : {&Part.Fit.Width, &Part.Fit.Height, &Part.Fit.Up, &Part.Fit.Across, &Part.Fit.Spacing, &Part.Fit.Tilt})
@@ -42,11 +42,10 @@ namespace
 		}
 	}
 
-	void TidyItems(TArrayView<FWornItem> Items, EWardrobe Kind)
+	void TidyItems(TArrayView<FWornItem> Items)
 	{
 		for (FWornItem& Worn : Items)
 		{
-			TidyStyle(Worn.Item, Kind);
 			MakeSolid(Worn.First);
 			MakeSolid(Worn.Second);
 			for (float* Value : {&Worn.Fit.Across, &Worn.Fit.Up, &Worn.Fit.Out, &Worn.Fit.Tilt, &Worn.Fit.Turn, &Worn.Fit.Roll, &Worn.Fit.Size, &Worn.Fit.Width, &Worn.Fit.Height, &Worn.Fit.Depth})
@@ -90,24 +89,49 @@ void FAppearance::Tidy()
 	TidySides(SocksOn);
 	TidySides(KneesOn);
 
-	TidyStyle(Jaw, EWardrobe::Jaw);
-	TidyStyle(Ears, EWardrobe::Ears);
-	TidyFace(Eyes, EWardrobe::Eyes);
-	TidyFace(Brows, EWardrobe::Brows);
-	TidyFace(Nose, EWardrobe::Nose);
-	TidyFace(Mouth, EWardrobe::Mouth);
-	TidyFace(Cheeks, EWardrobe::Cheeks);
-	TidyStyle(Hair, EWardrobe::Hair);
-	TidyStyle(Beard, EWardrobe::Beard);
-	TidyItems(HeadItems, EWardrobe::HeadItem);
-	TidyItems(FaceItems, EWardrobe::FaceItem);
-	TidyItems(BodyItems, EWardrobe::BodyItem);
-	TidyStyle(Pattern, EWardrobe::Pattern);
-	TidyStyle(Shirt, EWardrobe::Shirt);
-	TidyStyle(Shorts, EWardrobe::Shorts);
-	TidyStyle(Socks, EWardrobe::Socks);
-	TidyStyle(Boots, EWardrobe::Boots);
-	TidyStyle(Knees, EWardrobe::Knees);
+	ForEachStyle([](EWardrobe Kind, FName& Style) { TidyStyle(Style, Kind); });
+	for (FFacePart* Part : {&Eyes, &Brows, &Nose, &Mouth, &Cheeks})
+	{
+		TidyFace(*Part);
+	}
+	TidyItems(HeadItems);
+	TidyItems(FaceItems);
+	TidyItems(BodyItems);
+}
+
+void FAppearance::ForEachStyle(TFunctionRef<void(EWardrobe, FName&)> Visit)
+{
+	const auto VisitItems = [&Visit](EWardrobe Kind, TArrayView<FWornItem> Items)
+	{
+		for (FWornItem& Worn : Items)
+		{
+			Visit(Kind, Worn.Item);
+		}
+	};
+	Visit(EWardrobe::Jaw, Jaw);
+	Visit(EWardrobe::Ears, Ears);
+	Visit(EWardrobe::Eyes, Eyes.Style);
+	Visit(EWardrobe::Brows, Brows.Style);
+	Visit(EWardrobe::Nose, Nose.Style);
+	Visit(EWardrobe::Mouth, Mouth.Style);
+	Visit(EWardrobe::Cheeks, Cheeks.Style);
+	Visit(EWardrobe::Hair, Hair);
+	Visit(EWardrobe::Beard, Beard);
+	VisitItems(EWardrobe::HeadItem, HeadItems);
+	VisitItems(EWardrobe::FaceItem, FaceItems);
+	VisitItems(EWardrobe::BodyItem, BodyItems);
+	Visit(EWardrobe::Pattern, Pattern);
+	Visit(EWardrobe::Shirt, Shirt);
+	Visit(EWardrobe::Shorts, Shorts);
+	Visit(EWardrobe::Socks, Socks);
+	Visit(EWardrobe::Boots, Boots);
+	Visit(EWardrobe::Knees, Knees);
+}
+
+bool& FAppearance::GetExtra(FName Id)
+{
+	check(Wardrobe::Find(EWardrobe::Extra, Id));
+	return Id == "Gloves" ? bGloves : bArmband;
 }
 
 FAppearance Looks::Default(EFootballTeam Team)
@@ -219,14 +243,25 @@ FAppearance Looks::InAwayKit(const FAppearance& Look, const FAppearance& Other)
 	return Rival;
 }
 
-FAppearance Looks::Random(FRandomStream& Dice)
+FAppearance Looks::Random(FRandomStream& Dice, const FWallet* Wallet)
 {
 	static const FColor Skins[] = {FColor(255, 224, 196), FColor(242, 196, 158), FColor(224, 172, 128), FColor(198, 140, 96), FColor(158, 104, 66), FColor(118, 74, 46), FColor(82, 52, 36)};
 	static const FColor Hairs[] = {FColor(34, 26, 24), FColor(88, 56, 34), FColor(150, 92, 44), FColor(250, 214, 120), FColor(206, 78, 36), FColor(150, 156, 170), FColor(240, 110, 170), FColor(70, 140, 235), FColor(70, 190, 130)};
 	static const FColor Irises[] = {FColor(74, 128, 210), FColor(74, 150, 90), FColor(130, 82, 46), FColor(150, 90, 200)};
 
 	const auto Any = [&Dice](TConstArrayView<FColor> Colours) { return Colours[Dice.RandHelper(Colours.Num())]; };
-	const auto Style = [&Dice](EWardrobe Kind) { const TConstArrayView<FWardrobeItem> Items = Wardrobe::Items(Kind); return Items[Dice.RandHelper(Items.Num())].Id; };
+	const auto Style = [&Dice, Wallet](EWardrobe Kind)
+	{
+		TArray<FName> Choices;
+		for (const FWardrobeItem& Item : Wardrobe::Items(Kind))
+		{
+			if (!Wallet || Wallet->Owns(Kind, Item.Id))
+			{
+				Choices.Add(Item.Id);
+			}
+		}
+		return Choices.IsEmpty() ? FName() : Choices[Dice.RandHelper(Choices.Num())];
+	};
 	const auto Chance = [&Dice](float Odds) { return Dice.FRand() < Odds; };
 	const auto Vivid = [&Dice]() { return FLinearColor(Dice.FRandRange(0.f, 360.f), Dice.FRandRange(0.65f, 0.95f), Dice.FRandRange(0.35f, 1.f)).HSVToLinearRGB().ToFColorSRGB(); };
 	const auto Neutral = [&Chance]() { return Chance(0.5f) ? FColor(245, 245, 248) : FColor(40, 40, 48); };
@@ -281,8 +316,10 @@ FAppearance Looks::Random(FRandomStream& Dice)
 	Look.Boots = Style(EWardrobe::Boots);
 	Look.BootLeft = Look.BootRight = Vivid();
 	Look.Knees = Chance(0.2f) ? Style(EWardrobe::Knees) : NAME_None;
-	Look.bGloves = Chance(0.15f);
-	Look.bArmband = Chance(0.15f);
+	for (const FWardrobeItem& Extra : Wardrobe::Items(EWardrobe::Extra))
+	{
+		Look.GetExtra(Extra.Id) = Chance(0.15f) && (!Wallet || Wallet->Owns(EWardrobe::Extra, Extra.Id));
+	}
 	Look.Tidy();
 	return Look;
 }

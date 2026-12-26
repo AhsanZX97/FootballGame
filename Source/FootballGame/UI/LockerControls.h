@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Locker/LockerSession.h"
-#include "Locker/Wardrobe.h"
+#include "Locker/Wallet.h"
 #include "UI/LockerPictures.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -27,7 +27,11 @@ enum class ESwatches : uint8
 class FLockerControls : public TSharedFromThis<FLockerControls>
 {
 public:
-	FLockerControls(const TSharedRef<FLockerSession>& InSession, ILockerPictures* InPictures, const FLockerSizes& InSizes) : Session(InSession), Pictures(InPictures), Sizes(InSizes) {}
+	/** The wallet decides which cards have a price on, and has to outlive this. */
+	FLockerControls(const TSharedRef<FLockerSession>& InSession, const FWallet& InWallet, ILockerPictures* InPictures, const FLockerSizes& InSizes)
+		: Session(InSession), Wallet(InWallet), Pictures(InPictures), Sizes(InSizes)
+	{
+	}
 
 	/** Rows are added to this until the next page is begun. */
 	void BeginPage(const TSharedRef<SVerticalBox>& InPage) { Page = InPage; }
@@ -40,6 +44,9 @@ public:
 
 	/** The same for something worn in a slot, which comes in its own colours. */
 	void ItemCards(EWardrobe Kind, const TLookPart<FWornItem>& Slot, TFunction<void(FName)> OnChosen);
+
+	/** A card for each of the things that are simply on or off, which any number of can be on. */
+	void ExtraCards();
 
 	/** Shows its colours and sliders when it is opened. */
 	void Colour(const FText& Label, const TLookPart<FColor>& Part, ESwatches Swatches, bool bOpen = false, TFunction<bool()> IsNeeded = nullptr);
@@ -80,7 +87,9 @@ private:
 
 	/** Lays cards out four to a row. */
 	void Grid(const TArray<TSharedRef<SWidget>>& Cards);
-	TSharedRef<SWidget> Card(FName Name, const FText& Label, const TSharedRef<SWidget>& Picture, TAttribute<bool> bPicked, FSimpleDelegate OnChosen);
+
+	/** Has a price on it until the item is theirs, but can be tried on all the same. */
+	TSharedRef<SWidget> Card(EWardrobe Kind, FName Item, const FText& Label, const TSharedRef<SWidget>& Picture, TAttribute<bool> bPicked, FSimpleDelegate OnChosen);
 	TSharedRef<SWidget> CardPicture(EWardrobe Kind, FName Item, TFunction<void(FAppearance&)> With);
 	void Sliders(TFunctionRef<void(TFunction<bool()>)> Build, FSimpleDelegate OnReset, TFunction<bool()> IsNeeded);
 
@@ -88,6 +97,7 @@ private:
 	FName NewTag();
 
 	TSharedRef<FLockerSession> Session;
+	const FWallet& Wallet;
 	ILockerPictures* Pictures;
 	const FLockerSizes& Sizes;
 	TSharedPtr<SVerticalBox> Page;

@@ -1,11 +1,16 @@
 # Unreal build output and caches, all recreated by the editor
 Binaries/
-Build/
+Build/*
 DerivedDataCache/
 Intermediate/
 Saved/
 Plugins/*/Binaries/
 Plugins/*/Intermediate/
+
+# Except for the Android icons and launch picture
+!Build/Android/
+Build/Android/*
+!Build/Android/res/
 
 # Generated project files and personal editor settings
 *.sln
@@ -65,6 +70,9 @@ desktop.ini
 Art/Footballer/scripts/out/
 Art/Footballer/scripts/*.blend
 Art/Footballer/scripts/*.png
+
+# Rebuilt by Art/Venues
+Art/Venues/out/
 
 # Adapted from Epic's motion capture, which is not ours to publish. Kept on disk only.
 Art/Footballer/local/

@@ -16,6 +16,7 @@
 #include "UI/PauseMenu.h"
 #include "UnrealClient.h"
 #include "Widgets/SViewport.h"
+#include "Widgets/Text/STextBlock.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -131,6 +132,22 @@ void FMainMenuSpec::Define()
 			.OnExit_Lambda([this]() { ++Exits; });
 	});
 	AfterEach([this]() { Menu.Reset(); });
+
+	It("shows how many coins there are to spend", [this]()
+	{
+		int32 Coins = 120;
+		SAssignNew(Menu, SMainMenu).Coins_Lambda([&Coins]() { return Coins; });
+		const auto IsShowing = [this](const TCHAR* Number)
+		{
+			return ScreenLayout::Arrange(Menu.ToSharedRef(), FVector2D(1920.0, 1080.0)).ContainsByPredicate([Number](const FArrangedWidget& Shown)
+			{
+				return Shown.Widget->GetType() == "STextBlock" && static_cast<const STextBlock&>(*Shown.Widget).GetText().ToString() == Number;
+			});
+		};
+		TestTrue("120", IsShowing(TEXT("120")));
+		Coins = 2500;
+		TestTrue("2,500", IsShowing(TEXT("2,500")));
+	});
 
 	It("asks who to play when Play Now is pressed", [this]()
 	{

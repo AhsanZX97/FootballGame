@@ -64,6 +64,12 @@ public:
 private:
 	void OpenLobby();
 	void KickOff();
+
+	/** Goes to wherever the next match should be. They take turns, unless the map was opened with one in mind. */
+	void ChooseVenue();
+
+	/** A match has started here, so the next is somewhere else. */
+	void NoteVenue() const;
 	void EnterPhase();
 	void GiveToAI(AFootballer* Self, AFootballer* Rival, int32 Seed);
 
@@ -94,5 +100,8 @@ private:
 	bool bNoPowerUps = false;
 	bool bTouch = false;
 	bool bOnline = false;
+
+	/** Always play here, for trying one out and for testing. Open the map with ?game=Match?Venue=Park. */
+	TOptional<EVenue> FixedVenue;
 	FString Password;
 };

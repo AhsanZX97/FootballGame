@@ -36,6 +36,7 @@ void AFootballMatch::InitGame(const FString& MapName, const FString& Options, FS
 	bNoPowerUps = UGameplayStatics::HasOption(Options, TEXT("NoPowerUps"));
 	bTouch = UGameplayStatics::HasOption(Options, TEXT("Touch"));
 	bOnline = UGameplayStatics::HasOption(Options, TEXT("Online"));
+	FixedVenue = Venues::Named(UGameplayStatics::ParseOption(Options, TEXT("Venue")));
 	if (bOnline)
 	{
 		GameSession->MaxPlayers = 2;
@@ -97,6 +98,7 @@ void AFootballMatch::StartPlay()
 	State->Dress(EFootballTeam::Home, Look);
 	State->Dress(EFootballTeam::Away, Looks::RivalOf(Look));
 	GiveToAI(Away, Home, FMath::Rand());
+	ChooseVenue();
 	KickOff();
 	if (Human)
 	{
@@ -113,8 +115,28 @@ void AFootballMatch::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
+void AFootballMatch::ChooseVenue()
+{
+	State->SetVenue(FixedVenue.Get(Venues::Next(UVenueSave::Load()->Last)));
+	UE_LOG(LogJustFootball, Log, TEXT("Playing at %s"), *UEnum::GetValueAsString(State->GetVenue()));
+}
+
+void AFootballMatch::NoteVenue() const
+{
+	if (!FixedVenue)
+	{
+		UVenueSave* Save = UVenueSave::Load();
+		Save->Last = State->GetVenue();
+		if (!Save->Store())
+		{
+			UE_LOG(LogJustFootball, Warning, TEXT("Where this match is could not be saved, so the next will be in the same place"));
+		}
+	}
+}
+
 void AFootballMatch::KickOff()
 {
+	NoteVenue();
 	State->SetPlaying(true);
 	State->Rules.Start(EFootballTeam::Home);
 	EnterPhase();
@@ -130,6 +152,7 @@ void AFootballMatch::OpenLobby()
 	}
 	const ULobbySave* Save = ULobbySave::Load();
 	State->SetPerson(EFootballTeam::Home, {true, Save->PlayerName, LookCode::Write(ULockerSave::Load()->Worn)});
+	ChooseVenue();
 	State->ShowLobby();
 	ChangeSettings(Save->Settings, FString());
 }
@@ -171,6 +194,7 @@ void AFootballMatch::Logout(AController* Exiting)
 	}
 	UE_LOG(LogJustFootball, Log, TEXT("The rival has left"));
 	Visitor = nullptr;
+	State->RivalLeft();
 	State->SetPerson(EFootballTeam::Away, FLobbyPlayer());
 	ReturnToLobby();
 	UMatchLobbies::Get(this).Advertise(State->GetSettings(), State->GetPerson(EFootballTeam::Home).Name, false);
@@ -199,6 +223,7 @@ void AFootballMatch::ReturnToLobby()
 			Person.bAgain = false;
 			State->SetPerson(Team, Person);
 		}
+		ChooseVenue();
 		State->SetPlaying(false);
 	}
 }
@@ -353,6 +378,8 @@ void AFootballMatch::Rematch()
 {
 	if (GetRules().GetPhase() == EMatchPhase::Finished)
 	{
+		ChooseVenue();
+		NoteVenue();
 		State->Rules.Start(Football::Opponent(GetRules().GetKickoffTeam()));
 		EnterPhase();
 	}

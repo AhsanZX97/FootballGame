@@ -11,6 +11,7 @@
 #include "IPAddress.h"
 #include "Kismet/GameplayStatics.h"
 #include "Match/FootballMatch.h"
+#include "Match/MatchState.h"
 #include "Online/EpicLobbies.h"
 #include "Online/EpicLogin.h"
 #include "Online/OnlineSessionNames.h"
@@ -357,6 +358,10 @@ void UMatchLobbies::OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENetwork
 		LockedAddress = JoinedAddress;
 		Message = bTriedPassword ? Lobby::Explain(Error) : FText::GetEmpty();
 		return;
+	}
+	if (AMatchState* Match = AMatchState::In(this); bArrived && Match)
+	{
+		Match->RivalLeft();
 	}
 	Message = Lobby::Explain(bOtherVersion ? Lobby::OtherVersion : bArrived ? Lobby::HostLeft : *Error);
 }

@@ -48,6 +48,7 @@ const FLockerSizes& FLockerSizes::For(bool bThumbs)
 		Big.MessageText = 24;
 		Big.NumberText = 44;
 		Big.QuestionText = 38;
+		Big.PurseText = 34;
 		Big.RowGap = 16.f;
 		Big.LabelWidth = 262.f;
 		Big.ActionHeight = 90.f;

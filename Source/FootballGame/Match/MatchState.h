@@ -3,9 +3,11 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameStateBase.h"
 #include "Match/MatchCue.h"
+#include "Match/MatchPay.h"
 #include "Match/MatchRules.h"
 #include "Match/PowerUps.h"
 #include "Match/StyleChain.h"
+#include "Match/Venue.h"
 #include "Online/Lobby.h"
 #include "MatchState.generated.h"
 
@@ -75,6 +77,13 @@ public:
 	FText GetHeadline() const { return Headline; }
 	FLinearColor GetHeadlineColour() const { return HeadlineColour; }
 
+	/** What this match has paid whoever is at this screen, and the coins that leaves them with. Empty until it is won, and if only the computer is playing. */
+	const TArray<FPayLine>& GetPay() const { return Pay; }
+	int32 GetCoins() const { return Coins; }
+
+	/** The other player has gone in the middle of a match. Whoever is still here has won it if they were ahead, and is paid for their goals if not. */
+	void RivalLeft();
+
 	AMatchBall* GetBall() const { return Ball; }
 	AFootballer* GetPlayer(EFootballTeam Team) const { return Team == EFootballTeam::Home ? Home : Away; }
 
@@ -92,6 +101,9 @@ public:
 	bool IsInLobby() const { return IsOnline() && !bPlaying; }
 	const FLobbySettings& GetSettings() const { return Settings; }
 	const FLobbyPlayer& GetPerson(EFootballTeam Team) const { return People[Football::TeamIndex(Team)]; }
+
+	/** Where the match is. In the lobby, it is where the next one will be. */
+	EVenue GetVenue() const { return Venue; }
 
 	/** What to look at while in the lobby. */
 	ACameraActor* GetLobbyCamera() const { return LobbyCamera; }
@@ -132,13 +144,18 @@ private:
 	void SetPlaying(bool bInPlaying);
 	void SetPerson(EFootballTeam Team, const FLobbyPlayer& Person);
 	void SetSettings(const FLobbySettings& NewSettings);
+	void SetVenue(EVenue NewVenue);
 
 	/** Clears the match away, and stands whoever is here in front of the lobby's camera. */
 	void ShowLobby();
 	void DressPeople();
 
+	/** Puts the coins for this match in the wallet of whoever is at this screen. Only the first time, so nothing is paid for twice. */
+	void PayUp(EMatchEnd End);
+
 	UFUNCTION() void OnRep_Playing();
 	UFUNCTION() void OnRep_People();
+	UFUNCTION() void OnRep_Venue();
 
 	void OnBallBounced(const FBallStep& Step);
 	void OnOwnTouch(const FBallTouch& Touch);
@@ -162,11 +179,18 @@ private:
 	FLinearColor HeadlineColour = FLinearColor::White;
 	double SlowTimeLeft = 0.0;
 
+	TArray<FPayLine> Pay;
+	int32 Coins = 0;
+
+	/** Links in the style chains that the goals at this end were scored with, so far. */
+	int32 Tricks = 0;
+
 	/** The joiner has shown the phase it was last told of. */
 	bool bShownPhase = false;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Playing) bool bPlaying = false;
 	UPROPERTY(Replicated) FLobbySettings Settings;
+	UPROPERTY(ReplicatedUsing = OnRep_Venue) EVenue Venue = EVenue::Rooftop;
 
 	/** By team. */
 	UPROPERTY(ReplicatedUsing = OnRep_People) FLobbyPlayer People[2];

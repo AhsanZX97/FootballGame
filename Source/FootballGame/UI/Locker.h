@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Locker/LockerSession.h"
+#include "Locker/Wallet.h"
 #include "UI/MainMenuStage.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
@@ -27,7 +28,10 @@ DECLARE_DELEGATE_OneParam(FOnStageView, EStageView);
 DECLARE_DELEGATE_OneParam(FOnStageMoved, double);
 DECLARE_DELEGATE_OneParam(FOnStageSpin, bool);
 
-/** The screen for changing how your footballer looks. It changes the session and the save. Whoever opens it shows the result. */
+/**
+ * The screen for changing how your footballer looks. It changes the session and the save. Whoever opens it shows the result.
+ * Anything can be tried on, but it cannot be worn out of here until it has been paid for.
+ */
 class FOOTBALLGAME_API SLocker : public SCompoundWidget
 {
 public:
@@ -53,6 +57,7 @@ public:
 		/** Notches of the mouse wheel, or as much of a pinch as comes to the same. */
 		SLATE_EVENT(FOnStageMoved, OnZoom)
 		SLATE_EVENT(FOnStageSpin, OnSpin)
+		SLATE_EVENT(FSimpleDelegate, OnBought)
 		SLATE_EVENT(FSimpleDelegate, OnClosed)
 	SLATE_END_ARGS()
 
@@ -62,6 +67,8 @@ public:
 
 	/** Closes, unless there are changes, in which case it asks what to do with them first. */
 	void Exit();
+
+	/** Asks whether to buy anything that is not theirs yet, or take it off. */
 	void SaveAndExit();
 
 	static int32 CountTabs(ELockerSection Section);
@@ -85,6 +92,7 @@ private:
 	TSharedRef<SWidget> Fit(const TSharedRef<SWidget>& Layout) const;
 	TSharedRef<SWidget> MakeRail();
 	TSharedRef<SWidget> MakeTools();
+	TSharedRef<SWidget> MakeBuyButton();
 	TSharedRef<SWidget> MakeExits();
 	TSharedRef<SWidget> MakeQuestion();
 	TSharedRef<SWidget> MakeTabs();
@@ -99,8 +107,22 @@ private:
 	TSharedRef<SWidget> MakeCodeBox();
 	void UseCode(const FString& Code);
 
+	/** What they are trying on that is not theirs yet. */
+	TArray<FWardrobePick> GetWanted() const;
+	bool CanAfford() const;
+
+	/** The name of the only thing they are trying on, or how many there are. */
+	static FText Describe(const TArray<FWardrobePick>& Wanted);
+
+	/** What IsSure is asked before buying. It changes with the look, so nobody pays for more than they were shown. */
+	FName SureToBuy() const { return FName("Buy", Session->GetRevision()); }
+
+	/** Buys everything they are trying on. False if they cannot, or it could not be saved. */
+	bool Buy();
+
 	/** For things that cannot be undone: true the second time in a row it is called with the same name. */
 	bool IsSure(FName About);
+	void Ask(const FText& About, bool bToPay = false);
 
 	const FLockerSizes* Sizes = nullptr;
 	TSharedPtr<FLockerSession> Session;
@@ -110,6 +132,7 @@ private:
 	FOnStageMoved OnTurn;
 	FOnStageMoved OnZoom;
 	FOnStageSpin OnSpin;
+	FSimpleDelegate OnBought;
 	FSimpleDelegate OnClosed;
 
 	ELockerSection Section = ELockerSection::Face;
@@ -130,4 +153,7 @@ private:
 
 	/** Shown over everything when there is something to answer. */
 	FText Question;
+
+	/** The question is about paying, rather than saving, which has other answers. */
+	bool bAskingToPay = false;
 };

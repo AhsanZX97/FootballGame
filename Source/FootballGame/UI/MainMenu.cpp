@@ -1,6 +1,7 @@
 #include "UI/MainMenu.h"
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
+#include "UI/Coins.h"
 #include "UI/StickerButton.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
@@ -22,6 +23,7 @@ namespace
 	constexpr float LogoHeight = 720.f;
 	constexpr float LogoTop = -14.f;
 
+	constexpr float CoinsMargin = 40.f;
 	constexpr float ButtonsTop = 694.f;
 	constexpr float ButtonGap = 18.f;
 
@@ -36,9 +38,10 @@ namespace
 		/** The two rivals stand side by side. */
 		float RivalsWidth;
 		int32 RivalText;
+		int32 CoinsText;
 	};
-	constexpr FButtonSizes ForMouse = {580.f, 132.f, 98.f, 52, 32, 940.f, 38};
-	constexpr FButtonSizes ForThumbs = {680.f, 164.f, 132.f, 64, 44, 1180.f, 48};
+	constexpr FButtonSizes ForMouse = {580.f, 132.f, 98.f, 52, 32, 940.f, 38, 28};
+	constexpr FButtonSizes ForThumbs = {680.f, 164.f, 132.f, 64, 44, 1180.f, 48, 36};
 
 	const FStickerPaint Gold = {StickerLook::Hex(0xFFDC1A), StickerLook::Hex(0xFFA800), StickerLook::Hex(0xF86800)};
 	const FStickerPaint Blue = {StickerLook::Hex(0x2BA6FF), StickerLook::Hex(0x0A78DC), StickerLook::Hex(0x0A4E9E)};
@@ -72,6 +75,10 @@ void SMainMenu::Construct(const FArguments& Args)
 				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, LogoTop, 0.f, 0.f)
 				[
 					MakeLogo()
+				]
+				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(CoinsMargin)
+				[
+					SNew(SCoins).Coins(Args._Coins).FontSize((Args._Thumbs ? ForThumbs : ForMouse).CoinsText).Plate(true).Visibility(EVisibility::HitTestInvisible)
 				]
 				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, ButtonsTop, 0.f, 0.f)
 				[

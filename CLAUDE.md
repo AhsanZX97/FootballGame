@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Just Football: 1v1 cage football in Unreal Engine 5.9, inspired by *Just Volleyball*, against the computer or somebody on another one. The cursor aims every touch (on a phone the game aims for you), matches are best of 3 goals, and nine power-ups drop onto the pitch during play. One C++ module (`Source/FootballGame`), no Blueprints.
+Just Football: 1v1 cage football in Unreal Engine 5.9, inspired by *Just Volleyball*, against the computer or somebody on another one. The cursor aims every touch (on a phone the game aims for you), matches are best of 3 goals, nine power-ups drop onto the pitch during play, and each match is at the next of four venues: a rooftop, a park, a futuristic city and a desert. The game is one C++ module (`Source/FootballGame`), with a small one beside it for the loading screen (`Source/FootballLoading`). No Blueprints.
 
 ## Commands
 
@@ -35,23 +35,24 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 
 - To see the game as a phone draws it, add `-FeatureLevelES31` to a play test. The first run spends several minutes on shaders, and is grey until they are ready.
 - `-FeatureLevelES31` and `?Touch` do not show everything a phone does differently: saving and the camera hole have only gone wrong on a real one. Install with `adb install -r Binaries\Android\FootballGame-arm64.apk`.
-- Run the `JustFootball.PlayLocker` tests one process at a time. They share a save file and the clipboard.
+- Test runs share save files, so give each one a `-JFSave=` name of its own to run several at once. Three at a time is about what 16 GB holds.
 - `JustFootball` on its own runs every logic test. Play tests only run with `-game`.
-- `JustFootball.Play` also runs the power-up play tests, `JustFootball.PlayPowerUps`. The other play tests open the map with `?game=Match?NoPowerUps`, so a power-up cannot upset them. It runs `JustFootball.PlayLocker` too, which clicks through the customize screen and then checks the match for what it picked, and `JustFootball.PlayTouch`, which plays with simulated thumbs.
+- `JustFootball.Play` also runs the power-up play tests, `JustFootball.PlayPowerUps`. The other play tests open the map with `?game=Match?NoPowerUps`, so a power-up cannot upset them, and with `?Venue=Rooftop`, so their pictures can be compared. It runs `JustFootball.PlayLocker` too, which clicks through the customize screen and then checks the match for what it picked, `JustFootball.PlayTouch`, which plays with simulated thumbs, and `JustFootball.PlayVenues`, which checks that matches move on and visits each venue. With `-JFShots` that one takes a picture from every camera, and with `-JFThumbs` it does so with the touch controls up.
 - `JustFootball.OnlineLeaving` is the other pair of online tests, run the same way: somebody walks out in the middle of a match. Run one pair at a time, and never with `-UseFixedTimeStep`, which lets the two copies drift apart.
 - The online tests go through Epic when they can. The host and the joiner would then be the same player, so start the joiner once the host's log says `Signed in to Epic`, and give it `-JFNewPlayer`, which signs in as somebody new. With `-NoEOS` on both sides they test the local network instead, and can start together, as in the commands above. Run each pair both ways. `"-ini:Engine:[SocketSubsystemEOS]:RelayControl=ForceRelays"` on both sides plays through Epic's relays, as players whose routers will not connect do.
 - For a bad connection add `-PktLag=40 -PktLagVariance=8 -PktLoss=2` to both sides, and `-JFBestOf=5` for a longer match. Each side writes where it showed everything to `Saved/Online/*.csv`, by the same clock.
 - `JustFootball.EpicLogin` signs in to Epic for real, so it needs the internet and `Config/EpicKeys.ini`. Run it like the play tests, without `-UseFixedTimeStep`. `JustFootball.Play` does not include it.
-- To play against yourself, start two copies with `-game -windowed`, one of them with `-JFSave=Two` so that it keeps a name of its own. Add `-JFNewPlayer` to that one too, and open Play vs Human in the other one first.
+- To play against yourself, start two copies with `-game -windowed`, one of them with `-JFSave=Two` so that it keeps a name, a look and coins of its own. Add `-JFNewPlayer` to that one too, and open Play vs Human in the other one first.
 - `-JFShots` is optional and saves screenshots at the key moments of each play test. It has to be a forward-slash path.
 - The game opens on the main menu. To go straight into a match, open `/Game/Maps/Arena1v1?game=Match` with `-game`, or type `open Arena1v1?game=Match` in the console during Play In Editor.
+- To always play at one venue, add `?Venue=Park` (or `Rooftop`, `City`, `Desert`) after `?game=Match`. It then stays there, and does not count towards whose turn it is.
 - Touch controls: press T in a match, or add `?Touch` to the URL. On the menu's URL (`/Game/Maps/Arena1v1?Touch`) it shows the menus as they are on a phone, and carries over into the match. The mouse acts as a finger, and WASD and Space stand in for the left thumb and the small button.
 - `JustFootball.Balance` (run it like the play tests, or with `-nullrhi` in place of the rendering options) measures how hard the touch game is: a clumsy bot plays whole matches through the touchscreen and logs a `BALANCE won … lost …` line. `-JFMatches=20` sets how many; fewer than about 40 in total says little. It should win about 60-70%. Try a tuning without rebuilding with `"-ini:Game:[/Script/FootballGame.JustFootballSettings]:Easy=(Rival=(AimError=280.0))"`, one field at a time.
 - AI vs AI: open `/Game/Maps/Arena1v1?game=Match?Autoplay` with `-game`. It rematches forever, so the process has to be stopped. Add `-LogCmds="LogJustFootball Verbose"` to log every touch. After gameplay changes, compare runs at `-UseFixedTimeStep -FPS=30` and `-FPS=120`: frame-rate-dependent bugs have happened here before.
 
 ## Architecture
 
-**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `FTouchscreen`, `FThumbPlay`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`, `FLockerSession`, and for playing online `Lobby`, `FControlSender`, `FControlReceiver` and `FPastMoments`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
+**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `FTouchscreen`, `FThumbPlay`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`, `FLockerSession`, `FWallet`, `MatchPay`, and for playing online `Lobby`, `FControlSender`, `FControlReceiver` and `FPastMoments`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
 
 **One frame of play:**
 1. `AFootballPlayerController` (human, through `FThumbPlay` on a touchscreen) or `AFootballAIController` → `FFootballBrain` (AI) fills an `FFootballerIntent`. This is the only way to control a player, so the AI gets no abilities a human lacks. Keep it that way.
@@ -62,6 +63,12 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 **The ball is not a Chaos body.** `BallPhysics` steps it at 240 Hz, and the same code solves launches onto the cursor (`SolveLaunch`), predicts landings and lets the AI and lunges look ahead. A change to flight or bounce belongs there, or aiming and prediction will disagree with what the ball does.
 
 **Power-ups.** `FPowerUps` decides what is on the pitch, who has what and for how long. Each frame `AFootballMatch` hands the result to the players and the ball as `FPlayerPowers` and `FBallPowers`, which return adjusted copies of the normal tuning. So read `AFootballer::Stats` and `AMatchBall::GetTuning()` during play, not the project settings, or a giant or a beach ball will be handled at normal size. The look of them is in `Effects/`, which never affects the rules. To add one, extend `EPowerUp` and `Football::PowerUpCount`, then its name, colour, duration, icon and effect.
+
+**Venues.** `EVenue` is where a match is. They are all the one map and the one cage, so the pitch, the ball and the rules are the same everywhere, and nothing about a venue may affect play. `AFootballArena::Show` puts one up: it repaints the cage, rebuilds what is around it, and changes the sun, haze and sky.
+- `Venues::Next` is whose turn it is. `AFootballMatch::ChooseVenue` asks it before every match, rematches and online ones included, and `UVenueSave` remembers the last one between games. `AMatchState` replicates the choice, so a joiner sees the host's. The main menu is always on the rooftop.
+- `VenueLook.cpp` holds the colours and the light, and `Scenery.cpp` what stands where, as plain lists (`FSurroundings`), including what moves (`FTraffic`). The `Scenery` specs check that every model exists and that nothing gets between a camera and the pitch: `Venues::Headroom` says how tall a thing can be at a spot.
+- Models are drawn as instances with `M_Scenery`, coloured by their vertices, which can also glow. The tint of each instance is multiplied over that. `M_Fence` has one side, so the fence nearest the camera does not hide the pitch, and `M_Sky` is a painted sky. The rooftop has glass and the real sky in their place, and its city is still made of plain boxes.
+- To add one: extend `EVenue` and `Venues::Count` (at the end, as it is saved), give it a look and a layout, and add its name to `FPlayVenueTest`.
 
 **Playing somebody else** is peer to peer: a listen server, where the host's copy runs the match and the joiner connects straight to it. `UMatchLobbies` hosts, finds and joins. Signed in to Epic, lobbies are listed for everybody (`FEpicLobbies`) and matches connect by player rather than by address (`NetDriverEOS`), so nobody touches their router. Without Epic it falls back to the local network: the Null online subsystem finds lobbies, and they can be joined by address on UDP port 7777. A lobby is one or the other, and the option `bIsLanMatch` on the host's map URL means the local network.
 - The host opens the map with `?listen?game=Match?Online`. The match waits in a lobby (`AMatchState::IsInLobby`, screen `SLobby`) until the host starts it, and goes back there if the joiner leaves. Settings, people and `bPlaying` are ordinary replicated properties of `AMatchState`.
@@ -87,12 +94,23 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 
 **The game starts on the main menu.** `AMainMenuMode` is the default game mode (`GlobalDefaultGameMode` in `Config/DefaultEngine.ini`) and runs on the arena map: `AMainMenuStage` is the scene behind it and `SMainMenu` the Slate screen, in the logo's sticker style (`SStickerButton`). Play Now asks who to play: Play vs CPU reopens the map as `AFootballMatch`, and Play vs Human opens `SVersus`, to host a lobby or join one. Any map URL that should go straight into a match needs `?game=Match`. The way back is `SPauseMenu`, which `AFootballPlayerController` opens for the pause button, Escape or a phone's back button. `FPlayScript` steps run on match time, so they stop while it is open. Online it does not pause anything.
 
-**Customizing.** Customize on the main menu opens `SLocker`, modelled on Just Volleyball's locker. Everything is unlocked.
-- `FAppearance` is everything about a look, and `Wardrobe` lists the items. `FLockerSession` holds the changes with undo and redo, and `ULockerSave` stores the look being worn and 12 presets.
+**The loading screen** is `SLoadingScreen`, in a module of its own because the engine wants it before the game's module is loaded. `FFootballLoadingModule` puts it up while the game starts and whenever a map opens, through Unreal's movie player. There is none in Play In Editor or with `-nullrhi`, and `-NoLoadingScreen` leaves it out.
+- It is drawn on another thread while the game thread loads, so it must not touch the world. `FLoadingBar` glides between the few steps the module hears about.
+- When it goes, the movie player gives the keyboard to the game viewport. A screen that opens along with its map has to take it back, as `AMainMenuController::TakeKeyboard` does.
+
+**Customizing.** Customize on the main menu opens `SLocker`, modelled on Just Volleyball's locker. Anything can be tried on, but only what is free or bought can be worn out of there.
+- `FAppearance` is everything about a look, and `Wardrobe` lists the items. `FLockerSession` holds the changes with undo and redo, and `ULockerSave` stores the look being worn, 12 presets and the `FWallet`.
 - Presets can be shared as `LookCode` strings, which only hold what differs from a blank `FAppearance`. So never change the defaults in that struct, rename an item's id or reorder an enum: old codes would come out differently.
 - Both menus have a phone layout. `FLockerSizes` holds every size in the locker for the mouse and for thumbs, so take sizes from there rather than writing them in. The specs check on every page that nothing is too small to press or read, cut short or in need of a keyboard. Fingers scroll the page from anywhere: cards use `PreciseTap`, and a slider only takes hold once the finger moves sideways.
 - `FLockerControls` builds the rows and cards on each page, `AMainMenuStage` moves the camera, and `APictureBooth` photographs items for the cards.
-- To add an item: sculpt it in `wardrobe.py` (or draw it in `draw_textures.py`), rebuild as below, and give it a line in `Wardrobe.cpp`. The card, the saving and the tests follow from that.
+- `Wardrobe` constants have to be `constexpr`, as specs ask for the items before `Wardrobe.cpp` has been set up.
+- To add an item: sculpt it in `wardrobe.py` (or draw it in `draw_textures.py`), rebuild as below, and give it a line in `Wardrobe.cpp`. It costs the common price unless it is in one of the `Sell` lists there. The card, the saving and the tests follow from that.
+
+**Money.** Matches pay coins, and coins buy what is in the locker. It is all kept on the device, so anybody who edits the file can have what they like.
+- `FWallet` holds the coins and what has been bought, by `Wardrobe::Key`, so those keys can never change. Coins from playing and coins paid for with money are counted apart. Nothing sells coins yet, and before anything does they need a server.
+- `MatchPay` works out what a match pays from an `FMatchReport`. `AMatchState::PayUp` pays whoever is at this screen, host or joiner, as the last goal goes in. `RivalLeft` pays whoever stays when the other walks out, and leaving pays nothing. There is no pay with `?Autoplay`.
+- Prices and pay are in `UJustFootballSettings::Money`. A win pays about 90, so a common thing takes about 2 wins, a nice one 8 and the best 28.
+- Everything on `Looks::Default` has to be free. What is worn is always theirs, as `ULockerSave::Load` takes back anything else. Presets can hold things to save up for.
 
 **Content is loaded by path from C++**, as are the materials, sounds and clips. A new content folder needs a `DirectoriesToAlwaysCook` entry in `Config/DefaultGame.ini`, or it will be missing from packaged builds. The arena, HUD and input mappings are built in code; the map only holds the arena actor and lighting.
 
@@ -102,9 +120,21 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 - The repo is public. The idle, walk, jog and sprint clips, `mocap.npz` and `Art/Footballer/local/` are adapted from Epic's motion capture, so they are gitignored and exist only on the owner's machine. Never commit or delete them. Without them, running is not animated and the clip tests fail.
 - Leave `SecurityToken=` empty in `Config/DefaultEngine.ini`. If the line is removed, the editor generates a token and writes it back.
 
+## Rebuilding the app icon and loading picture
+
+`python Art/App/make_app_art.py` makes them from `Icon.png` and `Feature.png` beside it. The Android icons and launch picture go to `Build/Android/res`, the only part of `Build` that is in the repo. For the loading screen, then run `Art/App/import_loading.py` as it says at the top.
+
+## Rebuilding the coin
+
+`python Art/Menu/draw_coin.py` draws `Coin.png`. Then run `Art/Menu/import_coin.py` as it says at the top.
+
 ## Rebuilding the power-up materials
 
 `Art/PowerUps/materials.ps1` generates `M_Spark`, `M_Aura`, `M_Outline` and `M_Rim` in `Content/Materials` from `make_materials.py`.
+
+## Rebuilding the venues
+
+`Art/Venues/scenery.py` models everything around the pitch with Blender 5.2: in Git Bash run `Art/Venues/scenery.sh`, adding names for only those (`scenery.sh Tree Bush`), or setting `JF_SHEET=sheet.png` for a picture of them all. Then run `Art/Venues/venues.ps1` to import them into `Content/Venues`; `-Only materials` or `-Only Tree,Bush` is quicker.
 
 ## Rebuilding the characters
 

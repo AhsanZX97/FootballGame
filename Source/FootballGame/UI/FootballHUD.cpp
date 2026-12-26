@@ -5,6 +5,7 @@
 #include "Core/JustFootballSettings.h"
 #include "Engine/Canvas.h"
 #include "Engine/Font.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -71,6 +72,20 @@ namespace
 		TGuardValue<float> ClipY;
 	};
 
+	FText PayName(const FPayLine& Line)
+	{
+		switch (Line.For)
+		{
+		case EPayFor::Win: return LOCTEXT("PayWin", "Win");
+		case EPayFor::Loss: return LOCTEXT("PayLoss", "Match played");
+		case EPayFor::Goals: return FText::Format(LOCTEXT("PayGoals", "{0} {0}|plural(one=goal,other=goals)"), Line.Count);
+		case EPayFor::Tricks: return FText::Format(LOCTEXT("PayTricks", "{0} {0}|plural(one=trick,other=tricks)"), Line.Count);
+		case EPayFor::Online: return LOCTEXT("PayOnline", "Online bonus");
+		case EPayFor::FirstWinOfDay: return LOCTEXT("PayFirstWin", "First win of the day");
+		}
+		return FText::GetEmpty();
+	}
+
 	struct FThumbFace
 	{
 		FText Label;
@@ -95,7 +110,9 @@ namespace
 AFootballHUD::AFootballHUD()
 {
 	static ConstructorHelpers::FObjectFinder<UFont> Roboto(TEXT("/Engine/EngineFonts/Roboto.Roboto"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> CoinPicture(TEXT("/Game/UI/T_Coin.T_Coin"));
 	Typeface = Roboto.Object;
+	Coin = CoinPicture.Object;
 }
 
 void AFootballHUD::DrawHUD()
@@ -140,6 +157,7 @@ void AFootballHUD::DrawHUD()
 		DrawStamina(Player);
 	}
 	DrawHeadline(*Match, bTouch);
+	DrawPay(*Match);
 	if (Controller && Controller->IsHelpVisible())
 	{
 		bTouch ? DrawTouchHelp(*Match) : DrawHelp(*Match);
@@ -497,6 +515,43 @@ void AFootballHUD::DrawHeadline(const AMatchState& Match, bool bTouch)
 	}
 }
 
+void AFootballHUD::DrawPay(const AMatchState& Match)
+{
+	constexpr double FirstLine = 0.4;
+	constexpr double PerLine = 0.3;
+	constexpr double BoardWidth = 400.0;
+	constexpr double RowHeight = 40.0;
+	constexpr int32 TotalSize = 58;
+	constexpr double CoinSize = 62.0;
+
+	const TArray<FPayLine>& Pay = Match.GetPay();
+	const int32 Shown = FMath::Clamp(FMath::FloorToInt32((Match.GetRules().GetPhaseTime() - FirstLine) / PerLine) + 1, 0, Pay.Num());
+	if (Match.GetRules().GetPhase() != EMatchPhase::Finished || Shown == 0)
+	{
+		return;
+	}
+
+	// Where the power-ups in force were, which a match ends by clearing away.
+	const double Left = SafeLeft + 28.0;
+	double Y = 134.0;
+	Panel(Left, Y, BoardWidth, RowHeight * Shown + 16.0, PanelColour);
+	Y += 12.0;
+	for (const FPayLine& Line : MakeArrayView(Pay).Left(Shown))
+	{
+		Write(PayName(Line), Left + 28.0, Y, 21, FLinearColor::White);
+		Write(FText::Format(INVTEXT("+{0}"), Line.Coins), Left + BoardWidth - 28.0, Y, 21, FootballLook::GoldColour, EAlign::Right);
+		Y += RowHeight;
+	}
+
+	const double Middle = Width * 0.5;
+	Picture(*Coin, Middle - CoinSize - 12.0, 544.0, CoinSize);
+	Write(FText::Format(INVTEXT("+{0}"), MatchPay::Total(MakeArrayView(Pay).Left(Shown))), Middle, 540.0, TotalSize, FootballLook::GoldColour);
+	if (Shown == Pay.Num())
+	{
+		Write(FText::Format(LOCTEXT("CoinsNow", "You have {0}"), Match.GetCoins()), Middle, 618.0, 24, FLinearColor::White, EAlign::Centre);
+	}
+}
+
 void AFootballHUD::DrawTouchscreen(const AFootballPlayerController& Controller, const AFootballer& Player)
 {
 	constexpr double TextRatio = 0.36;
@@ -694,6 +749,13 @@ void AFootballHUD::Write(const FText& Text, double X, double Y, int32 Size, cons
 void AFootballHUD::Panel(double X, double Y, double PanelWidth, double Height, const FLinearColor& Colour)
 {
 	FCanvasTileItem Tile(FVector2D(X, Y) * Scale, FVector2D(PanelWidth, Height) * Scale, Colour);
+	Tile.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Tile);
+}
+
+void AFootballHUD::Picture(const UTexture2D& Texture, double X, double Y, double Size)
+{
+	FCanvasTileItem Tile(FVector2D(X, Y) * Scale, Texture.GetResource(), FVector2D(Size, Size) * Scale, FLinearColor::White);
 	Tile.BlendMode = SE_BLEND_Translucent;
 	Canvas->DrawItem(Tile);
 }

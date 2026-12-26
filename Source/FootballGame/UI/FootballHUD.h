@@ -9,6 +9,7 @@ class AFootballer;
 class AMatchState;
 class AFootballPlayerController;
 class UFont;
+class UTexture2D;
 
 /** Draws the score, the aiming and timing aids on the pitch, the style chain and the power-ups. */
 UCLASS()
@@ -53,6 +54,9 @@ private:
 	void DrawStamina(const AFootballer& Player);
 	void DrawHeadline(const AMatchState& Match, bool bTouch);
 
+	/** At full time: what it paid, line by line under the score, adding up in the middle. */
+	void DrawPay(const AMatchState& Match);
+
 	/** The stick and buttons, saying what they would do now, and a mark on the aim because there is no cursor. */
 	void DrawTouchscreen(const AFootballPlayerController& Controller, const AFootballer& Player);
 	void DrawHelp(const AMatchState& Match);
@@ -65,6 +69,7 @@ private:
 	/** Size and position are in 1080p pixels and scale with the window. */
 	void Write(const FText& Text, double X, double Y, int32 Size, const FLinearColor& Colour, EAlign Align = EAlign::Left);
 	void Panel(double X, double Y, double Width, double Height, const FLinearColor& Colour);
+	void Picture(const UTexture2D& Texture, double X, double Y, double Size);
 
 	/** Part of a circle lying on the pitch (or facing Normal), from 0 to Fraction of the way round. */
 	void Ring(const FVector& Centre, double Radius, const FLinearColor& Colour, double Thickness, double Fraction = 1.0, const FVector& Normal = FVector::UpVector);
@@ -76,6 +81,7 @@ private:
 
 	/** Canvas text only draws with a UFont asset, not with the Slate style fonts. */
 	UPROPERTY() TObjectPtr<UFont> Typeface;
+	UPROPERTY() TObjectPtr<UTexture2D> Coin;
 
 	double Scale = 1.0;
 	double Width = 1920.0;

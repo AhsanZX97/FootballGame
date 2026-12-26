@@ -47,6 +47,7 @@ struct FLockerSizes
 	int32 MessageText = 14;
 	int32 NumberText = 28;
 	int32 QuestionText = 26;
+	int32 PurseText = 24;
 	float RowGap = 10.f;
 	float LabelWidth = 170.f;
 

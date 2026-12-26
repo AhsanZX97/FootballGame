@@ -49,12 +49,19 @@ private:
 	/** Keeps the list of lobbies fresh, and notices when nothing has come of joining one. */
 	void TickVersus();
 	void ShowOnScreen(const TSharedRef<SWidget>& Widget);
+	void TakeKeyboard();
 	void ExitGame();
+
+	/** The locker has sold something. */
+	void RingTill();
 
 	UPROPERTY() TObjectPtr<UTexture2D> Logo;
 	UPROPERTY() TObjectPtr<AMainMenuStage> Stage;
 	UPROPERTY() TObjectPtr<APictureBooth> Booth;
 	TSharedPtr<SMainMenu> Menu;
+
+	/** Whichever of the screens is up. */
+	TWeakPtr<SWidget> Shown;
 
 	TSharedPtr<SLocker> Locker;
 	TSharedPtr<FLockerSession> Session;
@@ -64,6 +71,9 @@ private:
 	double NextSearch = 0.0;
 
 	bool bThumbs = false;
+
+	/** How many they had when they were last counted. */
+	int32 Coins = 0;
 
 	/** The change to the look that the player on stage was last dressed for. */
 	uint32 DressedFor = 0;

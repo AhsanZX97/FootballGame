@@ -5,6 +5,7 @@
 #include "Appearance.generated.h"
 
 enum class EWardrobe : uint8;
+struct FWallet;
 
 /** Which feet or knees something is worn on. */
 UENUM()
@@ -159,6 +160,12 @@ struct FOOTBALLGAME_API FAppearance
 
 	/** Pulls every number back into range, and swaps anything the wardrobe has never heard of for something it has. */
 	void Tidy();
+
+	/** Shows Visit each thing chosen from the wardrobe, which it can swap. None for anything left off. Extras are apart, in GetExtra. */
+	void ForEachStyle(TFunctionRef<void(EWardrobe Kind, FName& Style)> Visit);
+
+	/** Whether an EWardrobe::Extra is on. */
+	bool& GetExtra(FName Id);
 };
 
 /** Looks worth having ready. */
@@ -176,8 +183,8 @@ namespace Looks
 	/** Puts an item in a slot the way it comes, or empties the slot if there is no such item. */
 	FOOTBALLGAME_API void PutOn(FWornItem& Slot, EWardrobe Kind, FName Item);
 
-	/** Something different, and usually sensible. */
-	FOOTBALLGAME_API FAppearance Random(FRandomStream& Dice);
+	/** Something different, and usually sensible. With a wallet, only out of what is theirs. */
+	FOOTBALLGAME_API FAppearance Random(FRandomStream& Dice, const FWallet* Wallet = nullptr);
 }
 
 /** Turns a look into a line of text that can be sent to a friend, and back. */

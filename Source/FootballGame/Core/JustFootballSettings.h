@@ -181,6 +181,29 @@ struct FMatchTuning
 	int32 GoalsToWin() const { return BestOf / 2 + 1; }
 };
 
+/** Coins: what matches pay, and what things in the locker cost. */
+USTRUCT(BlueprintType)
+struct FMoneyTuning
+{
+	GENERATED_BODY()
+
+	/** Winning or losing pays this for each goal it takes to win, so that longer matches pay more. */
+	UPROPERTY(EditAnywhere, Category = "Earning", meta = (ClampMin = 0)) int32 Win = 30;
+	UPROPERTY(EditAnywhere, Category = "Earning", meta = (ClampMin = 0)) int32 Loss = 10;
+	UPROPERTY(EditAnywhere, Category = "Earning", meta = (ClampMin = 0)) int32 Goal = 10;
+
+	/** For each link of the style chain that a goal was scored with. */
+	UPROPERTY(EditAnywhere, Category = "Earning", meta = (ClampMin = 0)) int32 Trick = 5;
+
+	/** How much more all of that is worth against somebody else than against the computer. */
+	UPROPERTY(EditAnywhere, Category = "Earning", meta = (ClampMin = 0)) float OnlineBonus = 0.5f;
+	UPROPERTY(EditAnywhere, Category = "Earning", meta = (ClampMin = 0)) int32 FirstWinOfDay = 100;
+
+	UPROPERTY(EditAnywhere, Category = "Prices", meta = (ClampMin = 0)) int32 Common = 200;
+	UPROPERTY(EditAnywhere, Category = "Prices", meta = (ClampMin = 0)) int32 Nice = 700;
+	UPROPERTY(EditAnywhere, Category = "Prices", meta = (ClampMin = 0)) int32 Best = 2500;
+};
+
 USTRUCT(BlueprintType)
 struct FPowerUpTuning
 {
@@ -415,4 +438,5 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FBrainTuning Opponent;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FTouchscreenTuning Touchscreen;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FEasyTuning Easy;
+	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FMoneyTuning Money;
 };

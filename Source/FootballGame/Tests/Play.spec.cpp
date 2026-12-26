@@ -1,9 +1,15 @@
 #include "Ball/MatchBall.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Core/JustFootballSettings.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/IConsoleManager.h"
 #include "InputKeyEventArgs.h"
+#include "Kismet/GameplayStatics.h"
+#include "Locker/LockerSave.h"
+#include "EngineUtils.h"
+#include "Match/FootballArena.h"
 #include "Match/FootballMatch.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
@@ -135,13 +141,15 @@ namespace
 	}
 
 	constexpr EAutomationTestFlags PlayFlags = EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter;
-	const TCHAR* Arena = TEXT("/Game/Maps/Arena1v1?game=Match");
+
+	/** Always on the rooftop, so that the pictures can be compared. PlayVenues is the test for the rest. */
+	const TCHAR* Arena = TEXT("/Game/Maps/Arena1v1?game=Match?Venue=Rooftop");
 
 	/** Power-ups only appear when the test drops them. */
-	const TCHAR* PlainArena = TEXT("/Game/Maps/Arena1v1?game=Match?NoPowerUps");
+	const TCHAR* PlainArena = TEXT("/Game/Maps/Arena1v1?game=Match?Venue=Rooftop?NoPowerUps");
 
 	/** Plain again, with the on-screen controls up. */
-	const TCHAR* TouchArena = TEXT("/Game/Maps/Arena1v1?game=Match?NoPowerUps?Touch");
+	const TCHAR* TouchArena = TEXT("/Game/Maps/Arena1v1?game=Match?Venue=Rooftop?NoPowerUps?Touch");
 
 	/** Straight into the player's hands. */
 	void GiveToPlayer(AFootballMatch& Match, EPowerUp Kind)
@@ -510,6 +518,86 @@ bool FPlayAIMatchTest::RunTest(const FString&)
 	AutomationOpenMap(FString(Arena) + TEXT("?Autoplay"), true);
 	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FWatchUntilGoal(this)));
+	return true;
+}
+
+namespace
+{
+	bool IsIn(const AFootballMatch& Match, EMatchPhase Phase)
+	{
+		return Match.GetRules().GetPhase() == Phase;
+	}
+
+	/** Puts the ball in one goal or the other until somebody has won a best of 3. */
+	void WinBy(FPlayScript& Script, EFootballTeam Winner)
+	{
+		constexpr double Patience = 12.0;
+		constexpr double PastTheLine = 1560.0;
+
+		for (int32 Goal = 0; Goal < 2; ++Goal)
+		{
+			Script.When([](const AFootballMatch& Match) { return IsIn(Match, EMatchPhase::Playing); }, Patience, [Winner](AFootballMatch& Match, AFootballPlayerController&)
+			{
+				Match.GetBall()->PlaceAt(FVector(PastTheLine * Football::AttackSign(Winner), 0, 0));
+			})
+			.When([](const AFootballMatch& Match) { return !IsIn(Match, EMatchPhase::Playing); }, Patience, [](AFootballMatch&, AFootballPlayerController&) {});
+		}
+		Script.When([](const AFootballMatch& Match) { return IsIn(Match, EMatchPhase::Finished); }, Patience, [](AFootballMatch&, AFootballPlayerController&) {});
+	}
+
+	/** Wins a match and then loses the rematch, looking at what each pays. */
+	void PlayForMoney(FAutomationTestBase& Test, bool bThumbs)
+	{
+		const FMoneyTuning& Money = UJustFootballSettings::Get().Money;
+		const int32 ForWinning = 2 * (Money.Win + Money.Goal) + Money.FirstWinOfDay;
+		const int32 ForBoth = ForWinning + 2 * Money.Loss;
+
+		UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0);
+		AutomationOpenMap(bThumbs ? TouchArena : PlainArena, true);
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FUntilCommand([]() { return IsLive(); }, [&Test]() { Test.AddError(TEXT("match never went live")); return true; }, 30.f)));
+
+		FPlayScript* Script = new FPlayScript();
+		WinBy(*Script, EFootballTeam::Home);
+		Script->Then(2.5, [&Test, bThumbs, ForWinning](AFootballMatch& Match, AFootballPlayerController&)
+		{
+			const AMatchState& State = *AMatchState::In(&Match);
+			Test.TestEqual("a win, two goals and the first win of the day", MatchPay::Total(State.GetPay()), ForWinning);
+			Test.TestEqual("shown", State.GetCoins(), ForWinning);
+			Test.TestEqual("and saved", ULockerSave::Load()->Wallet.GetCoins(), ForWinning);
+			Capture(bThumbs ? TEXT("t10_pay") : TEXT("20_pay"));
+		})
+		.Then(0.2, [](AFootballMatch&, AFootballPlayerController& Controller)
+		{
+			Press(Controller, EKeys::R);
+			Release(Controller, EKeys::R);
+		})
+		.When([](const AFootballMatch& Match) { return IsIn(Match, EMatchPhase::Playing); }, 12.0, [&Test](AFootballMatch& Match, AFootballPlayerController&)
+		{
+			Test.TestTrue("a rematch starts again from nothing", AMatchState::In(&Match)->GetPay().IsEmpty());
+		});
+		WinBy(*Script, EFootballTeam::Away);
+		Script->Then(2.0, [&Test, bThumbs, ForBoth](AFootballMatch& Match, AFootballPlayerController&)
+		{
+			Test.TestEqual("a little for losing", AMatchState::In(&Match)->GetCoins(), ForBoth);
+			Test.TestEqual("saved too", ULockerSave::Load()->Wallet.GetCoins(), ForBoth);
+			Capture(bThumbs ? TEXT("t11_pay_lost") : TEXT("21_pay_lost"));
+		})
+		.Then(0.2, [](AFootballMatch&, AFootballPlayerController&) { UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0); });
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayMoneyTest, "JustFootball.Play.pays for a match, more for winning than losing", PlayFlags)
+bool FPlayMoneyTest::RunTest(const FString&)
+{
+	PlayForMoney(*this, false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTouchMoneyTest, "JustFootball.PlayTouch.pays for a match on a phone", PlayFlags)
+bool FPlayTouchMoneyTest::RunTest(const FString&)
+{
+	PlayForMoney(*this, true);
 	return true;
 }
 
@@ -988,6 +1076,135 @@ bool FPlayTouchMouseTest::RunTest(const FString&)
 		TestTrue("and a click anywhere strikes again", Match.GetPlayer(EFootballTeam::Home)->GetStrikeCharge().IsSet());
 		Release(Controller, EKeys::LeftMouseButton);
 	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+namespace
+{
+	/** Where the cage is being shown. */
+	EVenue ShownVenue(const AFootballMatch& Match)
+	{
+		TActorIterator<AFootballArena> Cage(Match.GetWorld());
+		return Cage->GetVenue();
+	}
+
+	/** The match is there, and that is what is on screen. */
+	bool IsAt(const AFootballMatch& Match, EVenue Venue)
+	{
+		return Match.GetWorld()->GetGameState<AMatchState>()->GetVenue() == Venue && ShownVenue(Match) == Venue;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayVenuesInTurnTest, "JustFootball.PlayVenues.plays the next match somewhere else", PlayFlags)
+bool FPlayVenuesInTurnTest::RunTest(const FString&)
+{
+	const TCHAR* const AnyArena = TEXT("/Game/Maps/Arena1v1?game=Match?NoPowerUps");
+	UVenueSave::Forget();
+	AutomationOpenMap(AnyArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [this](AFootballMatch& Match, AFootballPlayerController&) { TestTrue("the first is in the park", IsAt(Match, EVenue::Park)); });
+	WinBy(*Script, EFootballTeam::Home);
+	Script->Then(0.5, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("still there at the end of it", IsAt(Match, EVenue::Park));
+		Press(Controller, EKeys::R);
+		Release(Controller, EKeys::R);
+	})
+	.When([](const AFootballMatch& Match) { return IsIn(Match, EMatchPhase::Playing); }, 12.0, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("a rematch moves on to the city", IsAt(Match, EVenue::City));
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+
+	// Starting again from the menu is a new map, so this one is from the save.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([AnyArena]() { AutomationOpenMap(AnyArena, true); return true; }));
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive() && FindMatch()->GetRules().GetScore(EFootballTeam::Home) == 0 && ShownVenue(*FindMatch()) != EVenue::City; },
+		[this]() { AddError(TEXT("the next match was not somewhere else")); return true; }, 30.f));
+	FPlayScript* Next = new FPlayScript();
+	Next->Then(0.1, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("then the desert", IsAt(Match, EVenue::Desert));
+		UVenueSave::Forget();
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Next));
+	return true;
+}
+
+/** One for each venue. With -JFShots they take a picture from each of the cameras, and from the joiner's end. */
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FPlayVenueTest, "JustFootball.PlayVenues.plays at", PlayFlags)
+void FPlayVenueTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
+{
+	for (const TCHAR* Name : {TEXT("Rooftop"), TEXT("Park"), TEXT("City"), TEXT("Desert")})
+	{
+		OutBeautifiedNames.Add(Name);
+		OutTestCommands.Add(Name);
+	}
+}
+
+bool FPlayVenueTest::RunTest(const FString& Name)
+{
+	const bool bThumbs = FParse::Param(FCommandLine::Get(), TEXT("JFThumbs"));
+	const EVenue Venue = *Venues::Named(Name);
+	AutomationOpenMap(FString::Printf(TEXT("/Game/Maps/Arena1v1?game=Match?NoPowerUps?Venue=%s%s"), *Name, bThumbs ? TEXT("?Touch") : TEXT("")), true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	const auto Picture = [Name](const TCHAR* Of) { Capture(FString::Printf(TEXT("venue_%s_%s"), *Name.ToLower(), Of)); };
+	const auto NextCamera = [](AFootballPlayerController& Controller)
+	{
+		Press(Controller, EKeys::C);
+		Release(Controller, EKeys::C);
+	};
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [this, Venue](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("shown", IsAt(Match, Venue));
+		ClearPitch(Match);
+		Press(Controller, EKeys::H);
+		Release(Controller, EKeys::H);
+		Press(Controller, EKeys::W);
+	})
+	.Then(0.9, [this, Picture](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		const AFootballer* Player = Match.GetPlayer(EFootballTeam::Home);
+		TestTrue("there is ground to run on", Player->GetFeet().X > 150.0 && FMath::Abs(Player->GetFeet().Z) < 5.0);
+		TestTrue("with the ball", Player->IsDribbling());
+		Release(Controller, EKeys::W);
+		Picture(TEXT("1_far"));
+	})
+	.Then(0.3, [NextCamera](AFootballMatch&, AFootballPlayerController& Controller) { NextCamera(Controller); })
+	.Then(1.5, [Picture](AFootballMatch&, AFootballPlayerController&) { Picture(TEXT("2_close")); })
+	.Then(0.3, [NextCamera](AFootballMatch&, AFootballPlayerController& Controller) { NextCamera(Controller); })
+	.Then(1.5, [Picture](AFootballMatch&, AFootballPlayerController&) { Picture(TEXT("3_side")); })
+	.Then(0.3, [NextCamera](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		// In front of their own goal, which has the camera looking in from outside.
+		NextCamera(Controller);
+		Match.GetPlayer(EFootballTeam::Home)->ResetAt(FVector(-1350, 250, 0), FRotator::ZeroRotator);
+		Match.GetBall()->PlaceAt(FVector(-1280, 250, 0));
+	})
+	.Then(1.5, [Picture](AFootballMatch&, AFootballPlayerController&) { Picture(TEXT("4_own_goal")); })
+	.Then(0.3, [](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		// What the joiner sees.
+		Match.GetPlayer(EFootballTeam::Away)->ResetAt(FVector(300, -200, 0), FRotator(0, 180, 0));
+		Match.GetBall()->PlaceAt(FVector(200, -200, 0));
+		Controller.Follow(Match.GetPlayer(EFootballTeam::Away), Match.GetBall());
+	})
+	.Then(1.5, [Picture](AFootballMatch&, AFootballPlayerController&) { Picture(TEXT("5_joiner")); })
+	.Then(0.3, [this, Venue](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("still there", IsAt(Match, Venue));
+
+		// Low down, where the lobby looks from, to see the sky.
+		ACameraActor* Low = Match.GetWorld()->SpawnActor<ACameraActor>(FVector(-60, 0, 105), FRotator::ZeroRotator);
+		Low->GetCameraComponent()->SetConstraintAspectRatio(false);
+		Controller.SetViewTarget(Low);
+	})
+	.Then(0.5, [Picture](AFootballMatch&, AFootballPlayerController&) { Picture(TEXT("6_low")); })
+	.Then(0.2, [](AFootballMatch&, AFootballPlayerController&) {});
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
 	return true;
 }

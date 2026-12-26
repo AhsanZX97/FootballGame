@@ -7,8 +7,11 @@
 #include "Effects/PowerUpEffects.h"
 #include "Effects/PowerUpPickup.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "FootballGame.h"
 #include "Kismet/GameplayStatics.h"
-#include "Locker/Appearance.h"
+#include "Locker/LockerSave.h"
+#include "Match/FootballArena.h"
 #include "Misc/App.h"
 #include "Net/UnrealNetwork.h"
 #include "Online/MatchSnapshot.h"
@@ -56,6 +59,7 @@ void AMatchState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifet
 	DOREPLIFETIME(AMatchState, bPlaying);
 	DOREPLIFETIME(AMatchState, Settings);
 	DOREPLIFETIME(AMatchState, People);
+	DOREPLIFETIME(AMatchState, Venue);
 }
 
 void AMatchState::BeginPlay()
@@ -193,6 +197,11 @@ void AMatchState::EnterPhase()
 	switch (Rules.GetPhase())
 	{
 	case EMatchPhase::Kickoff:
+		if (Rules.GetScore(EFootballTeam::Home) + Rules.GetScore(EFootballTeam::Away) == 0)
+		{
+			Pay.Reset();
+			Tricks = 0;
+		}
 		SetUpKickoff();
 		Headline = LOCTEXT("Ready", "READY");
 		HeadlineColour = FLinearColor::White;
@@ -217,6 +226,13 @@ void AMatchState::EnterPhase()
 		Home->SetFrozen(true);
 		Away->SetFrozen(true);
 		Celebrate(Scorer);
+
+		// Paid as the last goal goes in, so that leaving before the end of the celebrations costs nothing.
+		Tricks += Scorer == GetMyTeam() ? Style.ValueFor(Scorer) : 0;
+		if (const TOptional<EFootballTeam> Winner = Rules.GetWinner(GetTuning()))
+		{
+			PayUp(*Winner == GetMyTeam() ? EMatchEnd::Won : EMatchEnd::Lost);
+		}
 		break;
 	}
 
@@ -231,6 +247,47 @@ void AMatchState::EnterPhase()
 		Show(FMatchCue::MakeSound(EMatchSound::Whistle), bOnlyHere);
 		break;
 	}
+	}
+}
+
+void AMatchState::RivalLeft()
+{
+	const EFootballTeam Mine = GetMyTeam();
+	PayUp(Rules.GetScore(Mine) > Rules.GetScore(Football::Opponent(Mine)) ? EMatchEnd::Won : EMatchEnd::CutShort);
+}
+
+void AMatchState::PayUp(EMatchEnd End)
+{
+	const AFootballPlayerController* Human = Cast<AFootballPlayerController>(GetWorld()->GetFirstPlayerController());
+	if (!Pay.IsEmpty() || !Human || !Human->GetFootballer())
+	{
+		return;
+	}
+	const FDateTime Now = FDateTime::Now();
+	ULockerSave* Save = ULockerSave::Load();
+
+	FMatchReport Report;
+	Report.End = End;
+	Report.GoalsToWin = GetTuning().GoalsToWin();
+	Report.Goals = Rules.GetScore(GetMyTeam());
+	Report.Tricks = Tricks;
+	Report.bOnline = IsOnline();
+	Report.bFirstWinOfDay = Save->Wallet.IsFirstWinOn(Now);
+	Pay = MatchPay::WorkOut(Report, UJustFootballSettings::Get().Money);
+	if (Pay.IsEmpty())
+	{
+		return;
+	}
+	Save->Wallet.Earn(MatchPay::Total(Pay));
+	if (End == EMatchEnd::Won)
+	{
+		Save->Wallet.NoteWin(Now);
+	}
+	Coins = Save->Wallet.GetCoins();
+	UE_LOG(LogJustFootball, Log, TEXT("Paid %d coins, which makes %d"), MatchPay::Total(Pay), Coins);
+	if (!Save->Store())
+	{
+		UE_LOG(LogJustFootball, Warning, TEXT("The coins could not be saved"));
 	}
 }
 
@@ -391,12 +448,14 @@ bool AMatchState::Mirror(const FMatchSnapshot& Snapshot)
 {
 	const bool bNewPhase = !bShownPhase || Snapshot.Rules.GetPhase() != Rules.GetPhase();
 	Rules = Snapshot.Rules;
+
+	// First, as a goal is paid for by the tricks behind it.
+	Style = Snapshot.Style;
 	if (bNewPhase)
 	{
 		bShownPhase = true;
 		EnterPhase();
 	}
-	Style = Snapshot.Style;
 	PowerUps.Mirror(Snapshot.Drops, Snapshot.Active);
 	ApplyPowerUps();
 	return bNewPhase;
@@ -418,6 +477,21 @@ void AMatchState::SetSettings(const FLobbySettings& NewSettings)
 	ForceNetUpdate();
 }
 
+void AMatchState::SetVenue(EVenue NewVenue)
+{
+	Venue = NewVenue;
+	ForceNetUpdate();
+	OnRep_Venue();
+}
+
+void AMatchState::OnRep_Venue()
+{
+	for (TActorIterator<AFootballArena> Arena(GetWorld()); Arena; ++Arena)
+	{
+		Arena->Show(Venue);
+	}
+}
+
 void AMatchState::SetPerson(EFootballTeam Team, const FLobbyPlayer& Person)
 {
 	People[Football::TeamIndex(Team)] = Person;
@@ -429,6 +503,7 @@ void AMatchState::OnRep_Playing()
 {
 	if (!bPlaying && Ball)
 	{
+		RivalLeft();
 		ShowLobby();
 	}
 }
@@ -459,6 +534,8 @@ void AMatchState::ShowLobby()
 	Notice.Reset();
 	Popups.Reset();
 	Headline = FText::GetEmpty();
+	Pay.Reset();
+	Tricks = 0;
 	bShownPhase = false;
 	SlowTimeLeft = 0.0;
 	UGameplayStatics::SetGlobalTimeDilation(this, 1.f);

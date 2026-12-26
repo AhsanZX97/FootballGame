@@ -6,25 +6,26 @@
 
 namespace
 {
-	const FColor Red(226, 45, 40);
-	const FColor Orange(255, 140, 30);
-	const FColor Gold(255, 200, 40);
-	const FColor Green(50, 170, 80);
-	const FColor Sky(70, 175, 245);
-	const FColor Blue(25, 90, 220);
-	const FColor Navy(28, 38, 74);
-	const FColor Purple(130, 70, 210);
-	const FColor Pink(250, 130, 180);
-	const FColor Brown(120, 74, 44);
-	const FColor Tan(222, 178, 128);
-	const FColor Ivory(245, 236, 214);
-	const FColor White(245, 245, 248);
-	const FColor Grey(150, 156, 170);
-	const FColor Black(28, 28, 34);
+	// All constexpr, as the shelves can be asked for before anything else in this file has been set up.
+	constexpr FColor Red(226, 45, 40);
+	constexpr FColor Orange(255, 140, 30);
+	constexpr FColor Gold(255, 200, 40);
+	constexpr FColor Green(50, 170, 80);
+	constexpr FColor Sky(70, 175, 245);
+	constexpr FColor Blue(25, 90, 220);
+	constexpr FColor Navy(28, 38, 74);
+	constexpr FColor Purple(130, 70, 210);
+	constexpr FColor Pink(250, 130, 180);
+	constexpr FColor Brown(120, 74, 44);
+	constexpr FColor Tan(222, 178, 128);
+	constexpr FColor Ivory(245, 236, 214);
+	constexpr FColor White(245, 245, 248);
+	constexpr FColor Grey(150, 156, 170);
+	constexpr FColor Black(28, 28, 34);
 
-	const FName Head = "head";
-	const FName Chest = "spine_05";
-	const FName Hips = "pelvis";
+	constexpr const TCHAR* Head = TEXT("head");
+	constexpr const TCHAR* Chest = TEXT("spine_05");
+	constexpr const TCHAR* Hips = TEXT("pelvis");
 
 	struct FShelves
 	{
@@ -85,6 +86,50 @@ namespace
 			Worn(EWardrobe::Socks, {{"Long", LOCTEXT("SocksLong", "Long")}, {"Crew", LOCTEXT("SocksCrew", "Crew")}, {"Ankle", LOCTEXT("SocksAnkle", "Ankle")}});
 			Worn(EWardrobe::Boots, {{"Classic", LOCTEXT("BootsClassic", "Classic")}, {"HighTop", LOCTEXT("BootsHighTop", "High Tops")}, {"Trainers", LOCTEXT("BootsTrainers", "Trainers")}});
 			Worn(EWardrobe::Knees, {{"Pads", LOCTEXT("KneesPads", "Pads")}, {"Sleeves", LOCTEXT("KneesSleeves", "Sleeves")}});
+			Worn(EWardrobe::Extra, {{"Gloves", LOCTEXT("ExtraGloves", "Gloves")}, {"Armband", LOCTEXT("ExtraArmband", "Armband")}});
+
+			// Whatever is not here is common. What the default look has on has to be free.
+			Sell(EWardrobe::Jaw, {"Default", "Round"}, {}, {});
+			Sell(EWardrobe::Ears, {"Round", "Big"}, {}, {});
+			Sell(EWardrobe::Eyes, {"Bright", "Dots", "Round", "Lashes", "Narrow", "Happy"}, {"Coloured", "Cat", "Crosses", "Swirls"}, {"Hearts", "Stars"});
+			Sell(EWardrobe::Brows, {"Arched", "Straight", "Thin"}, {"Slit"}, {});
+			Sell(EWardrobe::Nose, {"Button", "Tiny", "Wide"}, {}, {});
+			Sell(EWardrobe::Mouth, {"Smile", "Flat", "Little", "Frown", "Grin"}, {"Tongue", "Cat", "Fangs"}, {});
+			Sell(EWardrobe::Cheeks, {"Blush", "Freckles"}, {"Whiskers", "Swirls", "Hearts", "Paint"}, {});
+			Sell(EWardrobe::Hair, {"Mop", "Curls", "Buzz", "SidePart", "Afro", "Long"}, {"FlatTop", "Dreads", "Bun", "Bunches"}, {"Mohawk"});
+			Sell(EWardrobe::Beard, {"Goatee"}, {"Handlebar", "Big"}, {});
+			Sell(EWardrobe::HeadItem, {"Cap", "Beanie", "Headband"}, {"TopHat", "CowboyHat", "SantaHat", "CatEars", "BunnyEars"}, {"Crown", "VikingHelmet", "Horns", "Halo"});
+			Sell(EWardrobe::FaceItem, {"RoundGlasses", "Plaster"}, {"StarGlasses", "ClownNose"}, {"NinjaMask"});
+			Sell(EWardrobe::BodyItem, {"Scarf"}, {"Backpack", "FoxTail"}, {"Cape", "Wings", "TurtleShell"});
+			Sell(EWardrobe::Pattern, {"Plain", "Stripes", "Hoops", "Halves"}, {"Checks", "Fade", "Chevron"}, {});
+			Sell(EWardrobe::Shirt, {"Short", "Long"}, {}, {});
+			Sell(EWardrobe::Shorts, {"Regular", "Long"}, {"Mini"}, {});
+			Sell(EWardrobe::Socks, {"Long", "Crew"}, {}, {});
+			Sell(EWardrobe::Boots, {"Classic"}, {"HighTop"}, {});
+
+			for (TPair<EWardrobe, TArray<FWardrobeItem>>& Shelf : All)
+			{
+				for (FWardrobeItem& Thing : Shelf.Value)
+				{
+					Thing.Key = Wardrobe::Key(Shelf.Key, Thing.Id);
+				}
+			}
+		}
+
+		void Sell(EWardrobe Kind, std::initializer_list<FName> Free, std::initializer_list<FName> Nice, std::initializer_list<FName> Best)
+		{
+			const auto Mark = [&Things = All[Kind]](std::initializer_list<FName> Ids, EPrice Price)
+			{
+				for (const FName Id : Ids)
+				{
+					FWardrobeItem* Item = Things.FindByPredicate([Id](const FWardrobeItem& Thing) { return Thing.Id == Id; });
+					checkf(Item, TEXT("There is no %s to put a price on"), *Id.ToString());
+					Item->Price = Price;
+				}
+			};
+			Mark(Free, EPrice::Free);
+			Mark(Nice, EPrice::Nice);
+			Mark(Best, EPrice::Best);
 		}
 
 		static FWardrobeItem Item(FName Id, const FText& Name, TArray<FColor> Colours, FName Bone = Head)
@@ -123,7 +168,7 @@ namespace
 		{
 			for (FWardrobeItem& Thing : Things)
 			{
-				Thing.Bone = Thing.Bone.IsNone() ? Head : Thing.Bone;
+				Thing.Bone = Thing.Bone.IsNone() ? FName(Head) : Thing.Bone;
 			}
 			All.Add(Kind, MoveTemp(Things));
 		}
@@ -177,6 +222,13 @@ const FWardrobeItem* Wardrobe::Find(EWardrobe Kind, FName Id)
 	return Items(Kind).FindByPredicate([Id](const FWardrobeItem& Item) { return Item.Id == Id; });
 }
 
+FName Wardrobe::Key(EWardrobe Kind, FName Id)
+{
+	const TCHAR* Names[] = {TEXT("Jaw"), TEXT("Ears"), TEXT("Eyes"), TEXT("Brows"), TEXT("Nose"), TEXT("Mouth"), TEXT("Cheeks"), TEXT("Hair"), TEXT("Beard"), TEXT("HeadItem"), TEXT("FaceItem"), TEXT("BodyItem"), TEXT("Pattern"), TEXT("Shirt"), TEXT("Shorts"), TEXT("Socks"), TEXT("Boots"), TEXT("Knees"), TEXT("Extra")};
+	static_assert(UE_ARRAY_COUNT(Names) == UE_ARRAY_COUNT(Kinds));
+	return FName(FString::Printf(TEXT("%s.%s"), Names[static_cast<int32>(Kind)], *Id.ToString()));
+}
+
 bool Wardrobe::IsOptional(EWardrobe Kind)
 {
 	switch (Kind)
@@ -188,6 +240,7 @@ bool Wardrobe::IsOptional(EWardrobe Kind)
 	case EWardrobe::Shirt:
 	case EWardrobe::Shorts:
 	case EWardrobe::Boots:
+	case EWardrobe::Extra:
 		return false;
 	default:
 		return true;

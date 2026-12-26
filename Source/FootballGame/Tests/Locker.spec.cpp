@@ -300,7 +300,7 @@ void FLockerSpec::Define()
 		{
 			FRandomStream Dice(11);
 			ULockerSave* Save = ULockerSave::Load();
-			Save->Worn = Looks::Random(Dice);
+			Save->Worn = Looks::Random(Dice, &Save->Wallet);
 			Save->Presets[4].bUsed = true;
 			Save->Presets[4].Look = Looks::Random(Dice);
 			TestTrue("written", Save->Store());

@@ -26,6 +26,7 @@ public:
 	SLATE_BEGIN_ARGS(SMainMenu)
 		: _Logo(nullptr)
 		, _Thumbs(false)
+		, _Coins(0)
 	{
 	}
 		/** Slate does not keep this alive, so the owner has to. */
@@ -33,6 +34,9 @@ public:
 
 		/** Laid out for a phone: bigger buttons, and none to exit, as phones have their own way out. */
 		SLATE_ARGUMENT(bool, Thumbs)
+
+		/** How many they have to spend on customizing. */
+		SLATE_ATTRIBUTE(int32, Coins)
 		SLATE_EVENT(FSimpleDelegate, OnVsComputer)
 		SLATE_EVENT(FSimpleDelegate, OnVsHuman)
 		SLATE_EVENT(FSimpleDelegate, OnCustomize)
