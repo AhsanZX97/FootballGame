@@ -81,3 +81,6 @@ Content/Characters/Footballer/A_Idle.uasset
 Content/Characters/Footballer/A_Walk_*.uasset
 Content/Characters/Footballer/A_Jog_*.uasset
 Content/Characters/Footballer/A_Sprint.uasset
+
+# Rebuilt by Art/Audio
+Art/Audio/out/

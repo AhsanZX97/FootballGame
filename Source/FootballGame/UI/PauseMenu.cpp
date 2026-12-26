@@ -40,9 +40,9 @@ void SPauseMenu::Construct(const FArguments& Args)
 	SetCursor(EMouseCursor::Default);
 
 	const FPauseSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
-	const auto Add = [this, &Sizes](EPauseMenuButton Button, const FText& Label, const FStickerPaint& Paint, const FSimpleDelegate& OnChosen)
+	const auto Add = [this, &Sizes](EPauseMenuButton Button, const FText& Label, const FStickerPaint& Paint, EMenuSound Sound, const FSimpleDelegate& OnChosen)
 	{
-		const TSharedRef<SWidget> Widget = SNew(SStickerButton).Label(Label).Paint(Paint).FontSize(Sizes.Text).OnChosen(OnChosen);
+		const TSharedRef<SWidget> Widget = SNew(SStickerButton).Label(Label).Paint(Paint).FontSize(Sizes.Text).Sound(Sound).OnChosen(OnChosen);
 		Buttons.Add(Button, Widget);
 		return SNew(SBox).WidthOverride(Sizes.Width).HeightOverride(Sizes.Height)[Widget];
 	};
@@ -54,7 +54,7 @@ void SPauseMenu::Construct(const FArguments& Args)
 		]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 		[
-			Add(EPauseMenuButton::Resume, LOCTEXT("KeepPlaying", "Keep Playing"), Gold, Args._OnResume)
+			Add(EPauseMenuButton::Resume, LOCTEXT("KeepPlaying", "Keep Playing"), Gold, EMenuSound::Press, Args._OnResume)
 		];
 	const auto AddBelow = [&Column](const TSharedRef<SWidget>& Button)
 	{
@@ -62,9 +62,13 @@ void SPauseMenu::Construct(const FArguments& Args)
 	};
 	if (Args._OnLobby.IsBound())
 	{
-		AddBelow(Add(EPauseMenuButton::Lobby, LOCTEXT("ToLobby", "Back to Lobby"), Green, Args._OnLobby));
+		AddBelow(Add(EPauseMenuButton::Lobby, LOCTEXT("ToLobby", "Back to Lobby"), Green, EMenuSound::Back, Args._OnLobby));
 	}
-	AddBelow(Add(EPauseMenuButton::MainMenu, Args._Online ? LOCTEXT("LeaveMatch", "Leave") : LOCTEXT("MainMenu", "Main Menu"), Blue, Args._OnMainMenu));
+	AddBelow(Add(EPauseMenuButton::MainMenu, Args._Online ? LOCTEXT("LeaveMatch", "Leave") : LOCTEXT("MainMenu", "Main Menu"), Blue, EMenuSound::Back, Args._OnMainMenu));
+	AddBelow(SNew(SBox).WidthOverride(Sizes.Width)
+		[
+			SAssignNew(Dials, SVolumeDials).Thumbs(Args._Thumbs).Volumes(Args._Volumes).OnChanged(Args._OnVolumes)
+		]);
 
 	ChildSlot
 	[
@@ -108,6 +112,7 @@ FReply SPauseMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 	// The press that paused the match may still be held down.
 	if (!Event.IsRepeat())
 	{
+		MenuSound::Play(EMenuSound::Back);
 		OnResume.ExecuteIfBound();
 	}
 	return FReply::Handled();

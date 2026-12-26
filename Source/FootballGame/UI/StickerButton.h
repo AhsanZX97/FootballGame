@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Audio/MenuSound.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "CoreMinimal.h"
 #include "Widgets/Input/SButton.h"
@@ -40,11 +41,15 @@ class SStickerButton : public SButton
 public:
 	SLATE_BEGIN_ARGS(SStickerButton)
 		: _FontSize(40)
+		, _Sound(EMenuSound::Press)
 	{
 	}
 		SLATE_ARGUMENT(FText, Label)
 		SLATE_ARGUMENT(FStickerPaint, Paint)
 		SLATE_ARGUMENT(int32, FontSize)
+
+		/** Heard when it is pressed. */
+		SLATE_ARGUMENT(EMenuSound, Sound)
 		SLATE_EVENT(FSimpleDelegate, OnChosen)
 	SLATE_END_ARGS()
 
@@ -53,6 +58,7 @@ public:
 	virtual void Tick(const FGeometry& Geometry, const double CurrentTime, const float DeltaTime) override;
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Culling, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const override;
 	virtual void OnMouseEnter(const FGeometry& Geometry, const FPointerEvent& Event) override;
+	virtual FReply OnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event) override;
 	virtual const FSlateBrush* GetFocusBrush() const override { return nullptr; }
 
 private:

@@ -17,7 +17,6 @@ class AFootballer;
 class AMatchBall;
 class APowerUpEffects;
 class APowerUpPickup;
-class USoundBase;
 struct FAppearance;
 struct FBallStep;
 struct FBallTouch;
@@ -156,7 +155,6 @@ private:
 	/** Makes the pitch and the number of players right for the mode. */
 	void Assemble();
 	void ShowPlace();
-	void LoadSounds();
 
 	/** Shows the phase that the rules have just entered. */
 	void EnterPhase();
@@ -203,7 +201,6 @@ private:
 
 	/** By the id of the power-up they show. */
 	UPROPERTY() TMap<int32, TObjectPtr<APowerUpPickup>> Pickups;
-	UPROPERTY() TMap<EMatchSound, TObjectPtr<USoundBase>> Sounds;
 
 	FMatchRules Rules;
 	FStyleChain Style;

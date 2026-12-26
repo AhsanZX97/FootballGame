@@ -51,11 +51,12 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 - Touch controls: press T in a match, or add `?Touch` to the URL. On the menu's URL (`/Game/Maps/Arena1v1?Touch`) it shows the menus as they are on a phone, and carries over into the match. The mouse acts as a finger, and WASD and Space stand in for the left thumb and the small button.
 - `JustFootball.Balance` (run it like the play tests, or with `-nullrhi` in place of the rendering options) measures how hard the touch game is: a clumsy bot plays whole matches through the touchscreen and logs a `BALANCE won … lost …` line. `-JFMatches=20` sets how many; fewer than about 40 in total says little. It should win about 60-70%. Try a tuning without rebuilding with `"-ini:Game:[/Script/FootballGame.JustFootballSettings]:Easy=(Rival=(AimError=280.0))"`, one field at a time. `JustFootball.BalanceTeams` is the same for a 2v2, where the bot has a teammate, and should win a little more.
 - `JustFootball.WatchTeams` (run the same way) lets the computer play itself and logs a `TEAMS` line: goals, shots, passes and how many got there, and how far apart teammates stay. `-JFSeconds=300` sets how long, and `-JFMode=1v1` watches that instead. At best about 3 goals and 20 passes a minute, 70-85% of which get there.
+- `JustFootball.Listen` plays from the menu to the end of a match and logs a `LISTEN` line for each thing that happens. Run it like the play tests, but with `-DeterministicAudio` in place of `-nosound`, which makes the sound without playing it aloud, `-FPS=30`, or the recording runs at another speed than the match, and `"-JFSound=C:/some/folder"` to save it there as `listen.wav`. To hear only the effects, turn the music off with `"-ini:Game:[/Script/FootballGame.JustFootballSettings]:Music=(MenuVolume=0,PlayVolume=0,MatchPointVolume=0,HushedVolume=0,PausedVolume=0)"`.
 - AI vs AI: open `/Game/Maps/Arena1v1?game=Match?Autoplay` with `-game`. It rematches forever, so the process has to be stopped. Add `-LogCmds="LogJustFootball Verbose"` to log every touch. After gameplay changes, compare runs at `-UseFixedTimeStep -FPS=30` and `-FPS=120`: frame-rate-dependent bugs have happened here before.
 
 ## Architecture
 
-**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `FTouchscreen`, `FThumbPlay`, `FSkillKeys`, `Skills`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`, `FLockerSession`, `FWallet`, `MatchPay`, and for playing online `Lobby`, `FControlSender`, `FControlReceiver` and `FPastMoments`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
+**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `FTouchscreen`, `FThumbPlay`, `FSkillKeys`, `Skills`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`, `FLockerSession`, `FWallet`, `MatchPay`, `FMusicMix`, and for playing online `Lobby`, `FControlSender`, `FControlReceiver` and `FPastMoments`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
 
 **One frame of play:**
 1. `AFootballPlayerController` (human, through `FThumbPlay` on a touchscreen) or `AFootballAIController` → `FFootballBrain` (AI) fills an `FFootballerIntent`. This is the only way to control a player, so the AI gets no abilities a human lacks. Keep it that way.
@@ -128,6 +129,13 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 - `Wardrobe` constants have to be `constexpr`, as specs ask for the items before `Wardrobe.cpp` has been set up.
 - To add an item: sculpt it in `wardrobe.py` (or draw it in `draw_textures.py`), rebuild as below, and give it a line in `Wardrobe.cpp`. It costs the common price unless it is in one of the `Sell` lists there. The card, the saving and the tests follow from that.
 
+**Sound.** `UGameAudio` plays everything there is to hear, as only it knows the player's volumes. Nothing else may play a sound for itself. It lasts as long as the game does, so the music carries on while a map loads.
+- The match asks with an `FMatchCue`. With a location a sound comes from that side of the pitch, though never fainter for being far away. Screens ask with `MenuSound::Play`, as they know nothing of the world: `SStickerButton` and `SPlate` already do, and a button that goes back needs `.Sound(EMenuSound::Back)`.
+- `SoundFiles` finds a file by the name in its enum: `SFX_` for `EMatchSound`, `UI_` for `EMenuSound` and `MUS_` for `EMusicTrack`. So a new sound needs a name there, a line in `make_sounds.py`, and a rebuild as below. Whatever is heard all the time has several takes.
+- `FMusicMix` works out which track is on and how loud and bright it is, from an `EMusicMood`. A match holds the treble back until the next goal could win it, and the music dips for goals and the final whistle. So any track that loops will do. The numbers are in `UJustFootballSettings::Music`.
+- `UVolumeSave` keeps the volumes. `SVolumeDials` has the sliders, behind Sound on the main menu and in the pause menu.
+- A phone's speaker plays next to nothing below about 400 Hz, so whatever has to be heard on one needs something above that.
+
 **Money.** Matches pay coins, and coins buy what is in the locker. It is all kept on the device, so anybody who edits the file can have what they like.
 - `FWallet` holds the coins and what has been bought, by `Wardrobe::Key`, so those keys can never change. Coins from playing and coins paid for with money are counted apart. Nothing sells coins yet, and before anything does they need a server.
 - `MatchPay` works out what a match pays from an `FMatchReport`. `AMatchState::PayUp` pays whoever is at this screen, host or joiner, as the last goal goes in. `RivalLeft` pays whoever stays when the other walks out, and leaving pays nothing. There is no pay with `?Autoplay`.
@@ -145,6 +153,10 @@ $env:NDKROOT = "$env:LOCALAPPDATA\Android\Sdk\ndk\28.2.13676358"; $env:JAVA_HOME
 ## Rebuilding the app icon and loading picture
 
 `python Art/App/make_app_art.py` makes them from `Icon.png` and `Feature.png` beside it. The Android icons and launch picture go to `Build/Android/res`, the only part of `Build` that is in the repo. For the loading screen, then run `Art/App/import_loading.py` as it says at the top.
+
+## Rebuilding the sounds
+
+`Art/Audio/audio.ps1` makes the sound effects (`make_sounds.py`) and the music (`make_music.py`) from nothing but Python, and imports them into `Content/Audio`; `-Only Kick` is quicker. The music is a stand-in. To use a real track, save it as `Art/Audio/music/MUS_Menu.wav` or `MUS_Match.wav`, which go in place of the made ones, and run `audio.ps1 -Only MUS_Menu`. The repo is public, so gitignore any track whose licence does not allow passing the file on, both the WAV and what is imported from it.
 
 ## Rebuilding the coin
 

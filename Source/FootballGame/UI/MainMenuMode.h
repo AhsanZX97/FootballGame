@@ -53,9 +53,6 @@ private:
 	void TakeKeyboard();
 	void ExitGame();
 
-	/** The locker has sold something. */
-	void RingTill();
-
 	UPROPERTY() TObjectPtr<UTexture2D> Logo;
 	UPROPERTY() TObjectPtr<AMainMenuStage> Stage;
 	UPROPERTY() TObjectPtr<APictureBooth> Booth;

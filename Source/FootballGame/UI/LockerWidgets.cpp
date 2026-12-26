@@ -140,6 +140,7 @@ void SPlate::Construct(const FArguments& Args)
 		.ContentPadding(Args._Padding)
 		.OnClicked_Lambda([OnChosen]()
 		{
+			MenuSound::Play(EMenuSound::Pick);
 			OnChosen.ExecuteIfBound();
 			return FReply::Handled();
 		})

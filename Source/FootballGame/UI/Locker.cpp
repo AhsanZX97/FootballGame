@@ -357,7 +357,7 @@ TSharedRef<SWidget> SLocker::MakeExits()
 	const FStickerPaint Red = {Hex(0xFF6A5C), Hex(0xE23A34), Hex(0xA81E22), FLinearColor::White};
 	const FStickerPaint Green = {Hex(0x7BE04A), Hex(0x35B52F), Hex(0x1C7F22), FLinearColor::White};
 
-	const TSharedRef<SWidget> Leave = SNew(SStickerButton).Label(LOCTEXT("LockerExit", "Exit")).Paint(Red).FontSize(Sizes->ExitText).OnChosen_Lambda([this]() { Exit(); });
+	const TSharedRef<SWidget> Leave = SNew(SStickerButton).Label(LOCTEXT("LockerExit", "Exit")).Paint(Red).FontSize(Sizes->ExitText).Sound(EMenuSound::Back).OnChosen_Lambda([this]() { Exit(); });
 	const TSharedRef<SWidget> Keep = SNew(SStickerButton).Label(LOCTEXT("LockerSave", "Save & Exit")).Paint(Green).FontSize(Sizes->ExitText).OnChosen_Lambda([this]() { SaveAndExit(); });
 	Controls->Remember("Exit", Leave);
 	Controls->Remember("Save", Keep);
@@ -887,6 +887,7 @@ FReply SLocker::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	if (Event.GetKey() == EKeys::Escape || Event.GetKey() == EKeys::Gamepad_FaceButton_Right || Event.GetKey() == EKeys::Android_Back)
 	{
+		MenuSound::Play(EMenuSound::Back);
 		if (Question.IsEmpty())
 		{
 			Exit();

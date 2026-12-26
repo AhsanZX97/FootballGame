@@ -39,9 +39,14 @@ namespace
 		float RivalsWidth;
 		int32 RivalText;
 		int32 CoinsText;
+
+		/** In the corner across from the coins. */
+		float SoundWidth;
+		float SoundHeight;
+		int32 SoundText;
 	};
-	constexpr FButtonSizes ForMouse = {580.f, 132.f, 98.f, 52, 32, 1420.f, 38, 28};
-	constexpr FButtonSizes ForThumbs = {680.f, 164.f, 132.f, 64, 44, 1780.f, 48, 36};
+	constexpr FButtonSizes ForMouse = {580.f, 132.f, 98.f, 52, 32, 1420.f, 38, 28, 200.f, 86.f, 26};
+	constexpr FButtonSizes ForThumbs = {680.f, 164.f, 132.f, 64, 44, 1780.f, 48, 36, 270.f, 124.f, 38};
 
 	const FStickerPaint Gold = {StickerLook::Hex(0xFFDC1A), StickerLook::Hex(0xFFA800), StickerLook::Hex(0xF86800)};
 	const FStickerPaint Blue = {StickerLook::Hex(0x2BA6FF), StickerLook::Hex(0x0A78DC), StickerLook::Hex(0x0A4E9E)};
@@ -58,6 +63,7 @@ namespace
 
 void SMainMenu::Construct(const FArguments& Args)
 {
+	const FButtonSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
 	OnExit = Args._OnExit;
 	Logo.SetResourceObject(Args._Logo);
 	Logo.DrawAs = Args._Logo ? ESlateBrushDrawType::Image : ESlateBrushDrawType::NoDrawType;
@@ -78,7 +84,14 @@ void SMainMenu::Construct(const FArguments& Args)
 				]
 				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(CoinsMargin)
 				[
-					SNew(SCoins).Coins(Args._Coins).FontSize((Args._Thumbs ? ForThumbs : ForMouse).CoinsText).Plate(true).Visibility(EVisibility::HitTestInvisible)
+					SNew(SCoins).Coins(Args._Coins).FontSize(Sizes.CoinsText).Plate(true).Visibility(EVisibility::HitTestInvisible)
+				]
+				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(CoinsMargin)
+				[
+					SNew(SBox).WidthOverride(Sizes.SoundWidth).HeightOverride(Sizes.SoundHeight)
+					[
+						Add(EMainMenuButton::Sound, LOCTEXT("Sound", "Sound"), Blue, Sizes.SoundText, FSimpleDelegate::CreateSP(this, &SMainMenu::ToggleSound))
+					]
 				]
 				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, ButtonsTop, 0.f, 0.f)
 				[
@@ -89,6 +102,7 @@ void SMainMenu::Construct(const FArguments& Args)
 						SAssignNew(Pages, SWidgetSwitcher)
 						+ SWidgetSwitcher::Slot().HAlign(HAlign_Center)[MakeButtons(Args)]
 						+ SWidgetSwitcher::Slot().HAlign(HAlign_Center)[MakeRivals(Args)]
+						+ SWidgetSwitcher::Slot().HAlign(HAlign_Center)[MakeSound(Args)]
 					]
 				]
 			]
@@ -122,9 +136,9 @@ TSharedRef<SWidget> SMainMenu::MakeLogo() const
 		];
 }
 
-TSharedRef<SWidget> SMainMenu::Add(EMainMenuButton Button, const FText& Label, const FStickerPaint& Paint, int32 FontSize, const FSimpleDelegate& OnChosen)
+TSharedRef<SWidget> SMainMenu::Add(EMainMenuButton Button, const FText& Label, const FStickerPaint& Paint, int32 FontSize, const FSimpleDelegate& OnChosen, EMenuSound Sound)
 {
-	const TSharedRef<SWidget> Widget = SNew(SStickerButton).Label(Label).Paint(Paint).FontSize(FontSize).OnChosen(OnChosen);
+	const TSharedRef<SWidget> Widget = SNew(SStickerButton).Label(Label).Paint(Paint).FontSize(FontSize).Sound(Sound).OnChosen(OnChosen);
 	Buttons.Add(Button, Widget);
 	return Widget;
 }
@@ -132,7 +146,7 @@ TSharedRef<SWidget> SMainMenu::Add(EMainMenuButton Button, const FText& Label, c
 TSharedRef<SWidget> SMainMenu::MakeButtons(const FArguments& Args)
 {
 	const FButtonSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
-	const TSharedRef<SWidget> Play = Add(EMainMenuButton::Play, LOCTEXT("PlayNow", "Play Now"), Gold, Sizes.PlayText, FSimpleDelegate::CreateSP(this, &SMainMenu::ChooseRival, true));
+	const TSharedRef<SWidget> Play = Add(EMainMenuButton::Play, LOCTEXT("PlayNow", "Play Now"), Gold, Sizes.PlayText, FSimpleDelegate::CreateSP(this, &SMainMenu::Open, EPage::Rivals));
 	const TSharedRef<SWidget> Customize = Add(EMainMenuButton::Customize, LOCTEXT("Customize", "Customize"), Green, Sizes.SmallText, Args._OnCustomize);
 	const TSharedRef<SHorizontalBox> SmallButtons = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.45f)[Customize];
@@ -194,21 +208,43 @@ TSharedRef<SWidget> SMainMenu::MakeRivals(const FArguments& Args)
 			[
 				SNew(SBox).WidthOverride(Sizes.Width * 0.5f).HeightOverride(Sizes.SmallHeight)
 				[
-					Add(EMainMenuButton::Back, LOCTEXT("Back", "Back"), Blue, Sizes.SmallText, FSimpleDelegate::CreateSP(this, &SMainMenu::ChooseRival, false))
+					Add(EMainMenuButton::Back, LOCTEXT("Back", "Back"), Blue, Sizes.SmallText, FSimpleDelegate::CreateSP(this, &SMainMenu::Open, EPage::Front), EMenuSound::Back)
 				]
 			]
 		];
 }
 
-bool SMainMenu::IsChoosingRival() const
+TSharedRef<SWidget> SMainMenu::MakeSound(const FArguments& Args)
 {
-	return Pages->GetActiveWidgetIndex() == 1;
+	const FButtonSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
+	return SNew(SBox)
+		.WidthOverride(Sizes.Width)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SAssignNew(Dials, SVolumeDials).Thumbs(Args._Thumbs).Volumes(Args._Volumes).OnChanged(Args._OnVolumes)
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, ButtonGap, 0.f, 0.f)
+			[
+				SNew(SBox).WidthOverride(Sizes.Width * 0.5f).HeightOverride(Sizes.SmallHeight)
+				[
+					Add(EMainMenuButton::SoundBack, LOCTEXT("Back", "Back"), Blue, Sizes.SmallText, FSimpleDelegate::CreateSP(this, &SMainMenu::Open, EPage::Front), EMenuSound::Back)
+				]
+			]
+		];
 }
 
-void SMainMenu::ChooseRival(bool bChoosing)
+TSharedRef<SWidget> SMainMenu::GetFirst() const
 {
-	Pages->SetActiveWidgetIndex(bChoosing ? 1 : 0);
-	FSlateApplication::Get().SetKeyboardFocus(GetButton(bChoosing ? EMainMenuButton::VsComputer : EMainMenuButton::Play));
+	return IsShowingSound() ? GetDial(EVolume::Music) : GetButton(IsChoosingRival() ? EMainMenuButton::VsComputer : EMainMenuButton::Play);
+}
+
+void SMainMenu::Open(EPage NewPage)
+{
+	Page = NewPage;
+	Pages->SetActiveWidgetIndex(static_cast<int32>(Page));
+	FSlateApplication::Get().SetKeyboardFocus(GetFirst());
 }
 
 void SMainMenu::Tick(const FGeometry& Geometry, const double CurrentTime, const float DeltaTime)
@@ -237,7 +273,7 @@ TOptional<FSlateRenderTransform> SMainMenu::PlaceButtons() const
 
 FReply SMainMenu::OnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
 {
-	return FReply::Handled().SetUserFocus(GetButton(IsChoosingRival() ? EMainMenuButton::VsComputer : EMainMenuButton::Play));
+	return FReply::Handled().SetUserFocus(GetFirst());
 }
 
 FReply SMainMenu::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
@@ -248,9 +284,10 @@ FReply SMainMenu::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEve
 FReply SMainMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	const bool bBack = Event.GetKey() == EKeys::Android_Back;
-	if (IsChoosingRival() && (bBack || Event.GetKey() == EKeys::Escape))
+	if (Page != EPage::Front && (bBack || Event.GetKey() == EKeys::Escape))
 	{
-		ChooseRival(false);
+		MenuSound::Play(EMenuSound::Back);
+		Open(EPage::Front);
 		return FReply::Handled();
 	}
 	if (bBack)

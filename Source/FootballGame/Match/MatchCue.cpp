@@ -1,11 +1,12 @@
 #include "Match/MatchCue.h"
 
-FMatchCue FMatchCue::MakeSound(EMatchSound Sound, double Volume, double Pitch)
+FMatchCue FMatchCue::MakeSound(EMatchSound Sound, double Volume, double Pitch, const FVector& Location)
 {
 	FMatchCue Cue;
 	Cue.Sound = Sound;
 	Cue.Amount = Volume;
 	Cue.Pitch = Pitch;
+	Cue.Location = Location;
 	return Cue;
 }
 

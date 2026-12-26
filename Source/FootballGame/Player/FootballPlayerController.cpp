@@ -1,5 +1,6 @@
 #include "Player/FootballPlayerController.h"
 #include "AI/FootballView.h"
+#include "Audio/GameAudio.h"
 #include "Ball/MatchBall.h"
 #include "Core/JustFootballSettings.h"
 #include "EnhancedInputComponent.h"
@@ -83,6 +84,8 @@ void AFootballPlayerController::OpenPauseMenu()
 	SAssignNew(PauseMenu, SPauseMenu)
 		.Thumbs(bTouchscreen)
 		.Online(bOnline)
+		.Volumes_Lambda([this]() { return UGameAudio::In(this)->GetVolumes(); })
+		.OnVolumes_Lambda([this](const FVolumes& Volumes) { UGameAudio::In(this)->SetVolumes(Volumes); })
 		.OnResume_UObject(this, &AFootballPlayerController::Resume)
 		.OnLobby(ToLobby)
 		.OnMainMenu_UObject(this, &AFootballPlayerController::GoToMainMenu);

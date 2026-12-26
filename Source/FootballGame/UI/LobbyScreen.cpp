@@ -207,7 +207,7 @@ TSharedRef<SWidget> SLobby::MakeButtons()
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(16.f, 0.f, 0.f, 0.f)
 			[
-				Remember("Leave", SNew(SStickerButton).Label(LOCTEXT("Leave", "Leave")).Paint(Blue).FontSize(Sizes->SmallButtonText).OnChosen(OnLeave))
+				Remember("Leave", SNew(SStickerButton).Label(LOCTEXT("Leave", "Leave")).Paint(Blue).FontSize(Sizes->SmallButtonText).Sound(EMenuSound::Back).OnChosen(OnLeave))
 			]
 		];
 }
@@ -253,6 +253,7 @@ FReply SLobby::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 	{
 		return FReply::Unhandled();
 	}
+	MenuSound::Play(EMenuSound::Back);
 	OnLeave.ExecuteIfBound();
 	return FReply::Handled();
 }

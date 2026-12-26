@@ -23,7 +23,7 @@ public class FootballGame : ModuleRules
 			"OnlineSubsystem"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "CoreOnline", "EOSSDK", "EOSShared", "FootballLoading", "MoviePlayer", "NetCore", "OnlineServicesInterface", "OnlineSubsystemUtils", "RenderCore", "Slate", "SlateCore", "Sockets" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "AudioMixer", "CoreOnline", "EOSSDK", "EOSShared", "FootballLoading", "MoviePlayer", "NetCore", "OnlineServicesInterface", "OnlineSubsystemUtils", "RenderCore", "Slate", "SlateCore", "Sockets" });
 
 		// Finds lobbies on the local network.
 		DynamicallyLoadedModuleNames.Add("OnlineSubsystemNull");

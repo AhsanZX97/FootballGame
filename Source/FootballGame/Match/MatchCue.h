@@ -13,15 +13,31 @@ enum class EMatchSound : uint8
 	Bounce,
 	Wall,
 	Post,
-	Style,
+	Whistle,
+	FullTime,
+
+	// How it sounds depends on whose goal, or whose match, it was.
 	Goal,
-	Whistle
+	Conceded,
+	Won,
+	Lost,
+
+	Style,
+	SuperJump,
+	PowerUpReady,
+	PowerUpTaken,
+	Freeze,
+	Blasted,
+	Flattened,
+
+	/** Into the lobby. */
+	Joined
 };
 
 UENUM()
 enum class EMatchCue : uint8
 {
-	/** Amount is the volume. */
+	/** Amount is the volume. It comes from Location, or nowhere in particular if that is zero. */
 	Sound,
 
 	/** Text that floats up from Location. */
@@ -46,7 +62,7 @@ struct FMatchCue
 {
 	GENERATED_BODY()
 
-	static FMatchCue MakeSound(EMatchSound Sound, double Volume = 1.0, double Pitch = 1.0);
+	static FMatchCue MakeSound(EMatchSound Sound, double Volume = 1.0, double Pitch = 1.0, const FVector& Location = FVector::ZeroVector);
 	static FMatchCue MakePopup(const FText& Text, const FLinearColor& Colour, const FVector& Location);
 	static FMatchCue MakeBurst(const FVector& Location, const FLinearColor& Colour, double Strength = 1.0);
 	static FMatchCue MakeShockwave(const FVector& Ground, const FLinearColor& Colour, double Radius);

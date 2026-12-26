@@ -1,3 +1,5 @@
+#include "Audio/GameAudio.h"
+#include "Audio/MenuSound.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -72,6 +74,11 @@ namespace MainMenuTest
 		return World ? Cast<AFootballPlayerController>(World->GetFirstPlayerController()) : nullptr;
 	}
 
+	UGameAudio* FindAudio()
+	{
+		return UGameAudio::In(AutomationCommon::GetAnyGameWorld());
+	}
+
 	TSharedPtr<SPauseMenu> FindPauseMenu()
 	{
 		const AFootballPlayerController* Player = FindPlayer();
@@ -108,6 +115,7 @@ BEGIN_DEFINE_SPEC(FMainMenuSpec, "JustFootball.MainMenu",
 	int32 Humans = 0;
 	int32 Exits = 0;
 	int32 Customizes = 0;
+	FVolumes Volumes;
 	TSharedPtr<SMainMenu> Menu;
 
 	void PressEnterOn(EMainMenuButton Button)
@@ -127,7 +135,10 @@ void FMainMenuSpec::Define()
 		Humans = 0;
 		Exits = 0;
 		Customizes = 0;
+		Volumes = {0.5f, 0.5f};
 		SAssignNew(Menu, SMainMenu)
+			.Volumes_Lambda([this]() { return Volumes; })
+			.OnVolumes_Lambda([this](const FVolumes& Chosen) { Volumes = Chosen; })
 			.OnVsComputer_Lambda([this](EMatchMode Chosen) { ++Matches; Mode = Chosen; })
 			.OnVsHuman_Lambda([this]() { ++Humans; })
 			.OnCustomize_Lambda([this]() { ++Customizes; })
@@ -209,6 +220,46 @@ void FMainMenuSpec::Define()
 		TestEqual("matches", Matches, 0);
 	});
 
+	It("has the volumes behind Sound", [this]()
+	{
+		TestFalse("not until then", Menu->IsShowingSound());
+		PressEnterOn(EMainMenuButton::Sound);
+		TestTrue("showing", Menu->IsShowingSound());
+		Menu->GetDial(EVolume::Music)->OnKeyDown(FGeometry(), FKeyEvent(EKeys::Left, FModifierKeysState(), 0, false, 0, 0));
+		TestTrue("music down", Volumes.Music < 0.5f);
+		TestEqual("sounds as they were", Volumes.Sounds, 0.5f);
+		PressEnterOn(EMainMenuButton::SoundBack);
+		TestFalse("and back", Menu->IsShowingSound());
+	});
+
+	It("goes back from the volumes with Escape, or by pressing Sound again", [this]()
+	{
+		PressEnterOn(EMainMenuButton::Sound);
+		Menu->OnKeyDown(FGeometry(), FKeyEvent(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0));
+		TestFalse("Escape", Menu->IsShowingSound());
+		PressEnterOn(EMainMenuButton::Sound);
+		PressEnterOn(EMainMenuButton::Sound);
+		TestFalse("Sound", Menu->IsShowingSound());
+	});
+
+	It("goes to the volumes from choosing who to play", [this]()
+	{
+		PressEnterOn(EMainMenuButton::Play);
+		PressEnterOn(EMainMenuButton::Sound);
+		TestTrue("showing", Menu->IsShowingSound());
+		TestFalse("no longer asking", Menu->IsChoosingRival());
+	});
+
+	It("clicks, with another sound for going back", [this]()
+	{
+		TArray<EMenuSound> Heard;
+		const FDelegateHandle Listening = MenuSound::OnPlayed().AddLambda([&Heard](EMenuSound Sound) { Heard.Add(Sound); });
+		PressEnterOn(EMainMenuButton::Play);
+		PressEnterOn(EMainMenuButton::Back);
+		MenuSound::OnPlayed().Remove(Listening);
+		TestTrue("a press, then back", Heard == TArray<EMenuSound>{EMenuSound::Press, EMenuSound::Back});
+	});
+
 	Describe("on a phone", [this]()
 	{
 		BeforeEach([this]() { SAssignNew(Menu, SMainMenu).Thumbs(true).OnExit_Lambda([this]() { ++Exits; }); });
@@ -228,9 +279,9 @@ void FMainMenuSpec::Define()
 				}
 				return Count;
 			};
-			TestEqual("buttons", CountButtons(), 2);
+			TestEqual("buttons", CountButtons(), 3);
 			PressEnterOn(EMainMenuButton::Play);
-			TestEqual("buttons for choosing who to play", CountButtons(), 4);
+			TestEqual("buttons for choosing who to play", CountButtons(), 5);
 		});
 
 		It("goes back before it exits", [this]()
@@ -286,7 +337,37 @@ bool FPlayMenuTest::RunTest(const FString&)
 		Tap(EKeys::Up);
 		TestTrue("up goes back to Play Now", Play->HasKeyboardFocus());
 
+		TestTrue("its music is on", FindAudio()->GetMusic().GetTrack() == EMusicTrack::Menu && FindAudio()->GetMusic().GetVolume() > 0.3);
 		Capture(TEXT("menu"));
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]()
+	{
+		if (const TSharedPtr<SMainMenu> Menu = FindMenu())
+		{
+			Click(*Menu->GetButton(EMainMenuButton::Sound));
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
+	{
+		const TSharedPtr<SMainMenu> Menu = FindMenu();
+		if (TestTrue("the volumes are showing", Menu.IsValid() && Menu->IsShowingSound()))
+		{
+			TestTrue("the music's is picked", Menu->GetDial(EVolume::Music)->HasKeyboardFocus());
+			Capture(TEXT("menu_sound"));
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]()
+	{
+		if (const TSharedPtr<SMainMenu> Menu = FindMenu())
+		{
+			Click(*Menu->GetButton(EMainMenuButton::SoundBack));
+		}
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
@@ -360,8 +441,27 @@ namespace
 			if (Test.TestTrue("the match is paused", Menu.IsValid() && FindPlayer()->IsPaused()))
 			{
 				Test.TestTrue("Keep Playing is picked to start with", Menu->GetButton(EPauseMenuButton::Resume)->HasKeyboardFocus());
+				Test.TestTrue("the music is hushed", FindAudio()->GetMusic().GetCutoff() < 1500.0);
 				Capture(bThumbs ? TEXT("pause_phone") : TEXT("pause"));
 			}
+		});
+		Do([]()
+		{
+			if (const TSharedPtr<SPauseMenu> Menu = FindPauseMenu())
+			{
+				FindAudio()->SetVolumes({0.5f, 0.5f});
+				Click(*Menu->GetDial(EVolume::Music));
+				Tap(EKeys::Right);
+				Tap(EKeys::Right);
+			}
+		});
+		Do([&Test]()
+		{
+			const FVolumes& Volumes = FindAudio()->GetVolumes();
+			Test.TestNearlyEqual("the music is turned up", Volumes.Music, 0.6f, 0.001f);
+			Test.TestEqual("and nothing else", Volumes.Sounds, 0.5f);
+			Test.TestTrue("for good", UVolumeSave::Load()->Volumes == Volumes);
+			UVolumeSave::Forget();
 		});
 		Do([]()
 		{

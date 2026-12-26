@@ -109,7 +109,7 @@ TSharedRef<SWidget> SVersus::MakeOwnSide(const FArguments& Args)
 		[
 			SNew(SBox).HeightOverride(Sizes->SmallButtonHeight)
 			[
-				Remember("Back", SNew(SStickerButton).Label(LOCTEXT("Back", "Back")).Paint(Blue).FontSize(Sizes->SmallButtonText).OnChosen(OnBack))
+				Remember("Back", SNew(SStickerButton).Label(LOCTEXT("Back", "Back")).Paint(Blue).FontSize(Sizes->SmallButtonText).Sound(EMenuSound::Back).OnChosen(OnBack))
 			]
 		];
 }
@@ -240,7 +240,7 @@ TSharedRef<SWidget> SVersus::MakePasswordQuestion()
 				]
 				+ SHorizontalBox::Slot().FillWidth(1.f)
 				[
-					Remember("Cancel", SNew(SStickerButton).Label(LOCTEXT("Cancel", "Cancel")).Paint(Blue).FontSize(Sizes->SmallButtonText).OnChosen(FSimpleDelegate::CreateSP(this, &SVersus::StopAsking)))
+					Remember("Cancel", SNew(SStickerButton).Label(LOCTEXT("Cancel", "Cancel")).Paint(Blue).FontSize(Sizes->SmallButtonText).Sound(EMenuSound::Back).OnChosen(FSimpleDelegate::CreateSP(this, &SVersus::StopAsking)))
 				]
 			]
 		], QuestionWidth);
@@ -254,7 +254,7 @@ TSharedRef<SWidget> SVersus::MakeJoining()
 		[
 			SNew(SBox).HeightOverride(Sizes->SmallButtonHeight)
 			[
-				Remember("Stop", SNew(SStickerButton).Label(LOCTEXT("Cancel", "Cancel")).Paint(Blue).FontSize(Sizes->SmallButtonText).OnChosen(OnStopJoining))
+				Remember("Stop", SNew(SStickerButton).Label(LOCTEXT("Cancel", "Cancel")).Paint(Blue).FontSize(Sizes->SmallButtonText).Sound(EMenuSound::Back).OnChosen(OnStopJoining))
 			]
 		], QuestionWidth * 0.7f);
 }
@@ -317,6 +317,7 @@ FReply SVersus::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 	{
 		return FReply::Unhandled();
 	}
+	MenuSound::Play(EMenuSound::Back);
 	if (bJoining)
 	{
 		OnStopJoining.ExecuteIfBound();

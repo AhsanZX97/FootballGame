@@ -515,6 +515,34 @@ struct FEasyTuning
 	}
 };
 
+/** How the music follows the game. The volumes are out of 1, and are multiplied by the player's own. */
+USTRUCT(BlueprintType)
+struct FMusicTuning
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Volume") float MenuVolume = 1.f;
+
+	/** Low enough to hear the ball over. */
+	UPROPERTY(EditAnywhere, Category = "Volume") float PlayVolume = 0.8f;
+	UPROPERTY(EditAnywhere, Category = "Volume") float MatchPointVolume = 1.f;
+
+	/** While there is a goal to cheer, or a jingle to hear. */
+	UPROPERTY(EditAnywhere, Category = "Volume") float HushedVolume = 0.12f;
+	UPROPERTY(EditAnywhere, Category = "Volume") float PausedVolume = 0.4f;
+
+	/** Hz. The treble above this is held back, until match point lets it all through. */
+	UPROPERTY(EditAnywhere, Category = "Brightness") float PlayCutoff = 2800.f;
+	UPROPERTY(EditAnywhere, Category = "Brightness") float PausedCutoff = 500.f;
+
+	/** Seconds to get most of the way to a quieter mood, or back to a louder one. */
+	UPROPERTY(EditAnywhere, Category = "Timing") float DipTime = 0.12f;
+	UPROPERTY(EditAnywhere, Category = "Timing") float SwellTime = 0.9f;
+
+	/** How long the music stays out of the way of the jingle at the end of a match. */
+	UPROPERTY(EditAnywhere, Category = "Timing") float JingleTime = 4.f;
+};
+
 /** Every gameplay number, editable in Project Settings > Game > Just Football. */
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Just Football"))
 class FOOTBALLGAME_API UJustFootballSettings : public UDeveloperSettings
@@ -544,4 +572,5 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FTouchscreenTuning Touchscreen;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FEasyTuning Easy;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FMoneyTuning Money;
+	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FMusicTuning Music;
 };

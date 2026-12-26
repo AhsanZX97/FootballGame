@@ -1,4 +1,5 @@
 #include "Match/MatchState.h"
+#include "Audio/GameAudio.h"
 #include "Ball/MatchBall.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -19,7 +20,6 @@
 #include "Player/Footballer.h"
 #include "Player/FootballerAvatar.h"
 #include "Player/FootballPlayerController.h"
-#include "Sound/SoundBase.h"
 
 #define LOCTEXT_NAMESPACE "JustFootball"
 
@@ -77,7 +77,6 @@ void AMatchState::BeginPlay()
 
 void AMatchState::SetUp()
 {
-	LoadSounds();
 	PowerUps = FPowerUps(FMath::Rand());
 
 	Ball = GetWorld()->SpawnActor<AMatchBall>();
@@ -152,22 +151,6 @@ const FLobbyPlayer* AMatchState::GetOtherIn(int32 Seat) const
 {
 	const bool bPersons = Seat == 0 || Seat == Settings.GetGuestSeat();
 	return IsOnline() && bPersons && Seat != GetMySeat() ? &GetOther() : nullptr;
-}
-
-void AMatchState::LoadSounds()
-{
-	const auto Load = [this](EMatchSound Sound, const TCHAR* Name)
-	{
-		Sounds.Add(Sound, LoadObject<USoundBase>(nullptr, *FString::Printf(TEXT("/Game/Audio/%s.%s"), Name, Name)));
-	};
-	Load(EMatchSound::Kick, TEXT("SFX_Kick"));
-	Load(EMatchSound::PowerKick, TEXT("SFX_PowerKick"));
-	Load(EMatchSound::Bounce, TEXT("SFX_Bounce"));
-	Load(EMatchSound::Wall, TEXT("SFX_Wall"));
-	Load(EMatchSound::Post, TEXT("SFX_Post"));
-	Load(EMatchSound::Style, TEXT("SFX_Style"));
-	Load(EMatchSound::Goal, TEXT("SFX_Goal"));
-	Load(EMatchSound::Whistle, TEXT("SFX_Whistle"));
 }
 
 FMatchTuning AMatchState::GetTuning() const
@@ -252,7 +235,7 @@ void AMatchState::EnterPhase()
 		Freeze(false);
 		Headline = LOCTEXT("Play", "PLAY!");
 		HeadlineColour = FootballLook::GoldColour;
-		Show(FMatchCue::MakeSound(EMatchSound::Whistle, 0.6), bOnlyHere);
+		Show(FMatchCue::MakeSound(EMatchSound::Whistle), bOnlyHere);
 		break;
 
 	case EMatchPhase::GoalScored:
@@ -262,7 +245,7 @@ void AMatchState::EnterPhase()
 		Headline = LOCTEXT("Goal", "GOAL!");
 		HeadlineColour = FootballLook::TeamColour(Scorer);
 		SlowTime(GoalSlowScale, GoalSlowTime);
-		Show(FMatchCue::MakeSound(EMatchSound::Goal), bOnlyHere);
+		Show(FMatchCue::MakeSound(Scorer == GetMyTeam() ? EMatchSound::Goal : EMatchSound::Conceded), bOnlyHere);
 		Freeze(true);
 		Celebrate(Scorer);
 
@@ -283,7 +266,8 @@ void AMatchState::EnterPhase()
 		Headline = Winner == GetMyTeam() ? LOCTEXT("Win", "YOU WIN") : LOCTEXT("Lose", "YOU LOSE");
 		HeadlineColour = FootballLook::TeamColour(Winner);
 		Celebrate(Winner);
-		Show(FMatchCue::MakeSound(EMatchSound::Whistle), bOnlyHere);
+		Show(FMatchCue::MakeSound(EMatchSound::FullTime), bOnlyHere);
+		Show(FMatchCue::MakeSound(Winner == GetMyTeam() ? EMatchSound::Won : EMatchSound::Lost), bOnlyHere);
 		break;
 	}
 	}
@@ -377,7 +361,7 @@ void AMatchState::ShowPickups()
 		{
 			Pickup = GetWorld()->SpawnActor<APowerUpPickup>(Drop.Location, FRotator::ZeroRotator);
 			Pickup->Build(Drop.Kind);
-			Show(FMatchCue::MakeSound(EMatchSound::Style, 0.4, 1.9), true);
+			Show(FMatchCue::MakeSound(EMatchSound::PowerUpReady, 1.0, 1.0, Drop.Location), true);
 		}
 		Pickup->Show(Drop.Age, UJustFootballSettings::Get().PowerUps.Lifetime);
 	}
@@ -398,9 +382,9 @@ void AMatchState::Show(const FMatchCue& Cue, bool bOnlyHere)
 	switch (Cue.Kind)
 	{
 	case EMatchCue::Sound:
-		if (USoundBase* Sound = Sounds.FindRef(Cue.Sound))
+		if (UGameAudio* Audio = UGameAudio::In(this))
 		{
-			UGameplayStatics::PlaySound2D(this, Sound, Cue.Amount, Cue.Pitch);
+			Audio->Play(Cue.Sound, Cue.Amount, Cue.Pitch, Cue.Location);
 		}
 		break;
 
@@ -442,8 +426,8 @@ void AMatchState::PlayKick(const FBallTouch& Touch, bool bOnlyHere)
 	// Big players boom and tiny ones squeak.
 	const bool bPowerful = Touch.bPerfect || Ball->GetState().bOnFire;
 	const double Volume = FMath::Clamp(Ball->GetState().Velocity.Size() / 2200.0, 0.35, 1.0);
-	const double Pitch = FMath::FRandRange(0.94, 1.06) / FMath::Sqrt(Touch.Player->GetSize());
-	Show(FMatchCue::MakeSound(bPowerful ? EMatchSound::PowerKick : EMatchSound::Kick, Volume, Pitch), bOnlyHere);
+	const double Pitch = 1.0 / FMath::Sqrt(Touch.Player->GetSize());
+	Show(FMatchCue::MakeSound(bPowerful ? EMatchSound::PowerKick : EMatchSound::Kick, Volume, Pitch, Ball->GetState().Position), bOnlyHere);
 }
 
 void AMatchState::OnOwnTouch(const FBallTouch& Touch)
@@ -463,7 +447,7 @@ void AMatchState::OnSkill(AFootballer* Player)
 	// A light touch. Each screen sees tricks for itself, so it is not sent.
 	if (Rules.GetPhase() == EMatchPhase::Playing)
 	{
-		Show(FMatchCue::MakeSound(EMatchSound::Kick, Volume, Pitch / FMath::Sqrt(Player->GetSize())), true);
+		Show(FMatchCue::MakeSound(EMatchSound::Kick, Volume, Pitch / FMath::Sqrt(Player->GetSize()), Ball->GetState().Position), true);
 	}
 }
 
@@ -478,17 +462,18 @@ void AMatchState::OnBallBounced(const FBallStep& Step)
 
 	// The joiner hears their own ball bounce.
 	const double Volume = FMath::GetMappedRangeValueClamped(FVector2D(QuietImpact, LoudImpact), FVector2D(0.1, 0.9), Step.Impact);
+	const FVector& At = Ball->GetState().Position;
 	if (EnumHasAnyFlags(Step.Contacts, EBallContact::Frame))
 	{
-		Show(FMatchCue::MakeSound(EMatchSound::Post, Volume), true);
+		Show(FMatchCue::MakeSound(EMatchSound::Post, Volume, 1.0, At), true);
 	}
 	else if (EnumHasAnyFlags(Step.Contacts, EBallContact::Wall))
 	{
-		Show(FMatchCue::MakeSound(EMatchSound::Wall, Volume), true);
+		Show(FMatchCue::MakeSound(EMatchSound::Wall, Volume, 1.0, At), true);
 	}
 	else if (EnumHasAnyFlags(Step.Contacts, EBallContact::Ground))
 	{
-		Show(FMatchCue::MakeSound(EMatchSound::Bounce, Volume), true);
+		Show(FMatchCue::MakeSound(EMatchSound::Bounce, Volume, 1.0, At), true);
 	}
 }
 

@@ -181,7 +181,7 @@ void AFootballMatch::Welcome(AFootballPlayerController* Joiner, const FString& N
 	Visitor = Joiner;
 	const FString Known = Lobby::TidyName(Name, LOCTEXT("SomebodyElse", "Somebody").ToString());
 	State->SetGuest({true, Known, Look});
-	State->Show(FMatchCue::MakeSound(EMatchSound::Style, 0.7, 1.2));
+	State->Show(FMatchCue::MakeSound(EMatchSound::Joined));
 	Joiner->GetLink()->Drive(GetPlayer(State->GetSettings().GetGuestSeat()));
 	UMatchLobbies::Get(this).Advertise(State->GetSettings(), State->GetHost().Name, true);
 	UE_LOG(LogJustFootball, Log, TEXT("Somebody has joined the lobby"));
@@ -420,9 +420,11 @@ void AFootballMatch::TakePowerUps()
 		State->Show(FMatchCue::MakeBurst(Bubble, FootballLook::PowerUpColour(Drop.Kind)));
 		State->SlowTime(TakeSlowScale, TakeSlowTime);
 		State->Show(FMatchCue::MakeShake(0.6));
-		State->Show(FMatchCue::MakeSound(EMatchSound::Style, 1.0, 1.5));
-		const bool bFreeze = Drop.Kind == EPowerUp::Freeze;
-		State->Show(FMatchCue::MakeSound(bFreeze ? EMatchSound::Post : EMatchSound::PowerKick, 0.7, bFreeze ? 1.8 : 0.7));
+		State->Show(FMatchCue::MakeSound(EMatchSound::PowerUpTaken, 1.0, 1.0, Bubble));
+		if (Drop.Kind == EPowerUp::Freeze)
+		{
+			State->Show(FMatchCue::MakeSound(EMatchSound::Freeze));
+		}
 	}
 }
 
@@ -488,7 +490,7 @@ void AFootballMatch::AddStyle(EFootballTeam Team, TConstArrayView<EStyleMove> Mo
 	const int32 After = GetStyle().ValueFor(Team);
 	if (After > Before)
 	{
-		State->Show(FMatchCue::MakeSound(EMatchSound::Style, 0.6, 0.9 + 0.15 * After));
+		State->Show(FMatchCue::MakeSound(EMatchSound::Style, 1.0, 0.9 + 0.15 * After, BallAt));
 	}
 }
 
@@ -559,7 +561,7 @@ void AFootballMatch::OnBlasted(AFootballer* Attacker, AFootballer* Victim)
 	const FVector At = Victim->GetActorLocation();
 	const FLinearColor Colour = FootballLook::PowerUpColour(EPowerUp::Fireball);
 	State->Show(FMatchCue::MakeBurst(At, Colour, 0.8));
-	State->Show(FMatchCue::MakeSound(EMatchSound::PowerKick, 1.0, 0.6));
+	State->Show(FMatchCue::MakeSound(EMatchSound::Blasted, 1.0, 1.0, At));
 	State->Show(FMatchCue::MakeShake(0.9));
 	if (Victim->KnockDown(GetBall()->GetState().Velocity.GetSafeNormal2D() * Shove + FVector(0.0, 0.0, Lift)))
 	{
@@ -572,7 +574,7 @@ void AFootballMatch::OnTrampled(AFootballer* Trampler, AFootballer* Victim)
 	const FLinearColor Colour = FootballLook::PowerUpColour(EPowerUp::Giant);
 	State->Show(FMatchCue::MakeShockwave(Victim->GetFeet(), Colour, 200.0));
 	State->Show(FMatchCue::MakePopup(LOCTEXT("Flattened", "FLATTENED!"), Colour, Victim->GetActorLocation() + FVector(0.0, 0.0, 90.0)));
-	State->Show(FMatchCue::MakeSound(EMatchSound::Kick, 1.0, 0.55));
+	State->Show(FMatchCue::MakeSound(EMatchSound::Flattened, 1.0, 1.0, Victim->GetActorLocation()));
 	State->Show(FMatchCue::MakeShake(0.7));
 }
 
@@ -609,7 +611,7 @@ void AFootballMatch::OnGoal(EFootballTeam Scorer)
 void AFootballMatch::OnSuperJump(AFootballer* Player)
 {
 	State->Show(FMatchCue::MakePopup(LOCTEXT("SuperJump", "SKY JUMP"), FootballLook::GoldColour, Player->GetActorLocation() + FVector(0.0, 0.0, 90.0)));
-	State->Show(FMatchCue::MakeSound(EMatchSound::Style, 0.7, 0.7));
+	State->Show(FMatchCue::MakeSound(EMatchSound::SuperJump, 1.0, 1.0, Player->GetActorLocation()));
 }
 
 #undef LOCTEXT_NAMESPACE

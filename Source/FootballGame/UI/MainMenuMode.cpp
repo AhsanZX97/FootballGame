@@ -1,4 +1,5 @@
 #include "UI/MainMenuMode.h"
+#include "Audio/GameAudio.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -13,7 +14,6 @@
 #include "Online/MatchLobbies.h"
 #include "Online/LobbySave.h"
 #include "Player/FootballPlayerController.h"
-#include "Sound/SoundBase.h"
 #include "UI/Locker.h"
 #include "UI/LockerWidgets.h"
 #include "UI/MainMenu.h"
@@ -40,6 +40,8 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 		.Logo(Logo)
 		.Thumbs(bThumbs)
 		.Coins_Lambda([this]() { return Coins; })
+		.Volumes_Lambda([this]() { return UGameAudio::In(this)->GetVolumes(); })
+		.OnVolumes_Lambda([this](const FVolumes& Volumes) { UGameAudio::In(this)->SetVolumes(Volumes); })
 		.OnVsComputer_UObject(this, &AMainMenuController::PlayMatch)
 		.OnVsHuman_UObject(this, &AMainMenuController::OpenVersus)
 		.OnCustomize_UObject(this, &AMainMenuController::OpenLocker)
@@ -94,7 +96,7 @@ void AMainMenuController::OpenLocker()
 		.OnTurn_UObject(Stage.Get(), &AMainMenuStage::Turn)
 		.OnZoom_UObject(Stage.Get(), &AMainMenuStage::Zoom)
 		.OnSpin_UObject(Stage.Get(), &AMainMenuStage::SetSpinning)
-		.OnBought_UObject(this, &AMainMenuController::RingTill)
+		.OnBought_Lambda([]() { MenuSound::Play(EMenuSound::Bought); })
 		.OnClosed_UObject(this, &AMainMenuController::CloseLocker);
 	ShowOnScreen(Locker.ToSharedRef());
 }
@@ -110,13 +112,6 @@ void AMainMenuController::CloseLocker()
 	Stage->Show(EStageView::Menu);
 	Stage->Dress(Save->Worn);
 	ShowOnScreen(Menu.ToSharedRef());
-}
-
-void AMainMenuController::RingTill()
-{
-	constexpr float Volume = 0.8f;
-	constexpr float Pitch = 1.4f;
-	UGameplayStatics::PlaySound2D(this, LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/SFX_Style.SFX_Style")), Volume, Pitch);
 }
 
 void AMainMenuController::OpenVersus()

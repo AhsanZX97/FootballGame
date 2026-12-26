@@ -63,8 +63,9 @@ void SStickerButton::Construct(const FArguments& Args)
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		.ContentPadding(FMargin(0.f, 0.f, 0.f, LipHeight * 0.5f)) // Slate centres content, then moves it by the whole padding.
-		.OnClicked_Lambda([Chosen]()
+		.OnClicked_Lambda([Chosen, Sound = Args._Sound]()
 		{
+			MenuSound::Play(Sound);
 			Chosen.ExecuteIfBound();
 			return FReply::Handled();
 		})
@@ -132,6 +133,17 @@ void SStickerButton::OnMouseEnter(const FGeometry& Geometry, const FPointerEvent
 	SButton::OnMouseEnter(Geometry, Event);
 	if (IsEnabled())
 	{
-		FSlateApplication::Get().SetKeyboardFocus(SharedThis(this), EFocusCause::Mouse);
+		// A finger only arrives on a button as it presses it, which makes a sound of its own.
+		FSlateApplication::Get().SetKeyboardFocus(SharedThis(this), Event.IsTouchEvent() ? EFocusCause::SetDirectly : EFocusCause::Mouse);
 	}
+}
+
+FReply SStickerButton::OnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
+{
+	// Not when a screen picks a button for itself as it opens.
+	if (Event.GetCause() == EFocusCause::Mouse || Event.GetCause() == EFocusCause::Navigation)
+	{
+		MenuSound::Play(EMenuSound::Pick);
+	}
+	return SButton::OnFocusReceived(Geometry, Event);
 }
