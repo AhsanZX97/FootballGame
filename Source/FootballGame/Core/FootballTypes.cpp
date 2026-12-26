@@ -42,8 +42,8 @@ EPowerUpTarget Football::PowerUpTarget(EPowerUp Kind)
 	{
 	case EPowerUp::Freeze:
 	case EPowerUp::Shrink:
-	case EPowerUp::Dizzy:
 		return EPowerUpTarget::Rival;
+	case EPowerUp::Dizzy:
 	case EPowerUp::BeachBall:
 	case EPowerUp::MoonGravity:
 		return EPowerUpTarget::Everyone;
@@ -77,9 +77,9 @@ FText Football::PowerUpBlurb(EPowerUp Kind, bool bGood)
 	case EPowerUp::Turbo: return bGood ? LOCTEXT("TurboGood", "Ridiculous speed, endless stamina") : LOCTEXT("TurboBad", "Good luck catching them");
 	case EPowerUp::Fireball: return bGood ? LOCTEXT("FireGood", "Your shots blast straight through people") : LOCTEXT("FireBad", "Dive for their shots or get blasted");
 	case EPowerUp::Magnet: return bGood ? LOCTEXT("MagnetGood", "The ball comes to you") : LOCTEXT("MagnetBad", "The ball likes them better");
-	case EPowerUp::Freeze: return bGood ? LOCTEXT("FreezeGood", "Your rival is a block of ice. Shoot!") : LOCTEXT("FreezeBad", "You are a block of ice");
+	case EPowerUp::Freeze: return bGood ? LOCTEXT("FreezeGood", "Your rival and the ball are frozen. Get in close") : LOCTEXT("FreezeBad", "You and the ball are frozen solid");
 	case EPowerUp::Shrink: return bGood ? LOCTEXT("ShrinkGood", "Your rival is tiny. Squash them") : LOCTEXT("ShrinkBad", "You are tiny. Mind the boots");
-	case EPowerUp::Dizzy: return bGood ? LOCTEXT("DizzyGood", "Your rival is running backwards") : LOCTEXT("DizzyBad", "Your controls are backwards");
+	case EPowerUp::Dizzy: return LOCTEXT("DizzyAll", "Everybody is running backwards");
 	case EPowerUp::BeachBall: return LOCTEXT("BeachBallAll", "The ball is enormous");
 	case EPowerUp::MoonGravity: return LOCTEXT("MoonAll", "Everybody floats. Jump!");
 	}

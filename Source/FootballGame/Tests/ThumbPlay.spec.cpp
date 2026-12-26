@@ -365,6 +365,10 @@ void FThumbPlaySpec::Define()
 		It("leaves a ball on the ground, or miles away, alone", [this]()
 		{
 			TestFalse("on the ground", FThumbPlay::FindSmash(OnTheBall(), Settings()).IsSet());
+			FBrainView Frozen = OnTheBall();
+			Frozen.Ball.Position.Z = 170.0;
+			Frozen.Ball.bIced = true;
+			TestFalse("in a block of ice", FThumbPlay::FindSmash(Frozen, Settings()).IsSet());
 			FBrainView Far = Popped();
 			Far.Self.Feet = FVector(-1400, 800, 0);
 			TestFalse("too far", FThumbPlay::FindSmash(Far, Settings()).IsSet());
@@ -410,6 +414,29 @@ void FThumbPlaySpec::Define()
 			View.Self.Stamina = Settings().Footballer.LungeCost - 5.0;
 			TestFalse("says so", FThumbPlay::CanLunge(View.Self, Settings()));
 			TestTrue("stayed up", Play(View, EThumbButton::Main, 0.5, 1.0).Lunged < 0.0);
+		});
+
+		It("waits for a frozen ball to thaw before going to ground", [this]()
+		{
+			FThumbPlay Thumbs;
+			FBrainView View = RivalOnTheBall(120.0);
+			View.Ball.bIced = true;
+			for (double Time = 0.0; Time < 1.0; Time += Frame, View.Now += Frame)
+			{
+				TestFalse("not yet", Thumbs.Think(View, Holding(EThumbButton::Main), FVector2D::ZeroVector, Settings()).bLungeHeld);
+			}
+			View.Ball.bIced = false;
+			TestTrue("now", Thumbs.Think(View, Holding(EThumbButton::Main), FVector2D::ZeroVector, Settings()).bLungeHeld);
+		});
+
+		It("runs the right way for somebody dizzy, but leaves the stick for them to work out", [this]()
+		{
+			FThumbPlay Thumbs;
+			FBrainView View = RivalOnTheBall(700.0);
+			View.Self.bDizzy = true;
+			const FVector2D Stick(0.0, 1.0);
+			TestTrue("their own run", Thumbs.Think(View, FThumbReading(), Stick, Settings()).Move.Y > 0.9);
+			TestTrue("a chase, which their legs turn round", Thumbs.Think(View, Holding(EThumbButton::Main), Stick, Settings()).Move.X < -0.9);
 		});
 
 		It("dives for a shot in time to reach it", [this]()

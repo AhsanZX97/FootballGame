@@ -158,10 +158,27 @@ void FPowerUpsSpec::Define()
 		It("aims curses at the rival and boosts at the finder", [this]()
 		{
 			TestTrue("freeze", PowersWith(EPowerUp::Freeze, EFootballTeam::Away).bIced && !PowersWith(EPowerUp::Freeze, EFootballTeam::Home).bIced);
-			TestTrue("dizzy", PowersWith(EPowerUp::Dizzy, EFootballTeam::Away).bDizzy && !PowersWith(EPowerUp::Dizzy, EFootballTeam::Home).bDizzy);
 			TestTrue("shrink", PowersWith(EPowerUp::Shrink, EFootballTeam::Away).Size < 1.0 && PowersWith(EPowerUp::Shrink, EFootballTeam::Home).Size == 1.0);
 			TestTrue("fire", PowersWith(EPowerUp::Fireball, EFootballTeam::Home).bFire && !PowersWith(EPowerUp::Fireball, EFootballTeam::Away).bFire);
 			TestTrue("magnet", PowersWith(EPowerUp::Magnet, EFootballTeam::Home).bMagnet && !PowersWith(EPowerUp::Magnet, EFootballTeam::Away).bMagnet);
+		});
+
+		It("freezes the ball along with the rival, so that nobody gets a free goal", [this]()
+		{
+			FPowerUps PowerUps(1);
+			TestFalse("not until somebody takes it", PowerUps.PowersOfBall(Tuning).bIced);
+			PowerUps.Give(EPowerUp::Freeze, EFootballTeam::Home, Tuning);
+			TestTrue("frozen", PowerUps.PowersOfBall(Tuning).bIced);
+			Wait(PowerUps, Tuning.FreezeTime - 0.1);
+			TestTrue("as long as the rival is", PowerUps.PowersOfBall(Tuning).bIced && PowerUps.PowersOf(EFootballTeam::Away, Tuning).bIced);
+			Wait(PowerUps, 0.2);
+			TestFalse("and they thaw together", PowerUps.PowersOfBall(Tuning).bIced || PowerUps.PowersOf(EFootballTeam::Away, Tuning).bIced);
+		});
+
+		It("makes both players dizzy, whoever took it", [this]()
+		{
+			TestTrue("the rival", PowersWith(EPowerUp::Dizzy, EFootballTeam::Away).bDizzy);
+			TestTrue("and the finder", PowersWith(EPowerUp::Dizzy, EFootballTeam::Home).bDizzy);
 		});
 
 		It("floats both players in moon gravity", [this]()

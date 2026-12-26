@@ -13,6 +13,9 @@ struct FBrainPlayer
 	bool bAirborne = false;
 	bool bBusy = false;
 
+	/** Runs the opposite way to the one they want. */
+	bool bDizzy = false;
+
 	/** Swinging back to strike the ball. */
 	bool bWindingUp = false;
 	double Stamina = 100.0;
@@ -69,6 +72,12 @@ private:
 	FFootballerIntent Attack(const FBrainView& View, const FVector& MeetPoint, const UJustFootballSettings& Settings);
 	FFootballerIntent Defend(const FBrainView& View, const UJustFootballSettings& Settings);
 
+	/** Gets into position by a ball in a block of ice. */
+	FFootballerIntent WaitForThaw(const FBrainView& View, const UJustFootballSettings& Settings);
+
+	/** Turns a run round for somebody who goes backwards, once it has had time to get used to that. */
+	void CopeWithDizziness(const FBrainView& View, FFootballerIntent& Intent);
+
 	/** Goes and stands in front of the goal if the rival is about to shoot from a distance. */
 	void GuardGoal(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
 
@@ -92,6 +101,10 @@ private:
 	double FollowThroughEnds = -1.0;
 	double NextDecision = 0.0;
 	double ShotSeenAt = -1.0;
+	double DizzySince = -1.0;
+
+	/** Waiting for the ice to melt, to get a tackle in. */
+	bool bPouncing = false;
 
 	/** When it was last set in front of its goal, waiting for a shot. */
 	double SetAt = -1.0;

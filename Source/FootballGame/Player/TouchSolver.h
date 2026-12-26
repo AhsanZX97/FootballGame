@@ -53,4 +53,7 @@ namespace TouchSolver
 
 	/** The "set": lifts the ball toward the cursor so it can be attacked. */
 	FOOTBALLGAME_API FTouchResult Flick(const FTouchContext& Context, const FTouchTuning& Tuning, const FBallTuning& BallTuning);
+
+	/** Knocks the ball loose toward the cursor. It only rolls a short way, so it still has to be collected. */
+	FOOTBALLGAME_API FTouchResult Tackle(const FTouchContext& Context, const FTouchTuning& Tuning, const FBallTuning& BallTuning);
 }

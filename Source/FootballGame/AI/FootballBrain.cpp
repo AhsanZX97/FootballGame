@@ -71,6 +71,8 @@ void FFootballBrain::Reset()
 	NextDecision = 0.0;
 	ShotSeenAt = -1.0;
 	SetAt = -1.0;
+	DizzySince = -1.0;
+	bPouncing = false;
 }
 
 FFootballerIntent FFootballBrain::Think(const FBrainView& View, const UJustFootballSettings& Settings)
@@ -83,7 +85,7 @@ FFootballerIntent FFootballBrain::Think(const FBrainView& View, const UJustFootb
 	const bool bOnBall = View.Possession == View.Team && FVector::Dist2D(View.Self.Feet, View.Ball.Position) < TouchRangeOf(View.Self);
 	const bool bAttack = bOnBall || (!bRivalOnBall && Mine.Time <= Theirs.Time);
 
-	FFootballerIntent Intent = bAttack ? Attack(View, Mine.Point, Settings) : Defend(View, Settings);
+	FFootballerIntent Intent = View.Ball.bIced ? WaitForThaw(View, Settings) : bAttack ? Attack(View, Mine.Point, Settings) : Defend(View, Settings);
 	if (Play == EPlay::None && !View.Self.bBusy && WantsPowerUp(View, bOnBall, Settings))
 	{
 		Intent.Move = DirectionTo(View.Self.Feet, *View.PowerUp);
@@ -98,6 +100,7 @@ FFootballerIntent FFootballBrain::Think(const FBrainView& View, const UJustFootb
 	{
 		Intent.AimPoint = View.FindClearance();
 	}
+	CopeWithDizziness(View, Intent);
 	ContinuePlay(View, Settings, Intent);
 	return Intent;
 }
@@ -205,7 +208,13 @@ FFootballerIntent FFootballBrain::Defend(const FBrainView& View, const UJustFoot
 	NextDecision = View.Now + View.Skill.ReactionTime + Random.FRandRange(0.0, 0.2);
 
 	const bool bGoalSide = FVector::Dist2D(View.Self.Feet, Home) < BallToGoal;
-	if (BallDistance < TouchRangeOf(View.Self) && Ball.Z < PlayableHeight)
+	const bool bPounce = bPouncing && BallDistance < 300.0;
+	bPouncing = false;
+	if (bPounce)
+	{
+		StartPlay(EPlay::Lunge, View.Skill.bClearsWide ? View.FindClearance() : -Home, TapHold, View.Now);
+	}
+	else if (BallDistance < TouchRangeOf(View.Self) && Ball.Z < PlayableHeight)
 	{
 		StartPlay(EPlay::Poke, View.Skill.bClearsWide ? View.FindClearance() : -Home, TapHold, View.Now);
 	}
@@ -215,6 +224,42 @@ FFootballerIntent FFootballBrain::Defend(const FBrainView& View, const UJustFoot
 		StartPlay(EPlay::Lunge, -Home, TapHold, View.Now);
 	}
 	return Intent;
+}
+
+FFootballerIntent FFootballBrain::WaitForThaw(const FBrainView& View, const UJustFootballSettings& Settings)
+{
+	/** Right behind a ball that is there for the taking, and a slide away from one the rival has. */
+	constexpr double Loose = 80.0;
+	constexpr double SlideAway = 200.0;
+	constexpr double Arrive = 40.0;
+	constexpr double Hurry = 220.0;
+
+	const FVector Home = OwnGoal(View.Team, Settings.Arena);
+	const FVector& Ball = View.Ball.Position;
+	Play = EPlay::None;
+	bPouncing = View.Possession == Football::Opponent(View.Team);
+	NextDecision = View.Now + View.Skill.ReactionTime;
+
+	const FVector2D Way(Ball + (Home - Ball).GetSafeNormal2D() * (bPouncing ? SlideAway : Loose) - View.Self.Feet);
+	FFootballerIntent Intent;
+	Intent.AimPoint = -Home;
+	Intent.Move = Way.GetSafeNormal() * FMath::Min(1.0, Way.Size() / Arrive);
+	Intent.bSprint = Way.Size() > Hurry && View.Self.Stamina > 25.0;
+	return Intent;
+}
+
+void FFootballBrain::CopeWithDizziness(const FBrainView& View, FFootballerIntent& Intent)
+{
+	if (!View.Self.bDizzy)
+	{
+		DizzySince = -1.0;
+		return;
+	}
+	DizzySince = DizzySince < 0.0 ? View.Now : DizzySince;
+	if (View.Now - DizzySince >= View.Skill.DizzyLag)
+	{
+		Intent.Move = -Intent.Move;
+	}
 }
 
 bool FFootballBrain::WantsPowerUp(const FBrainView& View, bool bOnBall, const UJustFootballSettings& Settings) const

@@ -105,6 +105,7 @@ void AMatchBall::PlaceAt(const FVector& Location)
 {
 	State = FBallState();
 	State.Position = Location;
+	State.bIced = Powers.bIced;
 	Size = Powers.Size;
 	TickPowers(0.0);
 	State.Position.Z = Tuning.Radius;
@@ -132,6 +133,7 @@ FBallSnapshot AMatchBall::Report() const
 	Snapshot.Knuckle = State.Knuckle;
 	Snapshot.KnuckleTime = State.KnuckleTime;
 	Snapshot.bOnFire = State.bOnFire;
+	Snapshot.bIced = State.bIced;
 	Snapshot.Toucher = TeamOf(LastToucher);
 	Snapshot.Beaten = BeatenTime < BeatenGrace ? TeamOf(Beaten) : EMaybeTeam::Nobody;
 	Snapshot.SinceKick = TimeSinceKick;
@@ -148,6 +150,24 @@ void AMatchBall::Adopt(const FBallSnapshot& Snapshot, const FBallState& Now, dou
 	BeatenTime = 0.0;
 	TimeSinceKick = Snapshot.SinceKick + Lead;
 	bWallSinceKick = false;
+}
+
+void AMatchBall::SetPowers(const FBallPowers& NewPowers)
+{
+	Powers = NewPowers;
+	if (Powers.bIced && !State.bIced)
+	{
+		const FVector At = State.Position;
+		State = FBallState();
+		State.Position = At;
+	}
+	State.bIced = Powers.bIced;
+}
+
+void AMatchBall::SlipPast(AFootballer* Player)
+{
+	Beaten = Player;
+	BeatenTime = 0.0;
 }
 
 void AMatchBall::Nudge(const FVector& By)
@@ -295,7 +315,7 @@ void AMatchBall::CollideWithPlayers()
 		{
 			continue;
 		}
-		const bool bOwnBall = LastToucher == Player && (TimeSinceKick < OwnKickGrace || Player->IsDribbling() || State.bOnFire);
+		const bool bOwnBall = LastToucher == Player && (TimeSinceKick < OwnKickGrace || Player->IsDribbling() || Player->IsSliding() || State.bOnFire);
 		const bool bJustBeaten = Beaten == Player && BeatenTime < BeatenGrace;
 		if (bOwnBall || bJustBeaten)
 		{
@@ -317,8 +337,7 @@ void AMatchBall::CollideWithPlayers()
 		}
 		else if (Contact == EBodyContact::Nutmeg)
 		{
-			Beaten = Player;
-			BeatenTime = 0.0;
+			SlipPast(Player.Get());
 			if (LastToucher.IsValid() && LastToucher != Player)
 			{
 				OnNutmeg.Broadcast(LastToucher.Get(), Player.Get());
@@ -326,8 +345,7 @@ void AMatchBall::CollideWithPlayers()
 		}
 		else if (Contact == EBodyContact::Blasted)
 		{
-			Beaten = Player;
-			BeatenTime = 0.0;
+			SlipPast(Player.Get());
 			OnBlasted.Broadcast(LastToucher.Get(), Player.Get());
 		}
 	}

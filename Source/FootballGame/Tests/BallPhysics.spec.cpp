@@ -156,6 +156,34 @@ void FBallPhysicsSpec::Define()
 		});
 	});
 
+	Describe("A ball in a block of ice", [this]()
+	{
+		It("hangs where it froze", [this]()
+		{
+			FBallState State = BallAt(FVector(100, 50, 200));
+			State.bIced = true;
+			const FBallStep Step = BallPhysics::Advance(State, 2.0, Ball, Arena);
+			BallPhysics::Attract(State, FVector(900, 0, 18), 5000.0, 800.0, 0.5);
+			TestEqual("in the same place", State.Position, FVector(100, 50, 200));
+			TestTrue("still", State.Velocity.IsZero());
+			TestTrue("touching nothing", Step.Contacts == EBallContact::None);
+
+			FVector Point;
+			double Time = 0.0;
+			TestFalse("and is not about to land", BallPhysics::PredictLanding(State, Ball, Arena, Point, Time));
+		});
+
+		It("is not moved by somebody running into it", [this]()
+		{
+			FBallState State = BallAt(FVector(40, 0, 18));
+			State.bIced = true;
+			FBallBody Body;
+			Body.Velocity = FVector(900, 0, 0);
+			TestTrue("no touch", BallPhysics::CollideWithBody(State, Body, Ball) == EBodyContact::None);
+			TestEqual("in the same place", State.Position, FVector(40, 0, 18));
+		});
+	});
+
 	Describe("PredictLanding", [this]()
 	{
 		It("matches where the ball actually comes down", [this]()

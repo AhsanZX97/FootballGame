@@ -168,3 +168,11 @@ FTouchResult TouchSolver::Flick(const FTouchContext& Context, const FTouchTuning
 	Result.Velocity = BallPhysics::SolveLaunch(Launch, Target, FlightTime, BallTuning);
 	return Result;
 }
+
+FTouchResult TouchSolver::Tackle(const FTouchContext& Context, const FTouchTuning& Tuning, const FBallTuning& BallTuning)
+{
+	FTouchResult Result;
+	Result.Kind = ETouchKind::Slide;
+	Result.Velocity = AimDirection(Context) * RollingSpeed(Tuning.TackleDistance, 0.0, BallTuning);
+	return Result;
+}

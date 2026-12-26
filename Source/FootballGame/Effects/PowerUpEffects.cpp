@@ -79,6 +79,7 @@ void APowerUpEffects::Watch(const AMatchState* InMatch)
 	Fireball->SetMaterial(0, FootballLook::Aura(this, FLinearColor(1.0f, 0.35f, 0.03f), 6.f, 0.55f, 0.6f));
 	FireLight->SetLightColor(FLinearColor(1.0f, 0.42f, 0.10f));
 
+	MakeIce(BallIce);
 	LastBall = Match->GetBall()->GetState().Position;
 	Match->GetBall()->OnBounced.AddUObject(this, &APowerUpEffects::OnBallBounced);
 	AddTickPrerequisiteActor(Match->GetBall());
@@ -90,12 +91,7 @@ void APowerUpEffects::Dress(FPowerUpOutfit& Outfit, AFootballer* Player)
 	Outfit.LastFeet = Player->GetFeet();
 	Outfit.Aura = FootballLook::Aura(this, FLinearColor::White, 1.f, 0.f, 1.f);
 
-	Outfit.Ice = NewObject<UStaticMeshComponent>(this);
-	Prepare(Outfit.Ice, RootComponent);
-	Outfit.Ice->SetStaticMesh(FootballLook::Shape(FootballLook::EShape::Cube));
-	Outfit.Ice->SetMaterial(0, FootballLook::Aura(this, FLinearColor(0.42f, 0.80f, 1.0f), 1.1f, 0.42f, 0.5f));
-	Outfit.Ice->SetVisibility(false);
-	Outfit.Ice->RegisterComponent();
+	MakeIce(Outfit.Ice);
 
 	Outfit.Stars = NewObject<UInstancedStaticMeshComponent>(this);
 	Prepare(Outfit.Stars, RootComponent);
@@ -112,6 +108,16 @@ void APowerUpEffects::Dress(FPowerUpOutfit& Outfit, AFootballer* Player)
 	{
 		MakeAfterimage(Outfit.Afterimages.AddDefaulted_GetRef(), *Player);
 	}
+}
+
+void APowerUpEffects::MakeIce(FIceBlock& Ice)
+{
+	Ice.Block = NewObject<UStaticMeshComponent>(this);
+	Prepare(Ice.Block, RootComponent);
+	Ice.Block->SetStaticMesh(FootballLook::Shape(FootballLook::EShape::Cube));
+	Ice.Block->SetMaterial(0, FootballLook::Aura(this, FLinearColor(0.42f, 0.80f, 1.0f), 1.1f, 0.42f, 0.5f));
+	Ice.Block->SetVisibility(false);
+	Ice.Block->RegisterComponent();
 }
 
 void APowerUpEffects::MakeAfterimage(FAfterimage& Image, const AFootballer& Player)
@@ -170,15 +176,19 @@ int32 APowerUpEffects::Due(double PerSecond, double DeltaTime)
 
 void APowerUpEffects::TickPlayer(FPowerUpOutfit& Outfit, double DeltaTime)
 {
-	TickAura(Outfit);
-	TickIce(Outfit, DeltaTime);
-	TickStars(Outfit);
-	TickAfterimages(Outfit, DeltaTime);
-	TickFootsteps(Outfit);
+	constexpr double IceWidth = 112.0;
+	constexpr double IceAboveHead = 34.0;
 
 	const AFootballer& Player = *Outfit.Player;
 	const FPlayerPowers& Powers = Player.GetPowers();
 	const FVector Feet = Player.GetFeet();
+	const FVector IceSize(IceWidth, IceWidth, UJustFootballSettings::Get().Footballer.BodyHeight + IceAboveHead);
+
+	TickAura(Outfit);
+	TickIce(Outfit.Ice, Powers.bIced, Feet, Player.GetActorRotation().Yaw, IceSize * Player.GetSize(), DeltaTime);
+	TickStars(Outfit);
+	TickAfterimages(Outfit, DeltaTime);
+	TickFootsteps(Outfit);
 
 	if (Powers.bFire)
 	{
@@ -283,28 +293,29 @@ void APowerUpEffects::TickAura(FPowerUpOutfit& Outfit)
 	Outfit.Player->GetAvatar()->Cover(Outfit.Aura);
 }
 
-void APowerUpEffects::TickIce(FPowerUpOutfit& Outfit, double DeltaTime)
+void APowerUpEffects::TickIce(FIceBlock& Ice, bool bIced, const FVector& Base, double Yaw, const FVector& Size, double DeltaTime)
 {
 	constexpr double SetTime = 0.16;
 
-	const AFootballer& Player = *Outfit.Player;
-	const bool bIced = Player.GetPowers().bIced;
-	const FVector Middle = Player.GetActorLocation();
-	const FLinearColor Frost(0.55f, 0.85f, 1.0f);
+	/** As much mist and as many pieces as suit a block round a player. Smaller ones make fewer. */
+	constexpr double PlayerWidth = 112.0;
+	constexpr double MistRate = 45.0;
+	constexpr double Pieces = 70.0;
 
+	const FLinearColor Frost(0.55f, 0.85f, 1.0f);
+	const double Share = Size.X / PlayerWidth;
 	if (bIced)
 	{
-		Outfit.IcedFor = Outfit.bWasIced ? Outfit.IcedFor + DeltaTime : 0.0;
+		Ice.Age = Ice.bWasThere ? Ice.Age + DeltaTime : 0.0;
 
-		const double Height = UJustFootballSettings::Get().Footballer.BodyHeight + 34.0;
-		const double Grown = FMath::Clamp(Outfit.IcedFor / SetTime, 0.05, 1.0) * Player.GetSize();
-		Outfit.Ice->SetWorldLocationAndRotation(Player.GetFeet() + FVector(0.0, 0.0, Height * 0.5 * Grown), FRotator(2.0, Player.GetActorRotation().Yaw + 14.0, -2.0));
-		Outfit.Ice->SetWorldScale3D(FVector(1.12, 1.12, Height / 100.0) * Grown);
+		const FVector Grown = Size * FMath::Clamp(Ice.Age / SetTime, 0.05, 1.0);
+		Ice.Block->SetWorldLocationAndRotation(Base + FVector(0.0, 0.0, Grown.Z * 0.5), FRotator(2.0, Yaw + 14.0, -2.0));
+		Ice.Block->SetWorldScale3D(Grown / 100.0);
 
-		for (int32 Count = Due(45.0, DeltaTime); Count > 0; --Count)
+		for (int32 Count = Due(MistRate * Share, DeltaTime); Count > 0; --Count)
 		{
 			FSpark Mist;
-			Mist.Position = Player.GetFeet() + RandomAcross(85.0) + FVector(0.0, 0.0, 10.0);
+			Mist.Position = Base + RandomAcross(85.0 * Share) + FVector(0.0, 0.0, 10.0);
 			Mist.Velocity = RandomAcross(60.0) + FVector(0.0, 0.0, 18.0);
 			Mist.From = Glowing(Frost, 1.2f, 0.45f);
 			Mist.To = Glowing(Frost, 1.0f, 0.f);
@@ -314,14 +325,16 @@ void APowerUpEffects::TickIce(FPowerUpOutfit& Outfit, double DeltaTime)
 			Sparks->Emit(Mist);
 		}
 	}
-	else if (Outfit.bWasIced)
+	else if (Ice.bWasThere)
 	{
 		// The block shatters.
-		for (int32 Count = 0; Count < 70; ++Count)
+		const FVector Middle = Base + FVector(0.0, 0.0, Size.Z * 0.5);
+		for (int32 Count = FMath::RoundToInt32(Pieces * Share); Count > 0; --Count)
 		{
+			const FVector Out = FVector(FMath::FRandRange(-0.45, 0.45), FMath::FRandRange(-0.45, 0.45), FMath::FRandRange(-0.45, 0.45)) * Size;
 			FSpark Chunk;
-			Chunk.Position = Middle + FVector(FMath::FRandRange(-50.0, 50.0), FMath::FRandRange(-50.0, 50.0), FMath::FRandRange(-75.0, 90.0));
-			Chunk.Velocity = (Chunk.Position - Middle) * 5.0 + FVector(0.0, 0.0, FMath::FRandRange(80.0, 320.0));
+			Chunk.Position = Middle + Out;
+			Chunk.Velocity = Out * 5.0 + FVector(0.0, 0.0, FMath::FRandRange(80.0, 320.0));
 			Chunk.From = Glowing(Frost, 2.2f);
 			Chunk.To = Glowing(Frost, 1.2f, 0.f);
 			Chunk.SizeFrom = FMath::FRandRange(8.0, 26.0);
@@ -331,8 +344,8 @@ void APowerUpEffects::TickIce(FPowerUpOutfit& Outfit, double DeltaTime)
 			Sparks->Emit(Chunk);
 		}
 	}
-	Outfit.Ice->SetVisibility(bIced);
-	Outfit.bWasIced = bIced;
+	Ice.Block->SetVisibility(bIced);
+	Ice.bWasThere = bIced;
 }
 
 void APowerUpEffects::TickStars(FPowerUpOutfit& Outfit)
@@ -489,6 +502,11 @@ void APowerUpEffects::TickBall(double DeltaTime)
 			Sparks->Emit(Smoke);
 		}
 	}
+
+	constexpr double IceMargin = 16.0;
+	const double Half = Radius + IceMargin;
+	const FVector Shown = Ball.GetActorLocation();
+	TickIce(BallIce, State.bIced, FVector(Shown.X, Shown.Y, FMath::Max(0.0, Shown.Z - Half)), 0.0, FVector(Half * 2.0), DeltaTime);
 
 	if (Ball.GetSwell() > 1.0 && State.Velocity.Size() > 250.0)
 	{

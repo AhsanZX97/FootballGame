@@ -67,7 +67,14 @@ public:
 	/** Moves the ball a little without anybody touching it. */
 	void Nudge(const FVector& By);
 
-	void SetPowers(const FBallPowers& NewPowers) { Powers = NewPowers; }
+	/** A ball that freezes loses all its pace, and drops when it thaws. */
+	void SetPowers(const FBallPowers& NewPowers);
+
+	/** Stuck in a block of ice, where nobody can play it. */
+	bool IsIced() const { return State.bIced; }
+
+	/** Lets the ball go through somebody. They cannot touch it again until it is clear of them. */
+	void SlipPast(AFootballer* Player);
 
 	/** How the ball behaves right now. Anything that looks ahead has to use this, not the settings. */
 	const FBallTuning& GetTuning() const { return Tuning; }

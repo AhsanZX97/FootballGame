@@ -38,6 +38,9 @@ struct FOOTBALLGAME_API FBallPowers
 	double Size = 1.0;
 	double Gravity = 1.0;
 
+	/** Stuck in a block of ice. */
+	bool bIced = false;
+
 	FBallTuning Apply(const FBallTuning& Base) const;
 };
 

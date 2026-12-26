@@ -236,6 +236,55 @@ void FFootballBrainSpec::Define()
 		TestTrue("shoots", EverDoes(View, 1.0, [](const FFootballerIntent& Intent) { return Intent.bStrikeHeld; }));
 	});
 
+	It("gets by a ball in a block of ice without kicking at it", [this]()
+	{
+		FBrainView View = OpenPlay();
+		View.Ball.bIced = true;
+		FFootballBrain Brain(1);
+		TestTrue("runs to it", Brain.Think(View, UJustFootballSettings::Get()).Move.X < -0.5);
+
+		const auto Kicks = [](const FFootballerIntent& Intent) { return Intent.bStrikeHeld || Intent.bFlickHeld || Intent.bLungeHeld; };
+		for (const EFootballTeam Holder : {EFootballTeam::Home, EFootballTeam::Away})
+		{
+			View.Possession = Holder;
+			View.Rival.Feet = FVector(-60, 0, 0);
+			View.Self.Feet = FVector(90, 0, 0);
+			TestFalse("leaves it be", EverDoes(View, 3.0, Kicks));
+		}
+	});
+
+	It("goes in for the tackle when the rival's ball thaws, after a moment to react", [this]()
+	{
+		FFootballBrain Brain(1);
+		FBrainView View = OpenPlay();
+		View.Self.Feet = FVector(200, 0, 0);
+		View.Rival.Feet = FVector(-60, 0, 0);
+		View.Possession = EFootballTeam::Home;
+		View.Ball.bIced = true;
+		Brain.Think(View, UJustFootballSettings::Get());
+
+		View.Ball.bIced = false;
+		double Lunged = -1.0;
+		for (View.Now = 1.0 / 60.0; View.Now < 1.0 && Lunged < 0.0; View.Now += 1.0 / 60.0)
+		{
+			Lunged = Brain.Think(View, UJustFootballSettings::Get()).bLungeHeld ? View.Now : -1.0;
+		}
+		TestTrue("lunges", Lunged > 0.0);
+		TestTrue("but not at once", Lunged >= View.Skill.ReactionTime);
+	});
+
+	It("runs the wrong way when it goes dizzy, until it gets the hang of it", [this]()
+	{
+		FFootballBrain Brain(1);
+		FBrainView View = OpenPlay();
+		View.Self.bDizzy = true;
+		TestTrue("backwards, as its legs turn this round", Brain.Think(View, UJustFootballSettings::Get()).Move.X < -0.5);
+		View.Now = View.Skill.DizzyLag + 0.1;
+		TestTrue("then it steers the other way", Brain.Think(View, UJustFootballSettings::Get()).Move.X > 0.5);
+		View.Self.bDizzy = false;
+		TestTrue("and back when it wears off", Brain.Think(View, UJustFootballSettings::Get()).Move.X < -0.5);
+	});
+
 	It("never asks to move faster than full tilt", [this]()
 	{
 		TestFalse("move is a unit vector at most", EverDoes(OpenPlay(), 2.0, [](const FFootballerIntent& Intent)

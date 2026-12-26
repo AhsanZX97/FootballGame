@@ -29,6 +29,17 @@ struct FAfterimage
 	double Age = 10.0;
 };
 
+/** A block of ice round a player or the ball, which shatters when it goes. */
+USTRUCT()
+struct FIceBlock
+{
+	GENERATED_BODY()
+
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Block;
+	bool bWasThere = false;
+	double Age = 0.0;
+};
+
 /** Everything one player wears because of the power-ups acting on them. */
 USTRUCT()
 struct FPowerUpOutfit
@@ -37,12 +48,10 @@ struct FPowerUpOutfit
 
 	UPROPERTY() TObjectPtr<AFootballer> Player;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Aura;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> Ice;
+	UPROPERTY() FIceBlock Ice;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Stars;
 	UPROPERTY() TArray<FAfterimage> Afterimages;
 
-	bool bWasIced = false;
-	double IcedFor = 0.0;
 	double SinceAfterimage = 0.0;
 
 	/** Ground covered since a giant's last footstep. */
@@ -77,7 +86,10 @@ private:
 
 	void TickPlayer(FPowerUpOutfit& Outfit, double DeltaTime);
 	void TickAura(FPowerUpOutfit& Outfit);
-	void TickIce(FPowerUpOutfit& Outfit, double DeltaTime);
+	void MakeIce(FIceBlock& Ice);
+
+	/** Base is the middle of the underside, and Size is in cm. */
+	void TickIce(FIceBlock& Ice, bool bIced, const FVector& Base, double Yaw, const FVector& Size, double DeltaTime);
 	void TickStars(FPowerUpOutfit& Outfit);
 	void TickAfterimages(FPowerUpOutfit& Outfit, double DeltaTime);
 	void TickFootsteps(FPowerUpOutfit& Outfit);
@@ -99,6 +111,7 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Fireball;
 	UPROPERTY() TObjectPtr<UPointLightComponent> FireLight;
 	UPROPERTY() TArray<FPowerUpOutfit> Outfits;
+	UPROPERTY() FIceBlock BallIce;
 
 	FVector LastBall = FVector::ZeroVector;
 };

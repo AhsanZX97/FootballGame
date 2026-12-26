@@ -66,13 +66,13 @@ enum class EPowerUp : uint8
 	/** The ball comes to them. */
 	Magnet,
 
-	/** The rival is stuck in a block of ice. */
+	/** The rival and the ball are stuck in blocks of ice. */
 	Freeze,
 
 	/** The rival is half size. */
 	Shrink,
 
-	/** The rival runs backwards. */
+	/** Everybody runs backwards. */
 	Dizzy,
 
 	/** A huge bouncy ball, for everybody. */

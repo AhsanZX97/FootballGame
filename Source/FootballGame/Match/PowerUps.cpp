@@ -199,6 +199,7 @@ FBallPowers FPowerUps::PowersOfBall(const FPowerUpTuning& Tuning) const
 	{
 		Powers.Gravity *= Tuning.MoonGravity;
 	}
+	Powers.bIced = IsOn(EPowerUp::Freeze);
 	return Powers;
 }
 

@@ -359,8 +359,17 @@ bool FPlaySlideTest::RunTest(const FString&)
 	Script->Then(0.1, [](AFootballMatch& Match, AFootballPlayerController& Controller)
 	{
 		ClearPitch(Match);
-		Match.GetPlayer(EFootballTeam::Away)->ResetAt(FVector(230, 0, 0), FRotator(0, 180, 0));
-		Match.GetBall()->PlaceAt(FVector(160, 0, 0));
+		AFootballer* Rival = Match.GetPlayer(EFootballTeam::Away);
+		Rival->ResetAt(FVector(230, 0, 0), FRotator(0, 180, 0));
+		Rival->SetFrozen(false);
+		Match.GetBall()->PlaceAt(FVector(170, 0, 0));
+	})
+	.When([](const AFootballMatch& Match) { return Match.GetPlayer(EFootballTeam::Away)->IsDribbling(); }, 1.0, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		// They have the ball, and stand still with it.
+		AFootballer* Rival = Match.GetPlayer(EFootballTeam::Away);
+		TestTrue("the rival has the ball", Match.GetBall()->GetLastToucher() == Rival);
+		Rival->SetFrozen(true);
 		Press(Controller, EKeys::RightMouseButton);
 	})
 	.Then(0.32, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
@@ -370,11 +379,14 @@ bool FPlaySlideTest::RunTest(const FString&)
 		TestTrue("committed to the slide", Player->IsBusy());
 		TestTrue("the slide covers ground at any frame rate", Player->GetFeet().X > 60.0);
 		TestTrue("won the ball", Match.GetBall()->GetLastToucher() == Player);
+		TestTrue("knocked loose, not hammered up the pitch", Match.GetBall()->GetState().Velocity.Size2D() < 500.0);
+		TestTrue("and the rival knocked off balance", Match.GetPlayer(EFootballTeam::Away)->IsBusy());
 		Capture(TEXT("08_slide"));
 	})
 	.Then(1.0, [this](AFootballMatch& Match, AFootballPlayerController&)
 	{
 		TestFalse("gets back up", Match.GetPlayer(EFootballTeam::Home)->IsBusy());
+		TestTrue("the ball is still about", FVector::Dist2D(Match.GetBall()->GetState().Position, Match.GetPlayer(EFootballTeam::Home)->GetFeet()) < 600.0);
 	});
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
 	return true;
@@ -686,7 +698,7 @@ bool FPlayFireballTest::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCursesTest, "JustFootball.PlayPowerUps.freezes, shrinks and dizzies the rival", PlayFlags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCursesTest, "JustFootball.PlayPowerUps.freezes and shrinks the rival, and dizzies everybody", PlayFlags)
 bool FPlayCursesTest::RunTest(const FString&)
 {
 	AutomationOpenMap(PlainArena, true);
@@ -728,8 +740,72 @@ bool FPlayCursesTest::RunTest(const FString&)
 	.Then(0.05, [](AFootballMatch& Match, AFootballPlayerController&) { GiveToPlayer(Match, EPowerUp::Dizzy); })
 	.Then(0.9, [this](AFootballMatch& Match, AFootballPlayerController&)
 	{
-		TestTrue("dizzy", Match.GetPlayer(EFootballTeam::Away)->GetPowers().bDizzy);
+		TestTrue("the rival is dizzy", Match.GetPlayer(EFootballTeam::Away)->GetPowers().bDizzy);
+		TestTrue("and so is whoever took it", Match.GetPlayer(EFootballTeam::Home)->GetPowers().bDizzy);
 		Capture(TEXT("p10_dizzy"));
+	});
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayFrozenBallTest, "JustFootball.PlayPowerUps.freezes the ball with the rival, so that it still has to be won", PlayFlags)
+bool FPlayFrozenBallTest::RunTest(const FString&)
+{
+	AutomationOpenMap(PlainArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("match never went live")); return true; }, 30.f));
+
+	const TSharedRef<FVector> Froze = MakeShared<FVector>();
+	const auto IsRivals = [](const AFootballMatch& Match)
+	{
+		return Match.GetPlayer(EFootballTeam::Away)->IsDribbling() && Match.GetBall()->GetLastToucher() == Match.GetPlayer(EFootballTeam::Away);
+	};
+
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		Match.GetPlayer(EFootballTeam::Home)->ResetAt(FVector(-200, 0, 0), FRotator::ZeroRotator);
+		Match.GetPlayer(EFootballTeam::Away)->ResetAt(FVector(330, 0, 0), FRotator(0, 180, 0));
+		Match.GetBall()->PlaceAt(FVector(270, 0, 0));
+	})
+	.When(IsRivals, 1.0, [](AFootballMatch& Match, AFootballPlayerController&) { GiveToPlayer(Match, EPowerUp::Freeze); })
+	.When([](const AFootballMatch& Match) { return Match.GetBall()->IsIced(); }, 0.5, [this, Froze](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("the ball is in ice", Match.GetBall()->IsIced());
+		*Froze = Match.GetBall()->GetState().Position;
+		PointAt(Controller, *Froze + FVector(300, 0, 0));
+		Press(Controller, EKeys::W);
+	})
+	.When([Froze](const AFootballMatch& Match) { return Match.GetPlayer(EFootballTeam::Home)->GetFeet().X > Froze->X - 90.0; }, 1.2, [](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		// Right up to it, with a shot held ready.
+		Release(Controller, EKeys::W);
+		Press(Controller, EKeys::LeftMouseButton);
+	})
+	.Then(0.5, [this, Froze, IsRivals](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("still frozen", Match.GetBall()->IsIced());
+		TestEqual("it has not moved", Match.GetBall()->GetState().Position, *Froze);
+		TestFalse("no shot can be wound up", Match.GetPlayer(EFootballTeam::Home)->GetStrikeCharge().IsSet());
+		TestTrue("it is still the rival's", IsRivals(Match));
+		Capture(TEXT("p07b_frozen_ball"));
+	})
+	.When([](const AFootballMatch& Match) { return !Match.GetBall()->IsIced(); }, 3.0, [this, IsRivals](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestFalse("they thaw together", Match.GetPlayer(EFootballTeam::Away)->GetPowers().bIced);
+		TestTrue("and the rival has the ball", IsRivals(Match));
+		Release(Controller, EKeys::LeftMouseButton);
+	})
+	.Then(0.1, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("a tap does not take it off them", Match.GetPlayer(EFootballTeam::Away)->IsDribbling());
+		Press(Controller, EKeys::RightMouseButton);
+	})
+	.Then(0.25, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		Release(Controller, EKeys::RightMouseButton);
+		TestTrue("a tackle wins it", Match.GetBall()->GetLastToucher() == Match.GetPlayer(EFootballTeam::Home));
+		TestTrue("and knocks them off balance", Match.GetPlayer(EFootballTeam::Away)->IsBusy());
+		Capture(TEXT("p07c_tackled"));
 	});
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
 	return true;
