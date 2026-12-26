@@ -86,6 +86,7 @@ void FTouchscreenSpec::Define()
 	{
 		It("say which one was pressed", [this]()
 		{
+			Screen.SetPassing(true);
 			for (int32 Index = 0; Index < static_cast<int32>(EThumbButton::Count); ++Index)
 			{
 				const EThumbButton Button = static_cast<EThumbButton>(Index);
@@ -157,6 +158,34 @@ void FTouchscreenSpec::Define()
 			const FThumbReading Thumbs = Push(FVector2D(0, -1));
 			TestTrue("pressed", Thumbs.Holds(EThumbButton::Second));
 			TestTrue("and running", Thumbs.Move.Y > 0.9);
+		});
+	});
+
+	Describe("the pass button", [this]()
+	{
+		It("is only there with somebody to pass to", [this]()
+		{
+			TestTrue("without, that is the big button", Screen.Press(RightThumb, Middle(EThumbButton::Pass)) == EThumbButton::Main);
+			Screen.LiftAll();
+			Screen.SetPassing(true);
+			TestTrue("with", Screen.Press(RightThumb, Middle(EThumbButton::Pass)) == EThumbButton::Pass);
+			TestTrue("held", Screen.Read(Tuning).Holds(EThumbButton::Pass));
+			TestFalse("not a shot", Screen.Read(Tuning).Holds(EThumbButton::Main));
+		});
+
+		It("does not take over any of the big one", [this]()
+		{
+			Screen.SetPassing(true);
+			const FTouchscreen::FCircle Main = Screen.GetButton(EThumbButton::Main);
+			for (int32 Degrees = 0; Degrees < 360; Degrees += 5)
+			{
+				Screen.LiftAll();
+				const FVector2D Edge = Main.Centre + FVector2D(Main.Radius - 1.0, 0.0).GetRotated(Degrees);
+				if (Screen.Press(RightThumb, Edge) != EThumbButton::Main)
+				{
+					AddError(FString::Printf(TEXT("something else is in the way at %d degrees"), Degrees));
+				}
+			}
 		});
 	});
 

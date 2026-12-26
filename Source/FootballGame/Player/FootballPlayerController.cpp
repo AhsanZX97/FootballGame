@@ -204,8 +204,8 @@ void AFootballPlayerController::TickLobby(const AMatchState& Match)
 	{
 		FLobbyView View;
 		View.Settings = Match.GetSettings();
-		View.Host = Match.GetPerson(EFootballTeam::Home);
-		View.Guest = Match.GetPerson(EFootballTeam::Away);
+		View.Host = Match.GetHost();
+		View.Guest = Match.GetGuest();
 		View.bHosting = HasAuthority();
 		View.Address = View.bHosting ? OwnAddress : FString();
 		View.bOnline = UMatchLobbies::Get(this).IsHostingOnline();
@@ -310,9 +310,15 @@ void AFootballPlayerController::Tick(float DeltaTime)
 void AFootballPlayerController::Follow(AFootballer* Subject, AMatchBall* Ball)
 {
 	MatchBall = Ball;
-	FootballCamera = GetWorld()->SpawnActor<AFootballCamera>();
+	if (!FootballCamera)
+	{
+		FootballCamera = GetWorld()->SpawnActor<AFootballCamera>();
+	}
 	FootballCamera->Follow(Subject, Ball);
-	SetViewTarget(FootballCamera);
+	if (!Lobby)
+	{
+		SetViewTarget(FootballCamera);
+	}
 }
 
 void AFootballPlayerController::PlayerTick(float DeltaTime)
@@ -322,7 +328,7 @@ void AFootballPlayerController::PlayerTick(float DeltaTime)
 	const AMatchState* Match = AMatchState::In(this);
 	if (Match && Match->IsOnline() && Match->IsSetUp())
 	{
-		if (!Footballer && !HasAuthority())
+		if (Footballer != Match->GetMe() && !HasAuthority())
 		{
 			JoinIn(*Match);
 		}
@@ -373,7 +379,14 @@ FFootballerIntent AFootballPlayerController::ReadKeys()
 	Intent.AimPoint = ReadAim();
 	Intent.bStrikeHeld = IsHeld(Input->Strike);
 	Intent.bJumpHeld = IsHeld(Input->Jump);
-	Intent.bLungeHeld = IsHeld(Input->Lunge);
+	const bool bRightHeld = IsHeld(Input->Lunge);
+	if (bRightHeld && !bRightWasHeld)
+	{
+		bRightPasses = Footballer->IsOurBall();
+	}
+	bRightWasHeld = bRightHeld;
+	Intent.bPassHeld = bRightHeld && bRightPasses;
+	Intent.bLungeHeld = bRightHeld && !bRightPasses;
 	Intent.bSprint = IsHeld(Input->Sprint) || bDashing;
 	Intent.bCloseControl = IsHeld(Input->CloseControl);
 	Intent.Skill = SkillKeys.Read(IsHeld(Input->Skill), ReadMoveKeys(), Intent.bStrikeHeld, Intent.bCloseControl, GetWorld()->GetTimeSeconds());
@@ -398,7 +411,7 @@ FFootballerIntent AFootballPlayerController::ReadThumbs()
 	{
 		Thumbs.Hold(EThumbButton::Second);
 	}
-	return ThumbPlay.Think(Football::See(*Footballer, *Match->GetPlayer(Football::Opponent(Footballer->GetTeam())), *MatchBall), Thumbs, Move, Settings);
+	return ThumbPlay.Think(Football::See(*Footballer, *MatchBall), Thumbs, Move, Settings);
 }
 
 bool AFootballPlayerController::IsHeld(const UInputAction* Action) const
@@ -442,7 +455,7 @@ FVector AFootballPlayerController::ReadAim() const
 	FVector Direction;
 	if (DeprojectMousePositionToWorld(Origin, Direction))
 	{
-		LastAim = CursorAim::PointFromRay(Origin, Direction, UJustFootballSettings::Get().Arena);
+		LastAim = CursorAim::PointFromRay(Origin, Direction, MatchBall.IsValid() ? MatchBall->GetArena() : UJustFootballSettings::Get().Arena);
 	}
 	return LastAim;
 }
@@ -464,6 +477,7 @@ void AFootballPlayerController::FitTouchscreen()
 		}
 		Touchscreen.SetSafeArea(Safe.Left / TouchscreenScale, Safe.Right / TouchscreenScale);
 	}
+	Touchscreen.SetPassing(Footballer->FindReceiver() != nullptr);
 }
 
 void AFootballPlayerController::UseTouchscreen(bool bUse)
@@ -595,7 +609,7 @@ void AFootballPlayerController::OnRematch()
 {
 	if (AFootballMatch* Match = GetWorld()->GetAuthGameMode<AFootballMatch>())
 	{
-		Match->AskForRematch(EFootballTeam::Home);
+		Match->AskForRematch(true);
 	}
 	else if (GetNetMode() == NM_Client)
 	{

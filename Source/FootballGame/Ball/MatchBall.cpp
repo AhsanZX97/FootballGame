@@ -101,6 +101,12 @@ void AMatchBall::AddPlayer(AFootballer* Player)
 	AddTickPrerequisiteActor(Player);
 }
 
+void AMatchBall::RemovePlayer(AFootballer* Player)
+{
+	Players.Remove(Player);
+	RemoveTickPrerequisiteActor(Player);
+}
+
 void AMatchBall::PlaceAt(const FVector& Location)
 {
 	State = FBallState();
@@ -122,10 +128,7 @@ void AMatchBall::PlaceAt(const FVector& Location)
 
 FBallSnapshot AMatchBall::Report() const
 {
-	const auto TeamOf = [](const TWeakObjectPtr<AFootballer>& Player)
-	{
-		return Football::MaybeTeam(Player.IsValid() ? Player->GetTeam() : TOptional<EFootballTeam>());
-	};
+	const auto SeatOf = [](const TWeakObjectPtr<AFootballer>& Player) { return Player.IsValid() ? Player->GetSeat() : Football::NoSeat; };
 	FBallSnapshot Snapshot;
 	Snapshot.Position = State.Position;
 	Snapshot.Velocity = State.Velocity;
@@ -134,8 +137,8 @@ FBallSnapshot AMatchBall::Report() const
 	Snapshot.KnuckleTime = State.KnuckleTime;
 	Snapshot.bOnFire = State.bOnFire;
 	Snapshot.bIced = State.bIced;
-	Snapshot.Toucher = TeamOf(LastToucher);
-	Snapshot.Beaten = BeatenTime < BeatenGrace ? TeamOf(Beaten) : EMaybeTeam::Nobody;
+	Snapshot.Toucher = SeatOf(LastToucher);
+	Snapshot.Beaten = BeatenTime < BeatenGrace ? SeatOf(Beaten) : Football::NoSeat;
 	Snapshot.SinceKick = TimeSinceKick;
 	return Snapshot;
 }
@@ -145,8 +148,8 @@ void AMatchBall::Adopt(const FBallSnapshot& Snapshot, const FBallState& Now, dou
 	const FVector Shown = GetActorLocation();
 	State = Now;
 	Glide.Begin(Shown, State.Position);
-	LastToucher = FindPlayer(Football::TeamFrom(Snapshot.Toucher));
-	Beaten = FindPlayer(Football::TeamFrom(Snapshot.Beaten));
+	LastToucher = FindPlayer(Snapshot.Toucher);
+	Beaten = FindPlayer(Snapshot.Beaten);
 	BeatenTime = 0.0;
 	TimeSinceKick = Snapshot.SinceKick + Lead;
 	bWallSinceKick = false;
@@ -176,11 +179,11 @@ void AMatchBall::Nudge(const FVector& By)
 	Glide.Offset -= By;
 }
 
-AFootballer* AMatchBall::FindPlayer(TOptional<EFootballTeam> Team) const
+AFootballer* AMatchBall::FindPlayer(int32 Seat) const
 {
 	for (const TWeakObjectPtr<AFootballer>& Player : Players)
 	{
-		if (Team.IsSet() && Player.IsValid() && Player->GetTeam() == *Team)
+		if (Player.IsValid() && Player->GetSeat() == Seat)
 		{
 			return Player.Get();
 		}
@@ -268,7 +271,6 @@ void AMatchBall::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
 	TickPowers(DeltaTime);
 	TimeSinceKick += DeltaTime;
 	BeatenTime += DeltaTime;
@@ -280,7 +282,7 @@ void AMatchBall::Tick(float DeltaTime)
 	while (Remaining > UE_DOUBLE_SMALL_NUMBER)
 	{
 		const double Slice = FMath::Min(Remaining, MaxSlice);
-		const FBallStep Step = BallPhysics::Advance(State, Slice, Tuning, Settings.Arena);
+		const FBallStep Step = BallPhysics::Advance(State, Slice, Tuning, Arena);
 		Total.Contacts |= Step.Contacts;
 		Total.Impact = FMath::Max(Total.Impact, Step.Impact);
 		CollideWithPlayers();
@@ -294,10 +296,10 @@ void AMatchBall::Tick(float DeltaTime)
 		OnBounced.Broadcast(Total);
 	}
 
-	bHasLanding = BallPhysics::PredictLanding(State, Tuning, Settings.Arena, Landing, LandingTime);
+	bHasLanding = BallPhysics::PredictLanding(State, Tuning, Arena, Landing, LandingTime);
 	UpdateLook(DeltaTime);
 
-	const TOptional<EFootballTeam> Scorer = BallPhysics::GoalFor(State, Tuning, Settings.Arena);
+	const TOptional<EFootballTeam> Scorer = BallPhysics::GoalFor(State, Tuning, Arena);
 	if (Scorer.IsSet() && !bInGoal)
 	{
 		bInGoal = true;
@@ -323,8 +325,9 @@ void AMatchBall::CollideWithPlayers()
 
 		// Only a kicked ball can go through the legs. Running it into someone is a challenge, not a trick.
 		const bool bKicked = TimeSinceKick < NutmegWindow && !(LastToucher.IsValid() && LastToucher->IsDribbling());
+		const bool bFromMate = LastToucher.IsValid() && LastToucher != Player && LastToucher->GetTeam() == Player->GetTeam();
 		FBallBody Body = Player->GetBallBody();
-		Body.bLegsClosed |= !bKicked;
+		Body.bLegsClosed |= !bKicked || bFromMate;
 
 		const EBodyContact Contact = BallPhysics::CollideWithBody(State, Body, Tuning);
 		if (Contact == EBodyContact::Blocked)
@@ -345,7 +348,10 @@ void AMatchBall::CollideWithPlayers()
 		else if (Contact == EBodyContact::Blasted)
 		{
 			SlipPast(Player.Get());
-			OnBlasted.Broadcast(LastToucher.Get(), Player.Get());
+			if (!bFromMate)
+			{
+				OnBlasted.Broadcast(LastToucher.Get(), Player.Get());
+			}
 		}
 	}
 }

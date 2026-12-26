@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/JustFootballSettings.h"
 #include "CoreMinimal.h"
 #include "GameFramework/GameStateBase.h"
 #include "Match/MatchCue.h"
@@ -35,11 +36,14 @@ struct FMatchPopup
 struct FPowerUpNotice
 {
 	EPowerUp Kind = EPowerUp::Giant;
-	EFootballTeam By = EFootballTeam::Home;
+
+	/** Their seat. */
+	int32 By = 0;
 	double Age = 0.0;
 };
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMatchCue, const FMatchCue&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnFootballer, AFootballer*);
 
 /**
  * Everything about a match that can be seen or heard: the players, the ball, the score and the noise. AFootballMatch
@@ -57,10 +61,9 @@ public:
 	/** The match in the same world as Context. Null on the menu, and for a joiner until it has arrived. */
 	static AMatchState* In(const UObject* Context);
 
-	/** Puts the ball and both players on the pitch. */
+	/** Puts the ball on the pitch, with as many players as the mode calls for. */
 	void SetUp();
 	bool IsSetUp() const { return Ball != nullptr; }
-	void Dress(EFootballTeam Team, const FAppearance& Look);
 
 	virtual void Tick(float DeltaTime) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -85,13 +88,24 @@ public:
 	void RivalLeft();
 
 	AMatchBall* GetBall() const { return Ball; }
-	AFootballer* GetPlayer(EFootballTeam Team) const { return Team == EFootballTeam::Home ? Home : Away; }
 
-	/** Whose side this screen is on. The joiner plays away. */
-	EFootballTeam GetMyTeam() const { return GetNetMode() == NM_Client ? EFootballTeam::Away : EFootballTeam::Home; }
-	AFootballer* GetMe() const { return GetPlayer(GetMyTeam()); }
+	/** Everybody on the pitch, by seat. */
+	const TArray<TObjectPtr<AFootballer>>& GetPlayers() const { return Players; }
+	AFootballer* GetPlayer(int32 Seat) const { return Players[Seat]; }
 
-	/** The project's settings, but for as many goals as the host has chosen. */
+	/** The first of a team, who is all of it in a 1v1. */
+	AFootballer* GetPlayer(EFootballTeam Team) const { return GetPlayer(Football::SeatOf(Team)); }
+
+	/** Who this screen plays as. */
+	int32 GetMySeat() const { return GetNetMode() == NM_Client ? Settings.GetGuestSeat() : 0; }
+	EFootballTeam GetMyTeam() const { return Football::TeamOf(GetMySeat()); }
+	AFootballer* GetMe() const { return GetPlayer(GetMySeat()); }
+
+	EMatchMode GetMode() const { return Settings.Mode; }
+	bool HasTeams() const { return Football::PerSide(GetMode()) > 1; }
+	const FArenaTuning& GetArena() const { return UJustFootballSettings::Get().GetArena(GetMode()); }
+
+	/** The project's settings, but for as many goals as the mode or the host calls for. */
 	FMatchTuning GetTuning() const;
 
 	/** Against somebody else, rather than the computer. */
@@ -100,7 +114,15 @@ public:
 	/** Waiting for the host to start. */
 	bool IsInLobby() const { return IsOnline() && !bPlaying; }
 	const FLobbySettings& GetSettings() const { return Settings; }
-	const FLobbyPlayer& GetPerson(EFootballTeam Team) const { return People[Football::TeamIndex(Team)]; }
+	const FLobbyPlayer& GetHost() const { return People[0]; }
+	const FLobbyPlayer& GetGuest() const { return People[1]; }
+
+	/** Whoever is at this screen, and whoever is at the other one. */
+	const FLobbyPlayer& GetMyself() const { return GetNetMode() == NM_Client ? GetGuest() : GetHost(); }
+	const FLobbyPlayer& GetOther() const { return GetNetMode() == NM_Client ? GetHost() : GetGuest(); }
+
+	/** Whoever is at the other screen, if this seat is theirs. Null for the computer, and for whoever is at this one. */
+	const FLobbyPlayer* GetOtherIn(int32 Seat) const;
 
 	/** Where the match is. In the lobby, it is where the next one will be. */
 	EVenue GetVenue() const { return Venue; }
@@ -114,6 +136,9 @@ public:
 	/** Only broadcast by the host, for sending on. */
 	FOnMatchCue OnCue;
 
+	/** Somebody new is on the pitch. */
+	FOnFootballer OnArrival;
+
 	/** The noise a kick makes, which depends on how it was hit and by whom. */
 	void PlayKick(const FBallTouch& Touch, bool bOnlyHere);
 
@@ -126,7 +151,11 @@ protected:
 private:
 	friend class AFootballMatch;
 
-	AFootballer* SpawnPlayer(EFootballTeam Team);
+	AFootballer* SpawnPlayer(int32 Seat);
+
+	/** Makes the pitch and the number of players right for the mode. */
+	void Assemble();
+	void ShowPlace();
 	void LoadSounds();
 
 	/** Shows the phase that the rules have just entered. */
@@ -142,12 +171,17 @@ private:
 
 	/** For the host: out of the lobby and into the match, or back again. */
 	void SetPlaying(bool bInPlaying);
-	void SetPerson(EFootballTeam Team, const FLobbyPlayer& Person);
+	void SetHost(const FLobbyPlayer& Person) { SetPerson(0, Person); }
+	void SetGuest(const FLobbyPlayer& Person) { SetPerson(1, Person); }
+	void SetPerson(int32 Index, const FLobbyPlayer& Person);
 	void SetSettings(const FLobbySettings& NewSettings);
 	void SetVenue(EVenue NewVenue);
 
 	/** Clears the match away, and stands whoever is here in front of the lobby's camera. */
 	void ShowLobby();
+	void StandInLobby();
+
+	/** Everybody in their own clothes in a 1v1, and in their team's kit when there are teams. */
 	void DressPeople();
 
 	/** Puts the coins for this match in the wallet of whoever is at this screen. Only the first time, so nothing is paid for twice. */
@@ -156,14 +190,14 @@ private:
 	UFUNCTION() void OnRep_Playing();
 	UFUNCTION() void OnRep_People();
 	UFUNCTION() void OnRep_Venue();
+	UFUNCTION() void OnRep_Settings(const FLobbySettings& Before);
 
 	void OnSkill(AFootballer* Player);
 	void OnBallBounced(const FBallStep& Step);
 	void OnOwnTouch(const FBallTouch& Touch);
 
 	UPROPERTY() TObjectPtr<AMatchBall> Ball;
-	UPROPERTY() TObjectPtr<AFootballer> Home;
-	UPROPERTY() TObjectPtr<AFootballer> Away;
+	UPROPERTY() TArray<TObjectPtr<AFootballer>> Players;
 	UPROPERTY() TObjectPtr<APowerUpEffects> Effects;
 	UPROPERTY() TObjectPtr<ACameraActor> LobbyCamera;
 
@@ -190,9 +224,11 @@ private:
 	bool bShownPhase = false;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Playing) bool bPlaying = false;
-	UPROPERTY(Replicated) FLobbySettings Settings;
+
+	/** Away from a lobby, only the mode counts. */
+	UPROPERTY(ReplicatedUsing = OnRep_Settings) FLobbySettings Settings;
 	UPROPERTY(ReplicatedUsing = OnRep_Venue) EVenue Venue = EVenue::Rooftop;
 
-	/** By team. */
+	/** The host, then the guest. */
 	UPROPERTY(ReplicatedUsing = OnRep_People) FLobbyPlayer People[2];
 };

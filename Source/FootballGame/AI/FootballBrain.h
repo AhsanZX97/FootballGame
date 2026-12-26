@@ -23,14 +23,26 @@ struct FBrainPlayer
 	/** 1 is normal. Power-ups change both. */
 	double Size = 1.0;
 	double Speed = 1.0;
+
+	int32 Seat = 0;
+
+	/** Asking for the ball. */
+	bool bCalling = false;
 };
 
 struct FBrainView
 {
 	EFootballTeam Team = EFootballTeam::Away;
 	FBrainPlayer Self;
+
+	/** The rival who matters most: whoever is closing them down when they have the ball, or is nearest to it when they do not. */
 	FBrainPlayer Rival;
+
+	/** Everybody else. Nobody, in a 1v1. */
+	TArray<FBrainPlayer> OtherRivals;
+	TArray<FBrainPlayer> Mates;
 	FBallState Ball;
+	FArenaTuning Arena;
 
 	/** How the ball is behaving at the moment, which power-ups can change. */
 	FBallTuning BallTuning;
@@ -47,6 +59,16 @@ struct FBrainView
 
 	/** Where to knock a ball that has just been won: forward to run on to, and out to the side the rival is not on. */
 	FVector FindClearance() const;
+
+	/** Rival first, then the others. */
+	TArray<const FBrainPlayer*, TInlineAllocator<4>> GetRivals() const;
+
+	/** The teammate who has the ball at their feet, or is as good as on it. Null if nobody is. */
+	const FBrainPlayer* GetMateOnBall() const;
+
+	/** How far the nearest rival is from a spot on the pitch, and from the straight line between two. */
+	double RoomAt(const FVector& Spot) const;
+	double RoomAlong(const FVector& From, const FVector& To) const;
 };
 
 /** Decides what the AI footballer does. Produces the same intent a human's controls would. */
@@ -58,6 +80,12 @@ public:
 	FFootballerIntent Think(const FBrainView& View, const UJustFootballSettings& Settings);
 	void Reset();
 
+	/** Somewhere good to be for a teammate with the ball: free, easy to find and with a view of the goal. bStayBack keeps it behind the ball. */
+	static FVector FindSupport(const FBrainView& View, const FVector& Now, bool bStayBack, const UJustFootballSettings& Settings);
+
+	/** Where to stand while a teammate closes down the ball: goal side of whoever they could pass to. */
+	static FVector FindCover(const FBrainView& View);
+
 private:
 	/** A button the AI has committed to holding, and for how long. */
 	enum class EPlay : uint8
@@ -66,11 +94,37 @@ private:
 		Shoot,
 		Trick,
 		Poke,
-		Lunge
+		Lunge,
+
+		/** Or asks for one, if a teammate has the ball. */
+		Pass
 	};
+
+	/** What needs doing, now that there might be a teammate to do some of it. */
+	enum class ERole : uint8
+	{
+		Attack,
+		Defend,
+		Support,
+		Cover
+	};
+
+	ERole PickRole(const FBrainView& View, bool bOnBall, double MyTime, double TheirTime, TConstArrayView<double> MateTimes) const;
 
 	FFootballerIntent Attack(const FBrainView& View, const FVector& MeetPoint, const UJustFootballSettings& Settings);
 	FFootballerIntent Defend(const FBrainView& View, const UJustFootballSettings& Settings);
+
+	/** Finds some space for a teammate who has the ball. */
+	FFootballerIntent Support(const FBrainView& View, const UJustFootballSettings& Settings);
+
+	/** Watches whoever is free while a teammate goes for the ball. */
+	FFootballerIntent Cover(const FBrainView& View, const UJustFootballSettings& Settings);
+
+	/** Goes to a spot in good time, watching the ball. */
+	FFootballerIntent GoTo(const FBrainView& View, const FVector& Spot) const;
+
+	/** Whether to give it to a teammate rather than carry on, and to whom. Null to keep it. */
+	const FBrainPlayer* PickPass(const FBrainView& View, bool bBlocked, bool bCanShoot, const UJustFootballSettings& Settings);
 
 	/** Gets into position by a ball in a block of ice. */
 	FFootballerIntent WaitForThaw(const FBrainView& View, const UJustFootballSettings& Settings);
@@ -117,6 +171,18 @@ private:
 
 	/** Waiting for the ice to melt, to get a tackle in. */
 	bool bPouncing = false;
+
+	/** Where it is running to for a pass, and until when. */
+	FVector SupportSpot = FVector::ZeroVector;
+	double SupportUntil = -1.0;
+
+	/** Leaves the attacking to the teammate this time. Decided afresh whenever they win the ball. */
+	bool bStaysBack = false;
+	bool bWasOurs = false;
+
+	/** When the ball came to its feet. Unset while it is not there. */
+	TOptional<double> GotBallAt;
+	ERole Role = ERole::Defend;
 
 	/** When it was last set in front of its goal, waiting for a shot. */
 	double SetAt = -1.0;

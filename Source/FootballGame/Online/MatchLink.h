@@ -31,7 +31,7 @@ public:
 	void Say(const AFootballer& Me, const FFootballerIntent& Intent, bool bThumbs, double DeltaTime);
 	void AskForRematch() { ServerAskForRematch(); }
 
-	/** Host: who the joiner plays as. */
+	/** Host: who the joiner plays as. It can be somebody else each time the lobby changes. */
 	void Drive(AFootballer* Player);
 
 	/** Host: does what the joiner has done. To be called every frame, before their player moves. */

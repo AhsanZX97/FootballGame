@@ -17,6 +17,25 @@ BEGIN_DEFINE_SPEC(FFootballBrainSpec, "JustFootball.Brain",
 		return View;
 	}
 
+	/** The same with an Away teammate behind it to the right, and another rival a long way off. */
+	FBrainView AsAPair() const
+	{
+		FBrainView View = OpenPlay();
+		View.Arena = UJustFootballSettings::Get().GetArena(EMatchMode::TwoVsTwo);
+		View.Self.Seat = 1;
+		View.Mates.AddDefaulted_GetRef().Feet = FVector(1200, 700, 0);
+		View.Mates[0].Seat = 3;
+		View.OtherRivals.AddDefaulted_GetRef().Feet = FVector(-1500, -700, 0);
+		return View;
+	}
+
+	/** What the other one of the pair sees. */
+	static FBrainView Swapped(FBrainView View)
+	{
+		Swap(View.Self, View.Mates[0]);
+		return View;
+	}
+
 	/** Runs the brain for a while on a frozen view and reports whether it ever held the given control. */
 	bool EverDoes(FBrainView View, double Seconds, TFunctionRef<bool(const FFootballerIntent&)> Predicate) const
 	{
@@ -340,6 +359,114 @@ void FFootballBrainSpec::Define()
 			View.Rival.Feet = FVector(-400, 0, 0);
 			View.Ball.Position = FVector(-342, 0, 18);
 			TestFalse("not until they are close", EverDoes(View, 2.0, Holds));
+		});
+	});
+
+	Describe("with a teammate", [this]()
+	{
+		const auto GoesTo = [this](const FBrainView& View, const FVector& Spot)
+		{
+			FFootballBrain Brain(1);
+			const FFootballerIntent Intent = Brain.Think(View, UJustFootballSettings::Get());
+			return FVector2D::DotProduct(Intent.Move.GetSafeNormal(), FVector2D(Spot - View.Self.Feet).GetSafeNormal());
+		};
+		const auto Passes = [](const FFootballerIntent& Intent) { return Intent.bPassHeld; };
+
+		It("only sends the nearer one after a loose ball", [this, GoesTo]()
+		{
+			const FBrainView View = AsAPair();
+			TestTrue("the nearer goes", GoesTo(View, View.Ball.Position) > 0.95);
+			TestTrue("the other finds somewhere else to be", GoesTo(Swapped(View), View.Ball.Position) < 0.97);
+		});
+
+		It("closes down the ball with one and covers with the other", [this]()
+		{
+			FBrainView View = AsAPair();
+			View.Possession = EFootballTeam::Home;
+			View.Rival.Feet = FVector(-58, 0, 0);
+			View.OtherRivals[0].Feet = FVector(200, 600, 0);
+			const auto EndsUp = [this](FBrainView Seen)
+			{
+				FFootballBrain Brain(2);
+				for (double Time = 0.0; Time < 2.5; Time += 1.0 / 60.0)
+				{
+					Seen.Now = Time;
+					const FFootballerIntent Intent = Brain.Think(Seen, UJustFootballSettings::Get());
+					Seen.Self.Velocity = FVector(Intent.Move, 0.0) * 600.0;
+					Seen.Self.Feet += Seen.Self.Velocity / 60.0;
+				}
+				return Seen.Self.Feet;
+			};
+			const FVector Press = EndsUp(View);
+			const FVector Cover = EndsUp(Swapped(View));
+			TestTrue("one stands in front of the ball", FVector::Dist2D(Press, View.Ball.Position) < 550.0 && Press.X > View.Ball.Position.X);
+			TestTrue("the other stays goal side", Cover.X > View.OtherRivals[0].Feet.X);
+			TestTrue("nearer the free rival than the ball", FVector::Dist2D(Cover, View.OtherRivals[0].Feet) < FVector::Dist2D(Cover, View.Ball.Position));
+		});
+
+		It("never goes near the ball while the other has it", [this, GoesTo]()
+		{
+			FBrainView View = AsAPair();
+			View.Possession = EFootballTeam::Away;
+			View.Ball.Position = View.Mates[0].Feet - FVector(58, 0, -18);
+			TestTrue("somewhere else", GoesTo(View, View.Ball.Position) < 0.9);
+			TestFalse("no tackling them either", EverDoes(View, 3.0, [](const FFootballerIntent& Intent) { return Intent.bLungeHeld || Intent.bStrikeHeld; }));
+		});
+
+		It("finds space to receive it, with nobody in between", [this]()
+		{
+			FBrainView View = AsAPair();
+			View.Possession = EFootballTeam::Away;
+			View.Self.Feet = FVector(200, 0, 0);
+			View.Ball.Position = FVector(700, 700, 18);
+			View.Mates[0].Feet = FVector(758, 700, 0);
+			View.Rival.Feet = FVector(300, 500, 0);
+			View.OtherRivals[0].Feet = FVector(-500, -200, 0);
+			const UJustFootballSettings& Settings = UJustFootballSettings::Get();
+			const FVector Spot = FFootballBrain::FindSupport(View, FVector::ZeroVector, false, Settings);
+			TestTrue("free", View.RoomAt(Spot) > 300.0);
+			TestTrue("easy to find", View.RoomAlong(View.Ball.Position, Spot) > Settings.Touch.LaneWidth);
+			TestTrue("not on top of the ball", FVector::Dist2D(Spot, View.Ball.Position) > 300.0);
+			TestTrue("on the pitch", FMath::Abs(Spot.X) < View.Arena.HalfLength && FMath::Abs(Spot.Y) < View.Arena.HalfWidth);
+			TestTrue("stays behind the ball if told to", FFootballBrain::FindSupport(View, FVector::ZeroVector, true, Settings).X > View.Ball.Position.X);
+		});
+
+		It("gives it to somebody who asks", [this, Passes]()
+		{
+			FBrainView View = AsAPair();
+			View.Possession = EFootballTeam::Away;
+			View.Ball.Position = View.Self.Feet - FVector(58, 0, -18);
+			View.Skill.Teamwork = 0.f;
+			TestFalse("keeps it otherwise", EverDoes(View, 3.0, Passes));
+			View.Mates[0].bCalling = true;
+			TestTrue("passes", EverDoes(View, 1.5, Passes));
+		});
+
+		It("sets up a teammate with an open goal", [this, Passes]()
+		{
+			FBrainView View = AsAPair();
+			View.Possession = EFootballTeam::Away;
+			View.Self.Feet = FVector(-600, -700, 0);
+			View.Ball.Position = View.Self.Feet - FVector(58, 0, -18);
+			View.Rival.Feet = FVector(-900, -550, 0);
+			View.OtherRivals[0].Feet = FVector(900, 0, 0);
+			View.Mates[0].Feet = FVector(-1000, 350, 0);
+			TestTrue("passes", EverDoes(View, 2.0, Passes));
+		});
+
+		It("leaves goalkeeping to whoever is in goal already", [this]()
+		{
+			FBrainView View = AsAPair();
+			View.Self.Feet = FVector(300, 0, 0);
+			View.Rival.Feet = FVector(-260, 0, 0);
+			View.Rival.Velocity = FVector(600, 0, 0);
+			View.Rival.bWindingUp = true;
+			View.Ball.Position = FVector(-200, 0, 18);
+			View.Possession = EFootballTeam::Home;
+			View.Mates[0].Feet = FVector(1700, 0, 0);
+			View.Skill.bGuardsGoal = true;
+			const auto RunsHome = [](const FFootballerIntent& Intent) { return Intent.Move.X > 0.9 && Intent.bSprint; };
+			TestFalse("stays up", EverDoes(View, 1.0, RunsHome));
 		});
 	});
 

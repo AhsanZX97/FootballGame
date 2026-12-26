@@ -52,6 +52,36 @@ void FLobbySpec::Define()
 			TestEqual("best of 7", Settings.BestOf, 7);
 		});
 
+		It("plays for longer when there are more players, unless the host says otherwise", [this]()
+		{
+			FLobbySettings Settings;
+			Settings.SetMode(EMatchMode::TwoVsTwo);
+			TestEqual("best of 5", Settings.BestOf, 5);
+			Settings.BestOf = 7;
+			Settings.SetMode(EMatchMode::TwoVsTwo);
+			TestEqual("still theirs", Settings.BestOf, 7);
+			Settings.SetMode(EMatchMode::OneVsOne);
+			TestEqual("best of 3", Settings.BestOf, 3);
+		});
+
+		It("puts the guest beside the host or across from them", [this]()
+		{
+			FLobbySettings Settings;
+			TestTrue("a 1v1 is always against each other", Football::TeamOf(Settings.GetGuestSeat()) == EFootballTeam::Away && !Settings.AreTogether());
+			Settings.SetMode(EMatchMode::TwoVsTwo);
+			TestTrue("together", Football::TeamOf(Settings.GetGuestSeat()) == EFootballTeam::Home && Settings.GetGuestSeat() != 0 && Settings.AreTogether());
+			Settings.bTogether = false;
+			TestTrue("against", Football::TeamOf(Settings.GetGuestSeat()) == EFootballTeam::Away && !Settings.AreTogether());
+		});
+
+		It("does not believe in a mode it has never heard of", [this]()
+		{
+			FLobbySettings Settings;
+			Settings.Mode = static_cast<EMatchMode>(200);
+			Settings.Tidy(TEXT("Ace"));
+			TestTrue("a 1v1", Settings.Mode == EMatchMode::OneVsOne);
+		});
+
 		It("names a lobby after its host until they name it", [this]()
 		{
 			FLobbySettings Settings;

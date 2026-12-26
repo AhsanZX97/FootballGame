@@ -12,6 +12,12 @@ BEGIN_DEFINE_SPEC(FPowerUpsSpec, "JustFootball.PowerUps",
 	FBallTuning Ball;
 	const TArray<FVector> Players = {FVector(-400, 0, 0), FVector(900, 0, 0)};
 
+	// By seat.
+	static constexpr int32 Home = 0;
+	static constexpr int32 Away = 1;
+	static constexpr int32 HomeMate = 2;
+	static constexpr int32 AwayMate = 3;
+
 	void Wait(FPowerUps& PowerUps, double Seconds) const
 	{
 		constexpr double Frame = 1.0 / 60.0;
@@ -21,10 +27,10 @@ BEGIN_DEFINE_SPEC(FPowerUpsSpec, "JustFootball.PowerUps",
 		}
 	}
 
-	FPlayerPowers PowersWith(EPowerUp Kind, EFootballTeam Of) const
+	FPlayerPowers PowersWith(EPowerUp Kind, int32 Of) const
 	{
 		FPowerUps PowerUps(1);
-		PowerUps.Give(Kind, EFootballTeam::Home, Tuning);
+		PowerUps.Give(Kind, Home, Tuning);
 		return PowerUps.PowersOf(Of, Tuning);
 	}
 END_DEFINE_SPEC(FPowerUpsSpec)
@@ -107,38 +113,38 @@ void FPowerUpsSpec::Define()
 		{
 			FPowerUps PowerUps(1);
 			const int32 Id = PowerUps.Drop(EPowerUp::Turbo, FVector::ZeroVector);
-			TestTrue("first", PowerUps.Take(Id, EFootballTeam::Home, Tuning));
-			TestFalse("second", PowerUps.Take(Id, EFootballTeam::Away, Tuning));
-			TestTrue("home is fast", PowerUps.PowersOf(EFootballTeam::Home, Tuning).Speed > 1.0);
-			TestEqual("away is not", PowerUps.PowersOf(EFootballTeam::Away, Tuning).Speed, 1.0);
+			TestTrue("first", PowerUps.Take(Id, Home, Tuning));
+			TestFalse("second", PowerUps.Take(Id, Away, Tuning));
+			TestTrue("home is fast", PowerUps.PowersOf(Home, Tuning).Speed > 1.0);
+			TestEqual("away is not", PowerUps.PowersOf(Away, Tuning).Speed, 1.0);
 		});
 
 		It("wears off", [this]()
 		{
 			FPowerUps PowerUps(1);
-			PowerUps.Give(EPowerUp::Turbo, EFootballTeam::Home, Tuning);
+			PowerUps.Give(EPowerUp::Turbo, Home, Tuning);
 			Wait(PowerUps, Tuning.DurationOf(EPowerUp::Turbo) + 0.1);
 			TestEqual("nothing active", PowerUps.GetActive().Num(), 0);
-			TestEqual("back to normal", PowerUps.PowersOf(EFootballTeam::Home, Tuning).Speed, 1.0);
+			TestEqual("back to normal", PowerUps.PowersOf(Home, Tuning).Speed, 1.0);
 		});
 
 		It("starts the clock again rather than doubling up", [this]()
 		{
 			FPowerUps PowerUps(1);
-			PowerUps.Give(EPowerUp::Giant, EFootballTeam::Home, Tuning);
+			PowerUps.Give(EPowerUp::Giant, Home, Tuning);
 			Wait(PowerUps, 2.0);
-			PowerUps.Give(EPowerUp::Giant, EFootballTeam::Home, Tuning);
+			PowerUps.Give(EPowerUp::Giant, Home, Tuning);
 			TestEqual("still one", PowerUps.GetActive().Num(), 1);
-			TestEqual("same size", PowerUps.PowersOf(EFootballTeam::Home, Tuning).Size, static_cast<double>(Tuning.GiantSize));
+			TestEqual("same size", PowerUps.PowersOf(Home, Tuning).Size, static_cast<double>(Tuning.GiantSize));
 			TestEqual("full time", PowerUps.GetActive()[0].TimeLeft, Tuning.DurationOf(EPowerUp::Giant));
 		});
 
 		It("stacks different ones", [this]()
 		{
 			FPowerUps PowerUps(1);
-			PowerUps.Give(EPowerUp::Giant, EFootballTeam::Home, Tuning);
-			PowerUps.Give(EPowerUp::Turbo, EFootballTeam::Home, Tuning);
-			const FPlayerPowers Powers = PowerUps.PowersOf(EFootballTeam::Home, Tuning);
+			PowerUps.Give(EPowerUp::Giant, Home, Tuning);
+			PowerUps.Give(EPowerUp::Turbo, Home, Tuning);
+			const FPlayerPowers Powers = PowerUps.PowersOf(Home, Tuning);
 			TestTrue("big and fast", Powers.Size > 1.0 && Powers.Speed > 1.0);
 		});
 
@@ -146,7 +152,7 @@ void FPowerUpsSpec::Define()
 		{
 			FPowerUps PowerUps(1);
 			PowerUps.Drop(EPowerUp::Turbo, FVector::ZeroVector);
-			PowerUps.Give(EPowerUp::Giant, EFootballTeam::Home, Tuning);
+			PowerUps.Give(EPowerUp::Giant, Home, Tuning);
 			PowerUps.Clear();
 			TestEqual("pitch", PowerUps.GetDrops().Num(), 0);
 			TestEqual("players", PowerUps.GetActive().Num(), 0);
@@ -157,34 +163,54 @@ void FPowerUpsSpec::Define()
 	{
 		It("aims curses at the rival and boosts at the finder", [this]()
 		{
-			TestTrue("freeze", PowersWith(EPowerUp::Freeze, EFootballTeam::Away).bIced && !PowersWith(EPowerUp::Freeze, EFootballTeam::Home).bIced);
-			TestTrue("shrink", PowersWith(EPowerUp::Shrink, EFootballTeam::Away).Size < 1.0 && PowersWith(EPowerUp::Shrink, EFootballTeam::Home).Size == 1.0);
-			TestTrue("fire", PowersWith(EPowerUp::Fireball, EFootballTeam::Home).bFire && !PowersWith(EPowerUp::Fireball, EFootballTeam::Away).bFire);
-			TestTrue("magnet", PowersWith(EPowerUp::Magnet, EFootballTeam::Home).bMagnet && !PowersWith(EPowerUp::Magnet, EFootballTeam::Away).bMagnet);
+			TestTrue("freeze", PowersWith(EPowerUp::Freeze, Away).bIced && !PowersWith(EPowerUp::Freeze, Home).bIced);
+			TestTrue("shrink", PowersWith(EPowerUp::Shrink, Away).Size < 1.0 && PowersWith(EPowerUp::Shrink, Home).Size == 1.0);
+			TestTrue("fire", PowersWith(EPowerUp::Fireball, Home).bFire && !PowersWith(EPowerUp::Fireball, Away).bFire);
+			TestTrue("magnet", PowersWith(EPowerUp::Magnet, Home).bMagnet && !PowersWith(EPowerUp::Magnet, Away).bMagnet);
+		});
+
+		It("keeps the good ones to whoever finds them, and gets both rivals with the bad ones", [this]()
+		{
+			TestTrue("the finder is big", PowersWith(EPowerUp::Giant, Home).Size > 1.0);
+			TestEqual("a teammate is not", PowersWith(EPowerUp::Giant, HomeMate).Size, 1.0);
+			TestTrue("both rivals freeze", PowersWith(EPowerUp::Freeze, Away).bIced && PowersWith(EPowerUp::Freeze, AwayMate).bIced);
+			TestFalse("a teammate does not", PowersWith(EPowerUp::Freeze, HomeMate).bIced);
+			TestTrue("everybody is dizzy", PowersWith(EPowerUp::Dizzy, HomeMate).bDizzy && PowersWith(EPowerUp::Dizzy, AwayMate).bDizzy);
+		});
+
+		It("does not shrink a team twice when both of its rivals find a shrink", [this]()
+		{
+			FPowerUps PowerUps(1);
+			PowerUps.Give(EPowerUp::Shrink, Home, Tuning);
+			PowerUps.Give(EPowerUp::Shrink, HomeMate, Tuning);
+			TestEqual("one at a time", PowerUps.GetActive().Num(), 1);
+			PowerUps.Give(EPowerUp::Giant, Home, Tuning);
+			PowerUps.Give(EPowerUp::Giant, HomeMate, Tuning);
+			TestEqual("but two can be giants", PowerUps.GetActive().Num(), 3);
 		});
 
 		It("freezes the ball along with the rival, so that nobody gets a free goal", [this]()
 		{
 			FPowerUps PowerUps(1);
 			TestFalse("not until somebody takes it", PowerUps.PowersOfBall(Tuning).bIced);
-			PowerUps.Give(EPowerUp::Freeze, EFootballTeam::Home, Tuning);
+			PowerUps.Give(EPowerUp::Freeze, Home, Tuning);
 			TestTrue("frozen", PowerUps.PowersOfBall(Tuning).bIced);
 			Wait(PowerUps, Tuning.FreezeTime - 0.1);
-			TestTrue("as long as the rival is", PowerUps.PowersOfBall(Tuning).bIced && PowerUps.PowersOf(EFootballTeam::Away, Tuning).bIced);
+			TestTrue("as long as the rival is", PowerUps.PowersOfBall(Tuning).bIced && PowerUps.PowersOf(Away, Tuning).bIced);
 			Wait(PowerUps, 0.2);
-			TestFalse("and they thaw together", PowerUps.PowersOfBall(Tuning).bIced || PowerUps.PowersOf(EFootballTeam::Away, Tuning).bIced);
+			TestFalse("and they thaw together", PowerUps.PowersOfBall(Tuning).bIced || PowerUps.PowersOf(Away, Tuning).bIced);
 		});
 
 		It("makes both players dizzy, whoever took it", [this]()
 		{
-			TestTrue("the rival", PowersWith(EPowerUp::Dizzy, EFootballTeam::Away).bDizzy);
-			TestTrue("and the finder", PowersWith(EPowerUp::Dizzy, EFootballTeam::Home).bDizzy);
+			TestTrue("the rival", PowersWith(EPowerUp::Dizzy, Away).bDizzy);
+			TestTrue("and the finder", PowersWith(EPowerUp::Dizzy, Home).bDizzy);
 		});
 
 		It("floats both players in moon gravity", [this]()
 		{
-			TestTrue("home", PowersWith(EPowerUp::MoonGravity, EFootballTeam::Home).Gravity < 1.0);
-			TestTrue("away", PowersWith(EPowerUp::MoonGravity, EFootballTeam::Away).Gravity < 1.0);
+			TestTrue("home", PowersWith(EPowerUp::MoonGravity, Home).Gravity < 1.0);
+			TestTrue("away", PowersWith(EPowerUp::MoonGravity, Away).Gravity < 1.0);
 		});
 
 		It("leaves a player with no powers exactly as tuned", [this]()
@@ -198,7 +224,7 @@ void FPowerUpsSpec::Define()
 
 		It("gives a giant a longer reach and a harder shot", [this]()
 		{
-			const FPlayerPowers Giant = PowersWith(EPowerUp::Giant, EFootballTeam::Home);
+			const FPlayerPowers Giant = PowersWith(EPowerUp::Giant, Home);
 			TestTrue("reach", Giant.Apply(Body, 0.0).StrikeReach > Body.StrikeReach * 1.5f);
 			TestTrue("body", Giant.Apply(Body, 0.0).BodyRadius > Body.BodyRadius * 1.5f);
 			TestTrue("shot", Giant.Apply(Touch).MaxShotSpeed > Touch.MaxShotSpeed);
@@ -207,7 +233,7 @@ void FPowerUpsSpec::Define()
 
 		It("never tires a player on turbo", [this]()
 		{
-			const FFootballerTuning Fast = PowersWith(EPowerUp::Turbo, EFootballTeam::Home).Apply(Body, 0.0);
+			const FFootballerTuning Fast = PowersWith(EPowerUp::Turbo, Home).Apply(Body, 0.0);
 			TestTrue("fast", Fast.SprintSpeed > Body.SprintSpeed * 1.4f);
 			TestEqual("no drain", Fast.SprintDrain, 0.f);
 			TestTrue("keeps hold of the ball", Fast.SprintDribbleGrip > Body.SprintDribbleGrip);
@@ -215,7 +241,7 @@ void FPowerUpsSpec::Define()
 
 		It("hits a fireball harder than any normal shot can go", [this]()
 		{
-			const FTouchTuning Hot = PowersWith(EPowerUp::Fireball, EFootballTeam::Home).Apply(Touch);
+			const FTouchTuning Hot = PowersWith(EPowerUp::Fireball, Home).Apply(Touch);
 			TestTrue("harder", Hot.MaxShotSpeed > Touch.MaxShotSpeed * 1.3f);
 			TestTrue("higher cap", Hot.SpeedCap > Touch.SpeedCap);
 		});
@@ -223,7 +249,7 @@ void FPowerUpsSpec::Define()
 		It("blows the ball up without it outgrowing the goal", [this]()
 		{
 			FPowerUps PowerUps(1);
-			PowerUps.Give(EPowerUp::BeachBall, EFootballTeam::Home, Tuning);
+			PowerUps.Give(EPowerUp::BeachBall, Home, Tuning);
 			const FBallTuning Big = PowerUps.PowersOfBall(Tuning).Apply(Ball);
 			TestTrue("big", Big.Radius > Ball.Radius * 2.f);
 			TestTrue("bouncy", Big.GroundRestitution > Ball.GroundRestitution && Big.WallRestitution > Ball.WallRestitution);

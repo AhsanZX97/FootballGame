@@ -39,7 +39,7 @@ void UMatchLink::ServerAskForRematch_Implementation()
 {
 	if (AFootballMatch* Match = GetWorld()->GetAuthGameMode<AFootballMatch>(); Match && Driven)
 	{
-		Match->AskForRematch(Driven->GetTeam());
+		Match->AskForRematch(false);
 	}
 }
 
@@ -49,9 +49,12 @@ void UMatchLink::Drive(AFootballer* Player)
 	{
 		return;
 	}
+	if (!Driven)
+	{
+		AMatchState::In(this)->OnCue.AddWeakLambda(this, [this](const FMatchCue& Cue) { Unsent.Add(Cue); });
+	}
 	Driven = Player;
 	Driven->AddTickPrerequisiteActor(GetOwner());
-	AMatchState::In(this)->OnCue.AddWeakLambda(this, [this](const FMatchCue& Cue) { Unsent.Add(Cue); });
 }
 
 void UMatchLink::ServerPlay_Implementation(const TArray<FControlFrame>& Frames)
@@ -105,7 +108,7 @@ void UMatchLink::TickComponent(float DeltaTime, ELevelTick TickType, FActorCompo
 		Moment.Player = Match->GetMe()->GetFeet();
 		Moment.Ball = Ball.GetState().Position;
 		Moment.BallVelocity = Ball.GetState().Velocity;
-		Moment.Toucher = Ball.GetLastToucher() ? Ball.GetLastToucher()->GetTeam() : TOptional<EFootballTeam>();
+		Moment.Toucher = Ball.GetLastToucher() ? Ball.GetLastToucher()->GetSeat() : Football::NoSeat;
 		Past.Add(Moment);
 
 		if (const TArray<FControlFrame> Packet = Sender.Take(DeltaTime); !Packet.IsEmpty())
@@ -139,8 +142,10 @@ void UMatchLink::SendSnapshot(const AMatchState& Match, double DeltaTime)
 	Snapshot.Style = Match.GetStyle();
 	Snapshot.Drops = Match.GetPowerUps().GetDrops();
 	Snapshot.Active = Match.GetPowerUps().GetActive();
-	Snapshot.Home = Match.GetPlayer(EFootballTeam::Home)->Report();
-	Snapshot.Away = Match.GetPlayer(EFootballTeam::Away)->Report();
+	for (const AFootballer* Player : Match.GetPlayers())
+	{
+		Snapshot.Players.Add(Player->Report());
+	}
 	Snapshot.Ball = Match.GetBall()->Report();
 	ClientFollow(Snapshot);
 }
@@ -159,7 +164,7 @@ void UMatchLink::ClientShow_Implementation(const TArray<FMatchCue>& NewCues)
 void UMatchLink::ClientFollow_Implementation(const FMatchSnapshot& Snapshot)
 {
 	AMatchState* Match = AMatchState::In(this);
-	if (!Match || !Match->IsSetUp() || Match->IsInLobby() || Snapshot.Serial <= Serial)
+	if (!Match || !Match->IsSetUp() || Match->IsInLobby() || Snapshot.Serial <= Serial || Snapshot.Players.Num() != Match->GetPlayers().Num())
 	{
 		return;
 	}
@@ -175,11 +180,18 @@ void UMatchLink::ClientFollow_Implementation(const FMatchSnapshot& Snapshot)
 	{
 		Lead = FMath::Max(0.0, Past.Now() - *Then);
 	}
-	Match->GetPlayer(Football::Opponent(Match->GetMyTeam()))->Mirror(Snapshot.Home, Lead);
-	Match->GetMe()->TakeBlows(Snapshot.Away);
+	const FFootballerSnapshot& Me = Snapshot.Players[Match->GetMySeat()];
+	for (AFootballer* Player : Match->GetPlayers())
+	{
+		if (Player != Match->GetMe())
+		{
+			Player->Mirror(Snapshot.Players[Player->GetSeat()], Lead);
+		}
+	}
+	Match->GetMe()->TakeBlows(Me);
 	if (Then.IsSet())
 	{
-		CorrectPlayer(*Match, Snapshot.Away, *Then);
+		CorrectPlayer(*Match, Me, *Then);
 		CorrectBall(*Match, Snapshot, *Then);
 	}
 }
@@ -212,8 +224,8 @@ void UMatchLink::CorrectBall(AMatchState& Match, const FMatchSnapshot& Snapshot,
 	constexpr double FurthestNudge = 40.0;
 
 	AMatchBall& Ball = *Match.GetBall();
-	const TOptional<EFootballTeam> Toucher = Football::TeamFrom(Snapshot.Ball.Toucher);
-	const bool bDribbling = Snapshot.Away.bDribbling && Match.GetMe()->IsDribbling();
+	const int32 Toucher = Snapshot.Ball.Toucher;
+	const bool bDribbling = Snapshot.Players[Match.GetMySeat()].bDribbling && Match.GetMe()->IsDribbling();
 	if (Past.AgreesOnBall(Then, Snapshot.Ball.Position, Snapshot.Ball.Velocity, Toucher, bDribbling))
 	{
 		const FVector Error = Snapshot.Ball.Position - Past.At(Then).Ball;
@@ -234,9 +246,9 @@ void UMatchLink::CorrectBall(AMatchState& Match, const FMatchSnapshot& Snapshot,
 	State.KnuckleTime = Snapshot.Ball.KnuckleTime;
 	State.bOnFire = Snapshot.Ball.bOnFire;
 	State.bIced = Snapshot.Ball.bIced;
-	Past.ReplayBall(Then, [&State, &Ball, &Toucher](FPastMoment& Moment, double Elapsed)
+	Past.ReplayBall(Then, [&State, &Ball, Toucher](FPastMoment& Moment, double Elapsed)
 	{
-		BallPhysics::Advance(State, Elapsed, Ball.GetTuning(), UJustFootballSettings::Get().Arena);
+		BallPhysics::Advance(State, Elapsed, Ball.GetTuning(), Ball.GetArena());
 		Moment.Ball = State.Position;
 		Moment.BallVelocity = State.Velocity;
 		Moment.Toucher = Toucher;

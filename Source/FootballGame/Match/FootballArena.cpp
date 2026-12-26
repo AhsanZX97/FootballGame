@@ -103,11 +103,13 @@ void AFootballArena::BeginPlay()
 	LightUp();
 }
 
-void AFootballArena::Show(EVenue NewVenue)
+void AFootballArena::Show(EVenue NewVenue, const FArenaTuning& NewArena)
 {
-	if (Venue != NewVenue)
+	const bool bSameSize = Arena.HalfLength == NewArena.HalfLength && Arena.HalfWidth == NewArena.HalfWidth;
+	if (Venue != NewVenue || !bSameSize)
 	{
 		Venue = NewVenue;
+		Arena = NewArena;
 		Build();
 		LightUp();
 	}
@@ -224,6 +226,7 @@ UBoxComponent* AFootballArena::AddBlocker(const TCHAR* Name)
 void AFootballArena::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+	Arena = UJustFootballSettings::Get().Arena;
 	Build();
 }
 
@@ -280,7 +283,6 @@ void AFootballArena::BuildPitch()
 	constexpr double CircleRadius = 260.0;
 	constexpr int32 CircleSegments = 48;
 
-	const FArenaTuning& Arena = UJustFootballSettings::Get().Arena;
 	const double Length = Arena.HalfLength * 2.0;
 	const double Width = Arena.HalfWidth * 2.0;
 
@@ -331,7 +333,6 @@ void AFootballArena::BuildCage(const FVenueLook& Look)
 	constexpr double RailRadius = 6.0;
 	constexpr double BlockerDepth = 50.0;
 
-	const FArenaTuning& Arena = UJustFootballSettings::Get().Arena;
 	const double X = Arena.HalfLength + Thickness * 0.5;
 	const double Y = Arena.HalfWidth + Thickness * 0.5;
 	const double GlassZ = BoardHeight + GlassHeight * 0.5;
@@ -408,7 +409,6 @@ void AFootballArena::BuildFence()
 {
 	constexpr double PostRadius = 5.0;
 
-	const FArenaTuning& Arena = UJustFootballSettings::Get().Arena;
 	const double Top = BoardHeight + GlassHeight;
 	const double Bar = Arena.GoalHeight + Arena.PostRadius * 2.0;
 	const double GoalEdge = Arena.GoalHalfWidth + Arena.PostRadius * 2.0;
@@ -445,7 +445,6 @@ void AFootballArena::BuildGoals()
 	constexpr double NetSpacing = 40.0;
 	constexpr double NetRadius = 0.9;
 
-	const FArenaTuning& Arena = UJustFootballSettings::Get().Arena;
 	const double PostY = Arena.GoalHalfWidth + Arena.PostRadius;
 	const double BarZ = Arena.GoalHeight + Arena.PostRadius;
 
@@ -486,7 +485,6 @@ void AFootballArena::BuildCity()
 	constexpr int32 Rings = 6;
 	constexpr double StreetZ = -6000.0;
 
-	const FArenaTuning& Arena = UJustFootballSettings::Get().Arena;
 	FRandomStream Random(11);
 
 	// The building the pitch sits on.
@@ -531,7 +529,7 @@ void AFootballArena::BuildSurroundings()
 		Old->Reset();
 	}
 
-	FSurroundings Around = Venues::Surroundings(Venue, UJustFootballSettings::Get().Arena);
+	FSurroundings Around = Venues::Surroundings(Venue, Arena);
 	for (const FScenery& Thing : Around.Things)
 	{
 		UInstancedStaticMeshComponent* Model = AddModel(Thing.Mesh, Thing.Glow, Thing.Roughness);

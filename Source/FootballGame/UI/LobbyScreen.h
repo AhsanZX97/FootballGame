@@ -49,7 +49,7 @@ public:
 	void Show(const FLobbyView& NewView);
 	bool CanStart() const { return View.bHosting && View.Guest.bHere; }
 
-	/** A button or a box by name: Name, BestOf1 and so on, PowerUpsOn, PowerUpsOff, Password, Start, Leave. */
+	/** A button or a box by name: Name, OneVsOne, Together, Against, BestOf1 and so on, PowerUpsOn, PowerUpsOff, Password, Start, Leave. */
 	TSharedPtr<SWidget> Find(FName Name) const { return Named.FindRef(Name).Pin(); }
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }

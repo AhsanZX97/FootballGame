@@ -8,10 +8,9 @@ AFootballAIController::AFootballAIController()
 	PrimaryActorTick.bCanEverTick = true;
 }
 
-void AFootballAIController::Setup(AFootballer* InSelf, AFootballer* InRival, AMatchBall* InBall, int32 Seed)
+void AFootballAIController::Setup(AFootballer* InSelf, AMatchBall* InBall, int32 Seed)
 {
 	Self = InSelf;
-	Rival = InRival;
 	Ball = InBall;
 	Brain = FFootballBrain(Seed);
 }
@@ -20,12 +19,15 @@ void AFootballAIController::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	if (!Self || !Rival || !Ball)
+	if (!IsValid(Self) || !Ball)
 	{
 		return;
 	}
 
-	FBrainView View = Football::See(*Self, *Rival, *Ball);
+	FBrainView View = Football::See(*Self, *Ball);
 	View.Skill = Skill;
+
+	// A bigger pitch has further to shoot.
+	View.Skill.ShootingRange *= View.Arena.HalfLength / UJustFootballSettings::Get().Arena.HalfLength;
 	Self->SetIntent(Brain.Think(View, UJustFootballSettings::Get()));
 }

@@ -307,7 +307,7 @@ void FTouchSolverSpec::Define()
 		It("does not roll into the goal from anywhere but right in front of it", [this, EndsUp]()
 		{
 			FPowerUps PowerUps(1);
-			PowerUps.Give(EPowerUp::BeachBall, EFootballTeam::Home, FPowerUpTuning());
+			PowerUps.Give(EPowerUp::BeachBall, 0, FPowerUpTuning());
 			for (const FBallTuning& BallTuning : {Ball, PowerUps.PowersOfBall(FPowerUpTuning()).Apply(Ball)})
 			{
 				FTouchContext Context = GroundShot();

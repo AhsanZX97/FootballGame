@@ -7,28 +7,6 @@
 #include "Match/StyleChain.h"
 #include "MatchSnapshot.generated.h"
 
-/** The other way of naming a team, for when it might be nobody. */
-UENUM()
-enum class EMaybeTeam : uint8
-{
-	Nobody,
-	Home,
-	Away
-};
-
-namespace Football
-{
-	inline EMaybeTeam MaybeTeam(const TOptional<EFootballTeam>& Team)
-	{
-		return !Team.IsSet() ? EMaybeTeam::Nobody : *Team == EFootballTeam::Home ? EMaybeTeam::Home : EMaybeTeam::Away;
-	}
-
-	inline TOptional<EFootballTeam> TeamFrom(EMaybeTeam Team)
-	{
-		return Team == EMaybeTeam::Nobody ? TOptional<EFootballTeam>() : Team == EMaybeTeam::Home ? EFootballTeam::Home : EFootballTeam::Away;
-	}
-}
-
 /** One player, as they are on the host. */
 USTRUCT()
 struct FFootballerSnapshot
@@ -52,6 +30,7 @@ struct FFootballerSnapshot
 	UPROPERTY() bool bBallSafe = false;
 	UPROPERTY() bool bPullingBall = false;
 	UPROPERTY() bool bCloseControl = false;
+	UPROPERTY() bool bCalling = false;
 
 	/** The last move they acted out, an EAvatarAction. Moves is how many there have been, so that two the same are told apart. */
 	UPROPERTY() uint8 Move = 0;
@@ -77,10 +56,12 @@ struct FBallSnapshot
 	UPROPERTY() float KnuckleTime = 0.f;
 	UPROPERTY() bool bOnFire = false;
 	UPROPERTY() bool bIced = false;
-	UPROPERTY() EMaybeTeam Toucher = EMaybeTeam::Nobody;
+
+	/** The seat of whoever touched it last, or Football::NoSeat. */
+	UPROPERTY() int8 Toucher = Football::NoSeat;
 
 	/** Whoever it has just gone through. It cannot bounce off them again straight away. */
-	UPROPERTY() EMaybeTeam Beaten = EMaybeTeam::Nobody;
+	UPROPERTY() int8 Beaten = Football::NoSeat;
 	UPROPERTY() float SinceKick = 0.f;
 };
 
@@ -102,7 +83,7 @@ struct FMatchSnapshot
 	UPROPERTY() TArray<FPowerUpDrop> Drops;
 	UPROPERTY() TArray<FActivePowerUp> Active;
 
-	UPROPERTY() FFootballerSnapshot Home;
-	UPROPERTY() FFootballerSnapshot Away;
+	/** By seat. */
+	UPROPERTY() TArray<FFootballerSnapshot> Players;
 	UPROPERTY() FBallSnapshot Ball;
 };

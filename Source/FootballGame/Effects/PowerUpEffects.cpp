@@ -71,9 +71,10 @@ APowerUpEffects::APowerUpEffects()
 void APowerUpEffects::Watch(const AMatchState* InMatch)
 {
 	Match = InMatch;
-	Outfits.SetNum(2);
-	Dress(Outfits[0], Match->GetPlayer(EFootballTeam::Home));
-	Dress(Outfits[1], Match->GetPlayer(EFootballTeam::Away));
+	for (AFootballer* Player : Match->GetPlayers())
+	{
+		Dress(Outfits.AddDefaulted_GetRef(), Player);
+	}
 
 	Fireball->SetStaticMesh(FootballLook::Shape(FootballLook::EShape::Sphere));
 	Fireball->SetMaterial(0, FootballLook::Aura(this, FLinearColor(1.0f, 0.35f, 0.03f), 6.f, 0.55f, 0.6f));
@@ -242,7 +243,7 @@ void APowerUpEffects::TickPlayer(FPowerUpOutfit& Outfit, double DeltaTime)
 	for (const FActivePowerUp& PowerUp : Match->GetPowerUps().GetActive())
 	{
 		const double Age = PowerUp.Duration - PowerUp.TimeLeft;
-		if (Age > SwirlTime || !Football::PowerUpActsOn(PowerUp.Kind, PowerUp.Owner, Player.GetTeam()))
+		if (Age > SwirlTime || !Football::PowerUpActsOn(PowerUp.Kind, PowerUp.Owner, Player.GetSeat()))
 		{
 			continue;
 		}
@@ -272,7 +273,7 @@ void APowerUpEffects::TickAura(FPowerUpOutfit& Outfit)
 	const FActivePowerUp* Worn = nullptr;
 	for (const FActivePowerUp& PowerUp : Match->GetPowerUps().GetActive())
 	{
-		if (PowerUp.Kind != EPowerUp::BeachBall && Football::PowerUpActsOn(PowerUp.Kind, PowerUp.Owner, Outfit.Player->GetTeam()))
+		if (PowerUp.Kind != EPowerUp::BeachBall && Football::PowerUpActsOn(PowerUp.Kind, PowerUp.Owner, Outfit.Player->GetSeat()))
 		{
 			Worn = &PowerUp;
 		}
@@ -528,7 +529,7 @@ void APowerUpEffects::TickBall(double DeltaTime)
 
 void APowerUpEffects::TickPitch(double DeltaTime)
 {
-	const FArenaTuning& Arena = UJustFootballSettings::Get().Arena;
+	const FArenaTuning& Arena = Match->GetArena();
 
 	if (Match->GetMe()->GetPowers().Gravity < 1.0)
 	{

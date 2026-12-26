@@ -46,6 +46,14 @@ public:
 	virtual void Tick(float DeltaTime) override;
 
 	void AddPlayer(AFootballer* Player);
+	void RemovePlayer(AFootballer* Player);
+
+	/** Everybody on the pitch with it. */
+	const TArray<TWeakObjectPtr<AFootballer>>& GetPlayers() const { return Players; }
+
+	/** The pitch it is on. Anything that looks ahead or needs to know where the walls are has to use this, not the settings. */
+	void SetArena(const FArenaTuning& NewArena) { Arena = NewArena; }
+	const FArenaTuning& GetArena() const { return Arena; }
 
 	/** Puts the ball down, dead, with nobody in possession. */
 	void PlaceAt(const FVector& Location);
@@ -109,7 +117,7 @@ private:
 	void CollideWithPlayers();
 	void PaintPatches(bool bRainbow);
 	void UpdateLook(double DeltaTime);
-	AFootballer* FindPlayer(TOptional<EFootballTeam> Team) const;
+	AFootballer* FindPlayer(int32 Seat) const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Ball")
 	TObjectPtr<USceneComponent> Pivot;
@@ -127,6 +135,7 @@ private:
 	TWeakObjectPtr<AFootballer> Beaten;
 	double BeatenTime = 0.0;
 
+	FArenaTuning Arena;
 	FBallPowers Powers;
 	FBallTuning Tuning;
 

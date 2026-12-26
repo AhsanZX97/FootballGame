@@ -69,18 +69,20 @@ TSharedRef<SWidget> SLobby::Remember(FName Name, const TSharedRef<SWidget>& Widg
 
 TSharedRef<SWidget> SLobby::MakePeople()
 {
-	const auto NameOf = [this](EFootballTeam Team)
+	const auto NameOf = [this](bool bHost)
 	{
-		return TAttribute<FText>::CreateLambda([this, Team]()
+		return TAttribute<FText>::CreateLambda([this, bHost]()
 		{
-			const FLobbyPlayer& Person = Team == EFootballTeam::Home ? View.Host : View.Guest;
+			const FLobbyPlayer& Person = bHost ? View.Host : View.Guest;
 			return Person.bHere ? FText::FromString(Person.Name) : LOCTEXT("Nobody", "Waiting...");
 		});
 	};
+	const auto Between = TAttribute<FText>::CreateLambda([this]() { return View.Settings.AreTogether() ? LOCTEXT("And", "&") : LOCTEXT("Vs", "vs"); });
+	const auto GuestColour = TAttribute<FSlateColor>::CreateLambda([this]() { return FSlateColor(FootballLook::TeamColour(Football::TeamOf(View.Settings.GetGuestSeat()))); });
 	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right)[Name(NameOf(EFootballTeam::Home), Sizes->HeadingText, FootballLook::TeamColour(EFootballTeam::Home))]
-		+ SHorizontalBox::Slot().AutoWidth().Padding(22.f, 0.f)[Words(LOCTEXT("Vs", "vs"), Sizes->HeadingText)]
-		+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Left)[Name(NameOf(EFootballTeam::Away), Sizes->HeadingText, FootballLook::TeamColour(EFootballTeam::Away))];
+		+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Right)[Name(NameOf(true), Sizes->HeadingText, FSlateColor(FootballLook::TeamColour(EFootballTeam::Home)))]
+		+ SHorizontalBox::Slot().AutoWidth().Padding(22.f, 0.f)[Words(Between, Sizes->HeadingText)]
+		+ SHorizontalBox::Slot().FillWidth(1.f).HAlign(HAlign_Left)[Name(NameOf(false), Sizes->HeadingText, GuestColour)];
 }
 
 TSharedRef<SWidget> SLobby::Row(const FText& Label, const TSharedRef<SWidget>& Content)
@@ -106,6 +108,19 @@ TSharedRef<SWidget> SLobby::MakeRules()
 		Change([](FLobbySettings&) {});
 	}));
 
+	const auto Players = [this](FName Name, const FText& Label, EMatchMode Mode, bool bTogether)
+	{
+		const auto IsPicked = [this, Mode, bTogether]() { return View.Settings.Mode == Mode && View.Settings.AreTogether() == bTogether; };
+		return Remember(Name, Choice(Label, Sizes->FieldText, TAttribute<bool>::CreateLambda(IsPicked), FSimpleDelegate::CreateLambda([this, Mode, bTogether]()
+		{
+			Change([Mode, bTogether](FLobbySettings& Settings)
+			{
+				Settings.SetMode(Mode);
+				Settings.bTogether = bTogether;
+			});
+		})));
+	};
+
 	const TSharedRef<SHorizontalBox> Goals = SNew(SHorizontalBox);
 	for (const int32 BestOf : Lobby::BestOfChoices)
 	{
@@ -129,6 +144,10 @@ TSharedRef<SWidget> SLobby::MakeRules()
 		Rows->AddSlot().AutoHeight().Padding(0.f, Rows->NumSlots() > 0 ? Sizes->Gap : 0.f, 0.f, 0.f)[Row(Label, Content)];
 	};
 	Add(LOCTEXT("LobbyName", "Name"), Remember("Name", NameBox.ToSharedRef()));
+	Add(LOCTEXT("LobbyPlayers", "Players"), SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(0.5f)[Players("OneVsOne", Football::ModeName(EMatchMode::OneVsOne), EMatchMode::OneVsOne, false)]
+		+ SHorizontalBox::Slot().FillWidth(1.f).Padding(10.f, 0.f, 0.f, 0.f)[Players("Together", LOCTEXT("Together", "2v2 together"), EMatchMode::TwoVsTwo, true)]
+		+ SHorizontalBox::Slot().FillWidth(1.f).Padding(10.f, 0.f, 0.f, 0.f)[Players("Against", LOCTEXT("Against", "2v2 against"), EMatchMode::TwoVsTwo, false)]);
 	Add(LOCTEXT("LobbyBestOf", "Best of"), Goals);
 	Add(LOCTEXT("LobbyPowerUpsRow", "Power-ups"), SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.f)[PowerUps("PowerUpsOn", LOCTEXT("On", "On"), true)]
@@ -143,8 +162,15 @@ TSharedRef<SWidget> SLobby::MakeSummary()
 	{
 		return FText::Format(LOCTEXT("Rules", "Best of {0}, {1}"), View.Settings.BestOf, View.Settings.bPowerUps ? LOCTEXT("WithPowerUps", "with power-ups") : LOCTEXT("WithoutPowerUps", "no power-ups"));
 	});
+	const auto Sides = TAttribute<FText>::CreateLambda([this]()
+	{
+		const FText Mode = Football::ModeName(View.Settings.Mode);
+		return View.Settings.Mode == EMatchMode::OneVsOne ? Mode
+			: FText::Format(View.Settings.AreTogether() ? LOCTEXT("SameTeam", "{0}, on the same team") : LOCTEXT("OtherTeams", "{0}, against each other"), Mode);
+	});
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[Name(TAttribute<FText>::CreateLambda([this]() { return FText::FromString(View.Settings.Name); }), Sizes->HeadingText)]
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, Sizes->Gap, 0.f, 0.f)[Words(Sides, Sizes->FieldText)]
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, Sizes->Gap, 0.f, 0.f)[Words(Rules, Sizes->FieldText)];
 }
 

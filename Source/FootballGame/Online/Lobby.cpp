@@ -1,5 +1,6 @@
 #include "Online/Lobby.h"
 #include "Algo/AllOf.h"
+#include "Core/JustFootballSettings.h"
 #include "Misc/SecureHash.h"
 
 #define LOCTEXT_NAMESPACE "JustFootball"
@@ -37,6 +38,19 @@ void FLobbySettings::Tidy(const FString& HostName)
 	for (const int32 Choice : Lobby::BestOfChoices)
 	{
 		BestOf = Choice <= Asked ? Choice : BestOf;
+	}
+	if (static_cast<int32>(Mode) >= Football::ModeCount)
+	{
+		Mode = EMatchMode::OneVsOne;
+	}
+}
+
+void FLobbySettings::SetMode(EMatchMode NewMode)
+{
+	if (Mode != NewMode)
+	{
+		Mode = NewMode;
+		BestOf = UJustFootballSettings::Get().GetBestOf(Mode);
 	}
 }
 

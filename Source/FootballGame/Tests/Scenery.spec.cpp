@@ -60,61 +60,90 @@ END_DEFINE_SPEC(FScenerySpec)
 
 void FScenerySpec::Define()
 {
-	Describe("every venue", [this]()
-	{
-		for (const EVenue Venue : Built)
-		{
-			It(FString::Printf(TEXT("has a model for everything in %s"), *NameOf(Venue)), [this, Venue]()
-			{
-				const FSurroundings Around = Venues::Surroundings(Venue, Arena);
-				TestTrue("there is something there", Around.Things.Num() > 5);
-				for (const FScenery& Thing : Around.Things)
-				{
-					TestNotNull(Thing.Mesh, Venues::LoadModel(Thing.Mesh));
-					TestTrue("a tint for each or for none", Thing.Tints.IsEmpty() || Thing.Tints.Num() == Thing.Places.Num());
-				}
-				for (const FTraffic& Lane : Around.Traffic)
-				{
-					TestNotNull(Lane.Mesh, Venues::LoadModel(Lane.Mesh));
-				}
-			});
+	BeforeEach([this]() { Arena = FArenaTuning(); });
 
-			It(FString::Printf(TEXT("keeps out of the cameras' way in %s"), *NameOf(Venue)), [this, Venue]()
+	for (const EMatchMode Mode : {EMatchMode::OneVsOne, EMatchMode::TwoVsTwo})
+	{
+		Describe(FString::Printf(TEXT("every venue in a %s"), *Football::ModeName(Mode).ToString()), [this, Mode]()
+		{
+			BeforeEach([this, Mode]() { Arena = UJustFootballSettings::Get().GetArena(Mode); });
+
+			for (const EVenue Venue : Built)
 			{
-				TMap<FString, double> Worst;
-				ForEachPoint(Venues::Surroundings(Venue, Arena), [this, &Worst](const FString& Mesh, const FVector& Point)
+				It(FString::Printf(TEXT("has a model for everything in %s"), *NameOf(Venue)), [this, Venue]()
 				{
-					const double Over = Point.Z - Venues::Headroom(Point, Arena);
-					if (Over > 0.0)
+					const FSurroundings Around = Venues::Surroundings(Venue, Arena);
+					TestTrue("there is something there", Around.Things.Num() > 5);
+					for (const FScenery& Thing : Around.Things)
 					{
-						double& Known = Worst.FindOrAdd(Mesh);
-						Known = FMath::Max(Known, Over);
+						TestNotNull(Thing.Mesh, Venues::LoadModel(Thing.Mesh));
+						TestTrue("a tint for each or for none", Thing.Tints.IsEmpty() || Thing.Tints.Num() == Thing.Places.Num());
+					}
+					for (const FTraffic& Lane : Around.Traffic)
+					{
+						TestNotNull(Lane.Mesh, Venues::LoadModel(Lane.Mesh));
 					}
 				});
-				for (const TPair<FString, double>& Each : Worst)
-				{
-					AddError(FString::Printf(TEXT("%s is %.0f cm too tall for where it is"), *Each.Key, Each.Value));
-				}
-			});
 
-			It(FString::Printf(TEXT("is the same for both players in %s"), *NameOf(Venue)), [this, Venue]()
-			{
-				const FSurroundings Host = Venues::Surroundings(Venue, Arena);
-				const FSurroundings Joiner = Venues::Surroundings(Venue, Arena);
-				bool bSame = Host.Things.Num() == Joiner.Things.Num();
-				for (int32 Index = 0; bSame && Index < Host.Things.Num(); ++Index)
+				It(FString::Printf(TEXT("keeps out of the cameras' way in %s"), *NameOf(Venue)), [this, Venue]()
 				{
-					const TArray<FTransform>& Mine = Host.Things[Index].Places;
-					const TArray<FTransform>& Theirs = Joiner.Things[Index].Places;
-					bSame = Mine.Num() == Theirs.Num();
-					for (int32 Place = 0; bSame && Place < Mine.Num(); ++Place)
+					TMap<FString, double> Worst;
+					ForEachPoint(Venues::Surroundings(Venue, Arena), [this, &Worst](const FString& Mesh, const FVector& Point)
 					{
-						bSame = Mine[Place].Equals(Theirs[Place]);
+						const double Over = Point.Z - Venues::Headroom(Point, Arena);
+						if (Over > 0.0)
+						{
+							double& Known = Worst.FindOrAdd(Mesh);
+							Known = FMath::Max(Known, Over);
+						}
+					});
+					for (const TPair<FString, double>& Each : Worst)
+					{
+						AddError(FString::Printf(TEXT("%s is %.0f cm too tall for where it is"), *Each.Key, Each.Value));
+					}
+				});
+
+				It(FString::Printf(TEXT("is the same for both players in %s"), *NameOf(Venue)), [this, Venue]()
+				{
+					const FSurroundings Host = Venues::Surroundings(Venue, Arena);
+					const FSurroundings Joiner = Venues::Surroundings(Venue, Arena);
+					bool bSame = Host.Things.Num() == Joiner.Things.Num();
+					for (int32 Index = 0; bSame && Index < Host.Things.Num(); ++Index)
+					{
+						const TArray<FTransform>& Mine = Host.Things[Index].Places;
+						const TArray<FTransform>& Theirs = Joiner.Things[Index].Places;
+						bSame = Mine.Num() == Theirs.Num();
+						for (int32 Place = 0; bSame && Place < Mine.Num(); ++Place)
+						{
+							bSame = Mine[Place].Equals(Theirs[Place]);
+						}
+					}
+					TestTrue("the same", bSame);
+				});
+			}
+		});
+	}
+
+	Describe("a bigger pitch", [this]()
+	{
+		It("has the same things round it, just as far from the boards", [this]()
+		{
+			const FArenaTuning& Bigger = UJustFootballSettings::Get().GetArena(EMatchMode::TwoVsTwo);
+			const auto FurthestBench = [](const FArenaTuning& Pitch)
+			{
+				double Gap = 0.0;
+				for (const FScenery& Thing : Venues::Surroundings(EVenue::Park, Pitch).Things)
+				{
+					for (const FTransform& Place : Thing.Places)
+					{
+						const FVector At = Place.GetLocation().GetAbs();
+						Gap = Thing.Mesh == TEXT("Stand") ? At.Y - Pitch.HalfWidth : Gap;
 					}
 				}
-				TestTrue("the same", bSame);
-			});
-		}
+				return Gap;
+			};
+			TestEqual("the stands", FurthestBench(Bigger), FurthestBench(Arena), 0.1);
+		});
 	});
 
 	Describe("headroom", [this]()

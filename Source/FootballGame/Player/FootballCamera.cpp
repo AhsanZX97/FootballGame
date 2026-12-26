@@ -45,7 +45,7 @@ void AFootballCamera::Snap()
 
 void AFootballCamera::GetGoalView(FVector& OutLocation, FRotator& OutRotation) const
 {
-	const FArenaTuning& Arena = UJustFootballSettings::Get().Arena;
+	const FArenaTuning& Arena = Ball->GetArena();
 	const FVector PlayerAt = Player->GetActorLocation();
 	const FVector BallAt = Ball->GetState().Position;
 	const double Forward = Football::AttackSign(Player->GetTeam());

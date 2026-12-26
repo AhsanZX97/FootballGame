@@ -36,6 +36,7 @@ void AFootballMatch::InitGame(const FString& MapName, const FString& Options, FS
 	bNoPowerUps = UGameplayStatics::HasOption(Options, TEXT("NoPowerUps"));
 	bTouch = UGameplayStatics::HasOption(Options, TEXT("Touch"));
 	bOnline = UGameplayStatics::HasOption(Options, TEXT("Online"));
+	Mode = Football::ModeNamed(UGameplayStatics::ParseOption(Options, TEXT("Mode"))).Get(EMatchMode::OneVsOne);
 	FixedVenue = Venues::Named(UGameplayStatics::ParseOption(Options, TEXT("Venue")));
 	if (bOnline)
 	{
@@ -57,29 +58,21 @@ void AFootballMatch::StartPlay()
 	State = GetGameState<AMatchState>();
 	Super::StartPlay();
 
+	State->OnArrival.AddUObject(this, &AFootballMatch::Meet);
+	FLobbySettings Settings;
+	Settings.SetMode(Mode);
+	State->SetSettings(Settings);
 	State->SetUp();
 	AMatchBall* Ball = GetBall();
 	Ball->OnTouched.AddUObject(this, &AFootballMatch::OnBallTouched);
 	Ball->OnNutmeg.AddUObject(this, &AFootballMatch::OnNutmeg);
 	Ball->OnBlasted.AddUObject(this, &AFootballMatch::OnBlasted);
 	Ball->OnGoal.AddUObject(this, &AFootballMatch::OnGoal);
-	AFootballer* Home = GetPlayer(EFootballTeam::Home);
-	AFootballer* Away = GetPlayer(EFootballTeam::Away);
-	for (AFootballer* Player : {Home, Away})
-	{
-		Player->OnSuperJump.AddUObject(this, &AFootballMatch::OnSuperJump);
-		Player->OnTrampled.AddUObject(this, &AFootballMatch::OnTrampled);
-		Player->OnFooled.AddUObject(this, &AFootballMatch::OnFooled);
-	}
 
 	AFootballPlayerController* Human = Cast<AFootballPlayerController>(GetWorld()->GetFirstPlayerController());
-	if (bAutoplay || !Human)
+	if (!bAutoplay && Human)
 	{
-		GiveToAI(Home, Away, FMath::Rand());
-	}
-	else
-	{
-		Human->Play(Home);
+		Human->Play(GetPlayer(0));
 		if (bTouch)
 		{
 			Human->UseTouchscreen(true);
@@ -87,7 +80,7 @@ void AFootballMatch::StartPlay()
 	}
 	if (Human)
 	{
-		Human->Follow(Home, Ball);
+		Human->Follow(GetPlayer(0), Ball);
 	}
 
 	if (bOnline)
@@ -95,10 +88,6 @@ void AFootballMatch::StartPlay()
 		OpenLobby();
 		return;
 	}
-	const FAppearance Look = ULockerSave::Load()->Worn;
-	State->Dress(EFootballTeam::Home, Look);
-	State->Dress(EFootballTeam::Away, Looks::RivalOf(Look));
-	GiveToAI(Away, Home, FMath::Rand());
 	ChooseVenue();
 	KickOff();
 	if (Human)
@@ -135,8 +124,16 @@ void AFootballMatch::NoteVenue() const
 	}
 }
 
+void AFootballMatch::Meet(AFootballer* Player)
+{
+	Player->OnSuperJump.AddUObject(this, &AFootballMatch::OnSuperJump);
+	Player->OnTrampled.AddUObject(this, &AFootballMatch::OnTrampled);
+	Player->OnFooled.AddUObject(this, &AFootballMatch::OnFooled);
+}
+
 void AFootballMatch::KickOff()
 {
+	Staff();
 	NoteVenue();
 	State->SetPlaying(true);
 	State->Rules.Start(EFootballTeam::Home);
@@ -152,7 +149,7 @@ void AFootballMatch::OpenLobby()
 		return;
 	}
 	const ULobbySave* Save = ULobbySave::Load();
-	State->SetPerson(EFootballTeam::Home, {true, Save->PlayerName, LookCode::Write(ULockerSave::Load()->Worn)});
+	State->SetHost({true, Save->PlayerName, LookCode::Write(ULockerSave::Load()->Worn)});
 	ChooseVenue();
 	State->ShowLobby();
 	ChangeSettings(Save->Settings, FString());
@@ -166,9 +163,13 @@ void AFootballMatch::ChangeSettings(FLobbySettings Settings, const FString& NewP
 	}
 	Password = NewPassword.Left(Lobby::LongestPassword);
 	Settings.bLocked = !Password.IsEmpty();
-	Settings.Tidy(State->GetPerson(EFootballTeam::Home).Name);
+	Settings.Tidy(State->GetHost().Name);
 	State->SetSettings(Settings);
-	UMatchLobbies::Get(this).Advertise(Settings, State->GetPerson(EFootballTeam::Home).Name, Visitor != nullptr);
+	if (Visitor)
+	{
+		Visitor->GetLink()->Drive(GetPlayer(Settings.GetGuestSeat()));
+	}
+	UMatchLobbies::Get(this).Advertise(Settings, State->GetHost().Name, Visitor != nullptr);
 }
 
 void AFootballMatch::Welcome(AFootballPlayerController* Joiner, const FString& Name, const FString& Look)
@@ -179,10 +180,10 @@ void AFootballMatch::Welcome(AFootballPlayerController* Joiner, const FString& N
 	}
 	Visitor = Joiner;
 	const FString Known = Lobby::TidyName(Name, LOCTEXT("SomebodyElse", "Somebody").ToString());
-	State->SetPerson(EFootballTeam::Away, {true, Known, Look});
+	State->SetGuest({true, Known, Look});
 	State->Show(FMatchCue::MakeSound(EMatchSound::Style, 0.7, 1.2));
-	Joiner->GetLink()->Drive(GetPlayer(EFootballTeam::Away));
-	UMatchLobbies::Get(this).Advertise(State->GetSettings(), State->GetPerson(EFootballTeam::Home).Name, true);
+	Joiner->GetLink()->Drive(GetPlayer(State->GetSettings().GetGuestSeat()));
+	UMatchLobbies::Get(this).Advertise(State->GetSettings(), State->GetHost().Name, true);
 	UE_LOG(LogJustFootball, Log, TEXT("Somebody has joined the lobby"));
 }
 
@@ -193,12 +194,12 @@ void AFootballMatch::Logout(AController* Exiting)
 	{
 		return;
 	}
-	UE_LOG(LogJustFootball, Log, TEXT("The rival has left"));
+	UE_LOG(LogJustFootball, Log, TEXT("The other player has left"));
 	Visitor = nullptr;
 	State->RivalLeft();
-	State->SetPerson(EFootballTeam::Away, FLobbyPlayer());
+	State->SetGuest(FLobbyPlayer());
 	ReturnToLobby();
-	UMatchLobbies::Get(this).Advertise(State->GetSettings(), State->GetPerson(EFootballTeam::Home).Name, false);
+	UMatchLobbies::Get(this).Advertise(State->GetSettings(), State->GetHost().Name, false);
 }
 
 bool AFootballMatch::CanStart() const
@@ -218,23 +219,53 @@ void AFootballMatch::ReturnToLobby()
 {
 	if (bOnline && !State->IsInLobby())
 	{
-		for (const EFootballTeam Team : {EFootballTeam::Home, EFootballTeam::Away})
-		{
-			FLobbyPlayer Person = State->GetPerson(Team);
-			Person.bAgain = false;
-			State->SetPerson(Team, Person);
-		}
+		ForgetRematch();
+		DismissAI();
 		ChooseVenue();
 		State->SetPlaying(false);
 	}
 }
 
-void AFootballMatch::GiveToAI(AFootballer* Self, AFootballer* Rival, int32 Seed)
+void AFootballMatch::ForgetRematch()
 {
-	AFootballAIController* Brain = GetWorld()->SpawnActor<AFootballAIController>();
-	Brain->Setup(Self, Rival, GetBall(), Seed);
-	Brain->Possess(Self);
-	Brains.Add(Brain);
+	FLobbyPlayer Host = State->GetHost();
+	FLobbyPlayer Guest = State->GetGuest();
+	Host.bAgain = false;
+	Guest.bAgain = false;
+	State->SetHost(Host);
+	State->SetGuest(Guest);
+}
+
+bool AFootballMatch::IsPerson(const AFootballer& Player) const
+{
+	const bool bHost = Player.GetSeat() == 0 && !bAutoplay && Cast<AFootballPlayerController>(GetWorld()->GetFirstPlayerController());
+	return bHost || (Visitor && Player.GetSeat() == State->GetSettings().GetGuestSeat());
+}
+
+void AFootballMatch::DismissAI()
+{
+	for (AFootballAIController* Brain : Brains)
+	{
+		Brain->UnPossess();
+		Brain->Destroy();
+	}
+	Brains.Reset();
+}
+
+void AFootballMatch::Staff()
+{
+	DismissAI();
+	for (AFootballer* Player : GetPlayers())
+	{
+		if (!IsPerson(*Player))
+		{
+			AFootballAIController* Brain = GetWorld()->SpawnActor<AFootballAIController>();
+			Brain->Setup(Player, GetBall(), FMath::Rand());
+			Brain->Possess(Player);
+			Brains.Add(Brain);
+			Player->SetEasy(false);
+		}
+	}
 }
 
 void AFootballMatch::Tick(float DeltaTime)
@@ -286,13 +317,33 @@ void AFootballMatch::HelpThumbs()
 	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
 	const AFootballPlayerController* Human = Cast<AFootballPlayerController>(GetWorld()->GetFirstPlayerController());
 	const bool bThumbs = !bAutoplay && Human && Human->IsUsingTouchscreen();
-	AFootballer* Home = GetPlayer(EFootballTeam::Home);
-	Home->SetEasy(bThumbs);
+	AFootballer* Me = GetPlayer(0);
+	Me->SetEasy(bThumbs);
 	for (AFootballAIController* Brain : Brains)
 	{
-		Brain->SetSkill(bThumbs ? Settings.Easy.Rival : Settings.Opponent);
+		// Gentle when everybody it is up against has only their thumbs.
+		bool bUpAgainst = false;
+		bool bAllThumbs = true;
+		const auto Ask = [&](bool bMates)
+		{
+			for (const AFootballer* Player : GetPlayers())
+			{
+				if (IsPerson(*Player) && (Player->GetTeam() == Brain->GetFootballer()->GetTeam()) == bMates)
+				{
+					bUpAgainst |= !bMates;
+					bAllThumbs &= Player->IsEasy();
+				}
+			}
+		};
+		Ask(false);
+		if (!bUpAgainst)
+		{
+			// Only computers on the other side, so what matters is who it is playing with.
+			Ask(true);
+		}
+		Brain->SetSkill(!bAllThumbs || bAutoplay ? Settings.Opponent : bUpAgainst ? Settings.Easy.Rival : Settings.Easy.Mate);
 	}
-	if (bThumbs && GetRules().GetPhase() == EMatchPhase::Playing && Human->GetThumbPlay().IsSmashing() && Home->IsAirborne())
+	if (bThumbs && GetRules().GetPhase() == EMatchPhase::Playing && Human->GetThumbPlay().IsSmashing() && Me->IsAirborne())
 	{
 		State->SlowTime(Settings.Easy.SmashSlowdown, Moment);
 	}
@@ -312,7 +363,12 @@ void AFootballMatch::TickPowerUps(double DeltaTime)
 		}
 		else
 		{
-			PowerUps.Tick(DeltaTime, Settings.PowerUps, Settings.Arena, {GetPlayer(EFootballTeam::Home)->GetFeet(), GetPlayer(EFootballTeam::Away)->GetFeet()});
+			TArray<FVector, TInlineAllocator<4>> Feet;
+			for (const AFootballer* Player : GetPlayers())
+			{
+				Feet.Add(Player->GetFeet());
+			}
+			PowerUps.Tick(DeltaTime, Settings.PowerUps, State->GetArena(), Feet);
 		}
 		TakePowerUps();
 	}
@@ -335,9 +391,9 @@ void AFootballMatch::TakePowerUps()
 		const FVector Bubble = Drop.Location + FVector(0.0, 0.0, APowerUpPickup::FloatHeight);
 
 		// Run into it, or knock the ball into it.
-		TOptional<EFootballTeam> Taker;
+		const AFootballer* Taker = nullptr;
 		double Nearest = TNumericLimits<double>::Max();
-		for (const AFootballer* Player : {GetPlayer(EFootballTeam::Home), GetPlayer(EFootballTeam::Away)})
+		for (const AFootballer* Player : GetPlayers())
 		{
 			const FBallBody Body = Player->GetBallBody();
 			const double Gap = FVector::Dist2D(Body.Feet, Drop.Location);
@@ -345,22 +401,22 @@ void AFootballMatch::TakePowerUps()
 			if (bLevel && Gap < Nearest && Gap < Tuning.TakeRadius + Body.Radius - UJustFootballSettings::Get().Footballer.BodyRadius)
 			{
 				Nearest = Gap;
-				Taker = Player->GetTeam();
+				Taker = Player;
 			}
 		}
-		if (!Taker.IsSet() && Ball->GetLastToucher() && FVector::Dist(Ball->GetState().Position, Bubble) < BubbleRadius + Ball->GetTuning().Radius)
+		if (!Taker && Ball->GetLastToucher() && FVector::Dist(Ball->GetState().Position, Bubble) < BubbleRadius + Ball->GetTuning().Radius)
 		{
-			Taker = Ball->GetLastToucher()->GetTeam();
+			Taker = Ball->GetLastToucher();
 		}
-		if (!Taker.IsSet() || !State->PowerUps.Take(Drop.Id, *Taker, Tuning))
+		if (!Taker || !State->PowerUps.Take(Drop.Id, Taker->GetSeat(), Tuning))
 		{
 			continue;
 		}
 
 		constexpr double TakeSlowScale = 0.3;
 		constexpr double TakeSlowTime = 0.18;
-		UE_LOG(LogJustFootball, Log, TEXT("%.1fs %s took %s"), GetRules().GetPhaseTime(), *UEnum::GetValueAsString(*Taker), *UEnum::GetValueAsString(Drop.Kind));
-		State->Show(FMatchCue::MakeNotice(Drop.Kind, *Taker));
+		UE_LOG(LogJustFootball, Log, TEXT("%.1fs %d %s took %s"), GetRules().GetPhaseTime(), Taker->GetSeat(), *UEnum::GetValueAsString(Taker->GetTeam()), *UEnum::GetValueAsString(Drop.Kind));
+		State->Show(FMatchCue::MakeNotice(Drop.Kind, Taker->GetSeat()));
 		State->Show(FMatchCue::MakeBurst(Bubble, FootballLook::PowerUpColour(Drop.Kind)));
 		State->SlowTime(TakeSlowScale, TakeSlowTime);
 		State->Show(FMatchCue::MakeShake(0.6));
@@ -386,7 +442,7 @@ void AFootballMatch::Rematch()
 	}
 }
 
-void AFootballMatch::AskForRematch(EFootballTeam By)
+void AFootballMatch::AskForRematch(bool bByHost)
 {
 	if (!bOnline)
 	{
@@ -397,17 +453,12 @@ void AFootballMatch::AskForRematch(EFootballTeam By)
 	{
 		return;
 	}
-	const auto SetAgain = [this](EFootballTeam Team, bool bAgain)
+	FLobbyPlayer Person = bByHost ? State->GetHost() : State->GetGuest();
+	Person.bAgain = true;
+	bByHost ? State->SetHost(Person) : State->SetGuest(Person);
+	if (State->GetHost().bAgain && State->GetGuest().bAgain)
 	{
-		FLobbyPlayer Person = State->GetPerson(Team);
-		Person.bAgain = bAgain;
-		State->SetPerson(Team, Person);
-	};
-	SetAgain(By, true);
-	if (State->GetPerson(EFootballTeam::Home).bAgain && State->GetPerson(EFootballTeam::Away).bAgain)
-	{
-		SetAgain(EFootballTeam::Home, false);
-		SetAgain(EFootballTeam::Away, false);
+		ForgetRematch();
 		Rematch();
 	}
 }
@@ -444,7 +495,7 @@ void AFootballMatch::AddStyle(EFootballTeam Team, TConstArrayView<EStyleMove> Mo
 void AFootballMatch::OnBallTouched(const FBallTouch& Touch)
 {
 	const FBallState& Ball = GetBall()->GetState();
-	UE_LOG(LogJustFootball, Verbose, TEXT("%.2fs %s %s, ball at %s moving %s"), GetRules().GetPhaseTime(),
+	UE_LOG(LogJustFootball, Verbose, TEXT("%.2fs %d %s %s, ball at %s moving %s"), GetRules().GetPhaseTime(), Touch.Player->GetSeat(),
 		*UEnum::GetValueAsString(Touch.Player->GetTeam()), *UEnum::GetValueAsString(Touch.Kind),
 		*Ball.Position.ToCompactString(), *Ball.Velocity.ToCompactString());
 
@@ -469,7 +520,7 @@ void AFootballMatch::OnBallTouched(const FBallTouch& Touch)
 	}
 
 	// The joiner has already heard their own.
-	State->PlayKick(Touch, Team != State->GetMyTeam());
+	State->PlayKick(Touch, Visitor && Touch.Player->GetSeat() == State->GetSettings().GetGuestSeat());
 	if (Ball.bOnFire)
 	{
 		State->Show(FMatchCue::MakeBurst(Ball.Position, FootballLook::PowerUpColour(EPowerUp::Fireball), 0.6));

@@ -229,12 +229,12 @@ void AMainMenuController::PlayerTick(float DeltaTime)
 	}
 }
 
-void AMainMenuController::PlayMatch()
+void AMainMenuController::PlayMatch(EMatchMode Mode)
 {
 	// Gives the keyboard back to the game. The match sets up the mouse for itself.
 	SetInputMode(FInputModeGameOnly());
 
-	const FString Match = FString::Printf(TEXT("game=%s%s"), *AFootballMatch::StaticClass()->GetPathName(), bThumbs ? TEXT("?Touch") : TEXT(""));
+	const FString Match = FString::Printf(TEXT("game=%s?Mode=%s%s"), *AFootballMatch::StaticClass()->GetPathName(), *Football::ModeName(Mode).ToString(), bThumbs ? TEXT("?Touch") : TEXT(""));
 	UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/Arena1v1"), true, Match);
 }
 

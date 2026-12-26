@@ -3,7 +3,6 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Core/FootballLook.h"
-#include "Core/JustFootballSettings.h"
 #include "Effects/PowerUpEffects.h"
 #include "Effects/PowerUpPickup.h"
 #include "Engine/World.h"
@@ -12,6 +11,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Locker/LockerSave.h"
 #include "Match/FootballArena.h"
+#include "Match/Formation.h"
 #include "Misc/App.h"
 #include "Net/UnrealNetwork.h"
 #include "Online/MatchSnapshot.h"
@@ -34,6 +34,9 @@ namespace
 	constexpr float LobbyFieldOfView = 50.f;
 	const FVector LobbyPlayerAt(440.0, 172.0, 0.0);
 	constexpr double LobbyTurnedIn = 24.0;
+
+	/** Behind the camera, for the computer's players. */
+	const FVector LobbyWingsAt(-900.0, 300.0, 0.0);
 
 	/** Blank if the code is not one this version of the game can read. */
 	FAppearance LookOf(const FLobbyPlayer& Person, EFootballTeam Team)
@@ -78,16 +81,9 @@ void AMatchState::SetUp()
 	PowerUps = FPowerUps(FMath::Rand());
 
 	Ball = GetWorld()->SpawnActor<AMatchBall>();
-	Home = SpawnPlayer(EFootballTeam::Home);
-	Away = SpawnPlayer(EFootballTeam::Away);
-	Home->SetRival(Away);
-	Away->SetRival(Home);
 	Ball->OnBounced.AddUObject(this, &AMatchState::OnBallBounced);
-	Home->OnSkill.AddUObject(this, &AMatchState::OnSkill);
-	Away->OnSkill.AddUObject(this, &AMatchState::OnSkill);
-
-	Effects = GetWorld()->SpawnActor<APowerUpEffects>();
-	Effects->Watch(this);
+	Assemble();
+	ShowPlace();
 
 	if (IsOnline())
 	{
@@ -97,30 +93,65 @@ void AMatchState::SetUp()
 	}
 	if (GetNetMode() == NM_Client)
 	{
-		Home->BecomePuppet();
 		Ball->OnTouched.AddUObject(this, &AMatchState::OnOwnTouch);
 	}
 }
 
-AFootballer* AMatchState::SpawnPlayer(EFootballTeam Team)
+void AMatchState::Assemble()
 {
+	Ball->SetArena(GetArena());
+	const int32 Count = Football::SeatCount(GetMode());
+	if (Players.Num() != Count)
+	{
+		while (Players.Num() > Count)
+		{
+			AFootballer* Gone = Players.Pop();
+			Ball->RemovePlayer(Gone);
+			Gone->Destroy();
+		}
+		while (Players.Num() < Count)
+		{
+			Players.Add(SpawnPlayer(Players.Num()));
+			OnArrival.Broadcast(Players.Last());
+		}
+
+		// They dress whoever was here when they arrived.
+		if (Effects)
+		{
+			Effects->Destroy();
+		}
+		Effects = GetWorld()->SpawnActor<APowerUpEffects>();
+		Effects->Watch(this);
+	}
+	if (GetNetMode() == NM_Client)
+	{
+		for (AFootballer* Player : Players)
+		{
+			Player->SetPuppet(Player->GetSeat() != GetMySeat());
+		}
+	}
+}
+
+AFootballer* AMatchState::SpawnPlayer(int32 Seat)
+{
+	constexpr double Apart = 200.0;
+
 	FActorSpawnParameters Parameters;
 	Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	const FVector Start(-Football::AttackSign(Team) * 600.0, 0.0, 100.0);
+	const EFootballTeam Team = Football::TeamOf(Seat);
+	const FVector Start(-Football::AttackSign(Team) * 600.0, Seat / 2 * Apart, 100.0);
 
 	AFootballer* Player = GetWorld()->SpawnActor<AFootballer>(Start, FRotator::ZeroRotator, Parameters);
-	Player->Setup(Team, Ball, Looks::Default(Team));
+	Player->Setup(Seat, Ball, Looks::Default(Team));
+	Player->OnSkill.AddUObject(this, &AMatchState::OnSkill);
 	Ball->AddPlayer(Player);
 	return Player;
 }
 
-void AMatchState::Dress(EFootballTeam Team, const FAppearance& Look)
+const FLobbyPlayer* AMatchState::GetOtherIn(int32 Seat) const
 {
-	UFootballerAvatar* Avatar = GetPlayer(Team)->GetAvatar();
-	if (!(Avatar->GetWorn() == Look))
-	{
-		Avatar->Wear(Look);
-	}
+	const bool bPersons = Seat == 0 || Seat == Settings.GetGuestSeat();
+	return IsOnline() && bPersons && Seat != GetMySeat() ? &GetOther() : nullptr;
 }
 
 void AMatchState::LoadSounds()
@@ -142,10 +173,7 @@ void AMatchState::LoadSounds()
 FMatchTuning AMatchState::GetTuning() const
 {
 	FMatchTuning Tuning = UJustFootballSettings::Get().Match;
-	if (IsOnline())
-	{
-		Tuning.BestOf = Settings.BestOf;
-	}
+	Tuning.BestOf = IsOnline() ? Settings.BestOf : UJustFootballSettings::Get().GetBestOf(GetMode());
 	return Tuning;
 }
 
@@ -173,8 +201,10 @@ void AMatchState::Tick(float DeltaTime)
 	{
 		Notice.Reset();
 	}
-	Home->SetStyleChain(Style.ValueFor(EFootballTeam::Home));
-	Away->SetStyleChain(Style.ValueFor(EFootballTeam::Away));
+	for (AFootballer* Player : Players)
+	{
+		Player->SetStyleChain(Style.ValueFor(Player->GetTeam()));
+	}
 
 	for (FMatchPopup& Popup : Popups)
 	{
@@ -192,8 +222,17 @@ void AMatchState::EnterPhase()
 	const bool bOnlyHere = true;
 	const auto Celebrate = [this](EFootballTeam Winner)
 	{
-		GetPlayer(Winner)->Celebrate(true);
-		GetPlayer(Football::Opponent(Winner))->Celebrate(false);
+		for (AFootballer* Player : Players)
+		{
+			Player->Celebrate(Player->GetTeam() == Winner);
+		}
+	};
+	const auto Freeze = [this](bool bFrozen)
+	{
+		for (AFootballer* Player : Players)
+		{
+			Player->SetFrozen(bFrozen);
+		}
 	};
 
 	switch (Rules.GetPhase())
@@ -210,8 +249,7 @@ void AMatchState::EnterPhase()
 		break;
 
 	case EMatchPhase::Playing:
-		Home->SetFrozen(false);
-		Away->SetFrozen(false);
+		Freeze(false);
 		Headline = LOCTEXT("Play", "PLAY!");
 		HeadlineColour = FootballLook::GoldColour;
 		Show(FMatchCue::MakeSound(EMatchSound::Whistle, 0.6), bOnlyHere);
@@ -225,8 +263,7 @@ void AMatchState::EnterPhase()
 		HeadlineColour = FootballLook::TeamColour(Scorer);
 		SlowTime(GoalSlowScale, GoalSlowTime);
 		Show(FMatchCue::MakeSound(EMatchSound::Goal), bOnlyHere);
-		Home->SetFrozen(true);
-		Away->SetFrozen(true);
+		Freeze(true);
 		Celebrate(Scorer);
 
 		// Paid as the last goal goes in, so that leaving before the end of the celebrations costs nothing.
@@ -295,23 +332,18 @@ void AMatchState::PayUp(EMatchEnd End)
 
 void AMatchState::SetUpKickoff()
 {
-	constexpr double BallOffset = 250.0;
-	constexpr double RunUp = 150.0;
-	constexpr double RivalDepth = 950.0;
-
 	const EFootballTeam Taker = Rules.GetKickoffTeam();
 	Style.Reset();
 	PowerUps.Clear();
 	Notice.Reset();
 	ApplyPowerUps();
-	Ball->PlaceAt(FVector(-Football::AttackSign(Taker) * BallOffset, 0.0, 0.0));
+	Ball->PlaceAt(Formation::BallSpot(Taker));
 
-	for (AFootballer* Player : {Home.Get(), Away.Get()})
+	for (AFootballer* Player : Players)
 	{
 		const double Sign = Football::AttackSign(Player->GetTeam());
-		const double Depth = Player->GetTeam() == Taker ? BallOffset + RunUp : RivalDepth;
 		Player->LookAt({});
-		Player->ResetAt(FVector(-Sign * Depth, 0.0, 0.0), FRotator(0.0, Sign > 0.0 ? 0.0 : 180.0, 0.0));
+		Player->ResetAt(Formation::KickoffSpot(Player->GetSeat(), GetMode(), Taker, GetArena()), FRotator(0.0, Sign > 0.0 ? 0.0 : 180.0, 0.0));
 		Player->SetFrozen(true);
 	}
 }
@@ -319,8 +351,10 @@ void AMatchState::SetUpKickoff()
 void AMatchState::ApplyPowerUps()
 {
 	const FPowerUpTuning& Tuning = UJustFootballSettings::Get().PowerUps;
-	Home->SetPowers(PowerUps.PowersOf(EFootballTeam::Home, Tuning));
-	Away->SetPowers(PowerUps.PowersOf(EFootballTeam::Away, Tuning));
+	for (AFootballer* Player : Players)
+	{
+		Player->SetPowers(PowerUps.PowersOf(Player->GetSeat(), Tuning));
+	}
 	Ball->SetPowers(PowerUps.PowersOfBall(Tuning));
 	ShowPickups();
 }
@@ -393,7 +427,7 @@ void AMatchState::Show(const FMatchCue& Cue, bool bOnlyHere)
 	}
 
 	case EMatchCue::Notice:
-		Notice = FPowerUpNotice{Cue.PowerUp, Cue.Team};
+		Notice = FPowerUpNotice{Cue.PowerUp, Cue.Seat};
 		break;
 	}
 
@@ -483,12 +517,30 @@ void AMatchState::SetPlaying(bool bInPlaying)
 	{
 		ShowLobby();
 	}
+	DressPeople();
 }
 
 void AMatchState::SetSettings(const FLobbySettings& NewSettings)
 {
+	const FLobbySettings Before = Settings;
 	Settings = NewSettings;
 	ForceNetUpdate();
+	OnRep_Settings(Before);
+}
+
+void AMatchState::OnRep_Settings(const FLobbySettings& Before)
+{
+	if (!Ball || (Before.Mode == Settings.Mode && Before.bTogether == Settings.bTogether))
+	{
+		return;
+	}
+	Assemble();
+	ShowPlace();
+	if (IsInLobby())
+	{
+		StandInLobby();
+	}
+	DressPeople();
 }
 
 void AMatchState::SetVenue(EVenue NewVenue)
@@ -500,15 +552,20 @@ void AMatchState::SetVenue(EVenue NewVenue)
 
 void AMatchState::OnRep_Venue()
 {
-	for (TActorIterator<AFootballArena> Arena(GetWorld()); Arena; ++Arena)
+	ShowPlace();
+}
+
+void AMatchState::ShowPlace()
+{
+	for (TActorIterator<AFootballArena> Place(GetWorld()); Place; ++Place)
 	{
-		Arena->Show(Venue);
+		Place->Show(Venue, GetArena());
 	}
 }
 
-void AMatchState::SetPerson(EFootballTeam Team, const FLobbyPlayer& Person)
+void AMatchState::SetPerson(int32 Index, const FLobbyPlayer& Person)
 {
-	People[Football::TeamIndex(Team)] = Person;
+	People[Index] = Person;
 	ForceNetUpdate();
 	DressPeople();
 }
@@ -520,6 +577,7 @@ void AMatchState::OnRep_Playing()
 		RivalLeft();
 		ShowLobby();
 	}
+	DressPeople();
 }
 
 void AMatchState::OnRep_People()
@@ -529,15 +587,34 @@ void AMatchState::OnRep_People()
 
 void AMatchState::DressPeople()
 {
-	if (!Ball || !IsOnline())
+	if (!Ball)
 	{
 		return;
 	}
-	const FAppearance HomeLook = LookOf(GetPerson(EFootballTeam::Home), EFootballTeam::Home);
-	const FAppearance AwayLook = LookOf(GetPerson(EFootballTeam::Away), EFootballTeam::Away);
-	Dress(EFootballTeam::Home, HomeLook);
-	Dress(EFootballTeam::Away, Looks::InAwayKit(AwayLook, HomeLook));
-	Away->SetActorHiddenInGame(!GetPerson(EFootballTeam::Away).bHere);
+	const FAppearance Host = IsOnline() ? LookOf(GetHost(), EFootballTeam::Home) : ULockerSave::Load()->Worn;
+	const auto LookFor = [this, &Host](int32 Seat)
+	{
+		const bool bGuest = IsOnline() && Seat == Settings.GetGuestSeat();
+		const FAppearance Guest = LookOf(GetGuest(), EFootballTeam::Away);
+		if (HasTeams())
+		{
+			return Looks::InTeamKit(Seat == 0 ? Host : bGuest ? Guest : Looks::OfComputer(Seat), Football::TeamOf(Seat));
+		}
+		return Seat == 0 ? Host : bGuest ? Looks::InAwayKit(Guest, Host) : Looks::RivalOf(Host);
+	};
+	for (AFootballer* Player : Players)
+	{
+		const int32 Seat = Player->GetSeat();
+		const FAppearance Look = LookFor(Seat);
+		if (!(Player->GetAvatar()->GetWorn() == Look))
+		{
+			Player->GetAvatar()->Wear(Look);
+		}
+
+		// The computer's players have nothing to wait in a lobby for.
+		const bool bHere = Seat == 0 || (Seat == Settings.GetGuestSeat() && GetGuest().bHere);
+		Player->SetActorHiddenInGame(IsInLobby() && !bHere);
+	}
 }
 
 void AMatchState::ShowLobby()
@@ -554,17 +631,23 @@ void AMatchState::ShowLobby()
 	SlowTimeLeft = 0.0;
 	UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
 	ApplyPowerUps();
+	StandInLobby();
+	DressPeople();
+}
 
-	for (AFootballer* Player : {Home.Get(), Away.Get()})
+void AMatchState::StandInLobby()
+{
+	for (AFootballer* Player : Players)
 	{
-		const double Side = Player == Home ? -1.0 : 1.0;
+		const int32 Seat = Player->GetSeat();
+		const bool bPerson = Seat == 0 || Seat == Settings.GetGuestSeat();
+		const double Side = Seat == 0 || (!bPerson && Seat % 2 == 0) ? -1.0 : 1.0;
 		Player->LookAt(LobbyCameraAt);
 		Player->SetIntent(FFootballerIntent());
-		Player->ResetAt(LobbyPlayerAt * FVector(1.0, Side, 1.0), FRotator(0.0, 180.0 + LobbyTurnedIn * Side, 0.0));
+		Player->ResetAt((bPerson ? LobbyPlayerAt : LobbyWingsAt + FVector(0.0, Seat * 100.0, 0.0)) * FVector(1.0, Side, 1.0), FRotator(0.0, 180.0 + LobbyTurnedIn * Side, 0.0));
 		Player->SetFrozen(true);
 	}
 	Ball->PlaceAt(LobbyPlayerAt * FVector(1.0, -1.0, 0.0) + FVector(-55.0, 48.0, 0.0));
-	DressPeople();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Core/JustFootballSettings.h"
 #include "GameFramework/Actor.h"
 #include "Match/Scenery.h"
 #include "Match/VenueLook.h"
@@ -11,8 +12,8 @@ class UInstancedStaticMeshComponent;
 class UTextureCube;
 
 /**
- * The cage, and wherever it is: pitch, boards, walls, goals and everything around them. Rebuilt from the arena settings.
- * It starts on the rooftop, and Show moves it somewhere else, changing the lights in the map to suit.
+ * The cage, and wherever it is: pitch, boards, walls, goals and everything around them. It starts on the rooftop at the
+ * size for a 1v1. Show moves it somewhere else, changing the lights in the map to suit, and makes room for more players.
  */
 UCLASS()
 class FOOTBALLGAME_API AFootballArena : public AActor
@@ -22,8 +23,9 @@ class FOOTBALLGAME_API AFootballArena : public AActor
 public:
 	AFootballArena();
 
-	void Show(EVenue NewVenue);
+	void Show(EVenue NewVenue, const FArenaTuning& NewArena);
 	EVenue GetVenue() const { return Venue; }
+	const FArenaTuning& GetArena() const { return Arena; }
 
 	virtual void Tick(float DeltaTime) override;
 
@@ -77,6 +79,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UBoxComponent>> Blockers;
 
 	EVenue Venue = EVenue::Rooftop;
+	FArenaTuning Arena;
 
 	/** The lights as they are in the map, from before they were first changed. */
 	TOptional<FVenueLight> MapLight;

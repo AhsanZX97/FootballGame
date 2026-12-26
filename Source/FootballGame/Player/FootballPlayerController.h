@@ -83,7 +83,7 @@ private:
 	void Resume();
 	void GoToMainMenu();
 
-	/** Somebody joining has to find their player once the match has arrived. */
+	/** Somebody joining has to find their player once the match has arrived, and again if the lobby moves them to the other team. */
 	void JoinIn(const AMatchState& Match);
 
 	/** Shows the lobby for as long as the match is in it. */
@@ -143,6 +143,10 @@ private:
 	double TouchscreenScale = 1.0;
 
 	FSkillKeys SkillKeys;
+
+	/** The right mouse button passes or tackles, whichever made sense when it was pressed. */
+	bool bRightWasHeld = false;
+	bool bRightPasses = false;
 
 	/** Double-tapping a direction sprints until it is released. */
 	bool bDashing = false;

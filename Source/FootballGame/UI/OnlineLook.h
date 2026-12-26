@@ -12,7 +12,7 @@ class STextBlock;
 struct FOnlineSizes
 {
 	float VersusWidth = 1120.f;
-	float LobbyWidth = 760.f;
+	float LobbyWidth = 840.f;
 	float NameColumn = 400.f;
 	float ListHeight = 292.f;
 	float EntryHeight = 82.f;
@@ -41,7 +41,7 @@ namespace OnlineLook
 	TSharedRef<STextBlock> Words(const TAttribute<FText>& Text, int32 Size, const FLinearColor& Tint = StickerLook::Ink);
 
 	/** Something somebody has called themselves or their lobby, which is cut short if there is no room. */
-	TSharedRef<STextBlock> Name(const TAttribute<FText>& Text, int32 Size, const FLinearColor& Tint = StickerLook::Ink);
+	TSharedRef<STextBlock> Name(const TAttribute<FText>& Text, int32 Size, const TAttribute<FSlateColor>& Tint = FSlateColor(StickerLook::Ink));
 
 	/** Fainter, and as many lines as it takes. */
 	TSharedRef<STextBlock> Note(const TAttribute<FText>& Text, int32 Size, float Width, ETextJustify::Type Align = ETextJustify::Left);

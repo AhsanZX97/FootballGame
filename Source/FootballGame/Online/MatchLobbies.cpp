@@ -30,6 +30,7 @@ namespace
 	const FName NameKey(TEXT("JF_NAME"));
 	const FName HostKey(TEXT("JF_HOST"));
 	const FName BestOfKey(TEXT("JF_BESTOF"));
+	const FName ModeKey(TEXT("JF_MODE"));
 	const FName PowerUpsKey(TEXT("JF_POWERUPS"));
 	const FName LockedKey(TEXT("JF_LOCKED"));
 	const FName FullKey(TEXT("JF_FULL"));
@@ -79,6 +80,7 @@ namespace
 		Say(NameKey, Lobby.Name);
 		Say(HostKey, HostName);
 		Say(BestOfKey, Lobby.BestOf);
+		Say(ModeKey, static_cast<int32>(Lobby.Mode));
 		Say(PowerUpsKey, Lobby.bPowerUps);
 		Say(LockedKey, Lobby.bLocked);
 		Say(FullKey, bFull);
@@ -241,6 +243,9 @@ void UMatchLobbies::OnSearched(bool bWorked)
 		}
 		Said.Get(HostKey, Lobby.Host);
 		Said.Get(BestOfKey, Lobby.Settings.BestOf);
+		int32 Mode = 0;
+		Said.Get(ModeKey, Mode);
+		Lobby.Settings.Mode = static_cast<EMatchMode>(Mode);
 		Said.Get(PowerUpsKey, Lobby.Settings.bPowerUps);
 		Said.Get(LockedKey, Lobby.Settings.bLocked);
 

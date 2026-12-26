@@ -243,6 +243,39 @@ FAppearance Looks::InAwayKit(const FAppearance& Look, const FAppearance& Other)
 	return Rival;
 }
 
+FAppearance Looks::InTeamKit(const FAppearance& Look, EFootballTeam Team)
+{
+	constexpr float Shade = 0.62f;
+	const FColor White(245, 245, 248);
+	const FColor Dark(40, 40, 48);
+
+	/** Deeper than the colours on the screen's signs, which the sun would turn pale blue and orange. */
+	const FLinearColor Shirt = Team == EFootballTeam::Home ? FLinearColor(0.015f, 0.15f, 0.82f) : FLinearColor(0.70f, 0.010f, 0.018f);
+
+	FAppearance Dressed = Look;
+	Dressed.ShirtColour = Dressed.ShortsStripe = Dressed.SockLeft = Dressed.SockRight = Rgb(Shirt);
+	Dressed.ShirtSecond = Rgb(Shirt * Shade);
+	Dressed.ShirtTrim = Dressed.NumberColour = Dressed.SockTrim = White;
+	Dressed.ShortsColour = Team == EFootballTeam::Home ? White : Dark;
+	return Dressed;
+}
+
+FAppearance Looks::OfComputer(int32 Seat)
+{
+	/** Picked by eye. Each makes a different person. */
+	constexpr int32 People[] = {21, 4, 33, 12};
+
+	const EFootballTeam Team = Football::TeamOf(Seat);
+	if (Seat < 2)
+	{
+		return InTeamKit(Default(Team), Team);
+	}
+	FRandomStream Dice(People[Seat % UE_ARRAY_COUNT(People)]);
+	FAppearance Look = Random(Dice);
+	Look.Number = Team == EFootballTeam::Home ? 7 : 11;
+	return InTeamKit(Look, Team);
+}
+
 FAppearance Looks::Random(FRandomStream& Dice, const FWallet* Wallet)
 {
 	static const FColor Skins[] = {FColor(255, 224, 196), FColor(242, 196, 158), FColor(224, 172, 128), FColor(198, 140, 96), FColor(158, 104, 66), FColor(118, 74, 46), FColor(82, 52, 36)};

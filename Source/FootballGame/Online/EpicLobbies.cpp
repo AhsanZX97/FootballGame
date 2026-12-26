@@ -14,6 +14,7 @@ namespace
 	const char* const NameKey = "NAME";
 	const char* const HostKey = "HOST";
 	const char* const BestOfKey = "BESTOF";
+	const char* const ModeKey = "MODE";
 	const char* const PowerUpsKey = "POWERUPS";
 	const char* const LockedKey = "LOCKED";
 	const char* const FullKey = "FULL";
@@ -223,6 +224,7 @@ void FEpicLobbies::Change()
 		Say(NameKey, Name.Get()),
 		Say(HostKey, Host.Get()),
 		Say(BestOfKey, static_cast<int64>(Notice.Settings.BestOf)),
+		Say(ModeKey, static_cast<int64>(Notice.Settings.Mode)),
 		Say(PowerUpsKey, Notice.Settings.bPowerUps),
 		Say(LockedKey, Notice.Settings.bLocked),
 		Say(FullKey, Notice.bFull),
@@ -382,6 +384,7 @@ void FEpicLobbies::ReadResults(EOS_HLobbySearch Results)
 			FFoundLobby& Lobby = Found.AddDefaulted_GetRef();
 			Lobby.Settings.Name = AskText(Details, NameKey);
 			Lobby.Settings.BestOf = AskNumber(Details, BestOfKey);
+			Lobby.Settings.Mode = static_cast<EMatchMode>(AskNumber(Details, ModeKey));
 			Lobby.Settings.bPowerUps = AskWhether(Details, PowerUpsKey);
 			Lobby.Settings.bLocked = AskWhether(Details, LockedKey);
 

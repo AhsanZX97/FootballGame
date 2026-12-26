@@ -72,6 +72,9 @@ private:
 	void Trick(const FBrainView& View, bool bHeld, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
 	void Jump(bool bHeld, FFootballerIntent& Intent);
 
+	/** The rival most in the way of a shot. */
+	static const FBrainPlayer& FindKeeper(const FBrainView& View);
+
 	/** The corner away from the rival, or wherever in the goal the thumb is pointing. */
 	void Aim(const FBrainView& View, const FThumbReading& Thumbs, const UJustFootballSettings& Settings);
 
@@ -93,6 +96,7 @@ private:
 	bool bSecondWaiting = false;
 	bool bMainWasHeld = false;
 	bool bSecondWasHeld = false;
+	bool bPassWasHeld = false;
 
 	FVector AimAt = FVector::ZeroVector;
 	double Side = 1.0;

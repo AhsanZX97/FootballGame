@@ -2,6 +2,24 @@
 
 #define LOCTEXT_NAMESPACE "JustFootball"
 
+FText Football::ModeName(EMatchMode Mode)
+{
+	return FText::Format(LOCTEXT("ModeName", "{0}v{0}"), PerSide(Mode));
+}
+
+TOptional<EMatchMode> Football::ModeNamed(const FString& Name)
+{
+	for (int32 Index = 0; Index < ModeCount; ++Index)
+	{
+		const EMatchMode Mode = static_cast<EMatchMode>(Index);
+		if (Name == ModeName(Mode).ToString())
+		{
+			return Mode;
+		}
+	}
+	return {};
+}
+
 FText Football::StyleMoveName(EStyleMove Move)
 {
 	switch (Move)
@@ -104,6 +122,28 @@ FText Football::PowerUpBlurb(EPowerUp Kind, bool bGood)
 	case EPowerUp::MoonGravity: return LOCTEXT("MoonAll", "Everybody floats. Jump!");
 	}
 	return FText::GetEmpty();
+}
+
+FText Football::PowerUpTeamBlurb(EPowerUp Kind, int32 Finder, int32 Reader)
+{
+	const bool bOurs = TeamOf(Finder) == TeamOf(Reader);
+	switch (Kind)
+	{
+	case EPowerUp::Giant:
+		return Finder == Reader ? LOCTEXT("GiantTeam", "Huge! Run into your rivals to flatten them") : bOurs ? LOCTEXT("GiantMate", "Your teammate is huge") : LOCTEXT("GiantRivals", "One of them is huge. Do not get stepped on");
+	case EPowerUp::Turbo:
+		return Finder == Reader ? PowerUpBlurb(Kind, true) : bOurs ? LOCTEXT("TurboMate", "Your teammate is flying. Pass it ahead of them") : LOCTEXT("TurboRivals", "Good luck catching that one");
+	case EPowerUp::Fireball:
+		return Finder == Reader ? PowerUpBlurb(Kind, true) : bOurs ? LOCTEXT("FireMate", "Your teammate's shots are on fire. Set them up") : LOCTEXT("FireRivals", "Dive for the burning shots or get blasted");
+	case EPowerUp::Magnet:
+		return Finder == Reader ? PowerUpBlurb(Kind, true) : bOurs ? LOCTEXT("MagnetMate", "The ball goes to your teammate") : LOCTEXT("MagnetRivals", "The ball likes one of them better");
+	case EPowerUp::Freeze:
+		return bOurs ? LOCTEXT("FreezeTeam", "Your rivals and the ball are frozen. Get in close") : LOCTEXT("FreezeRivals", "Your team and the ball are frozen solid");
+	case EPowerUp::Shrink:
+		return bOurs ? LOCTEXT("ShrinkTeam", "Your rivals are tiny. Squash them") : LOCTEXT("ShrinkRivals", "Your team is tiny. Mind the boots");
+	default:
+		return PowerUpBlurb(Kind, bOurs);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

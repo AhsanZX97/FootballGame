@@ -18,6 +18,8 @@ namespace
 		Seen.Stamina = Player.GetStamina();
 		Seen.Size = Player.GetSize();
 		Seen.Speed = Player.GetPowers().Speed;
+		Seen.Seat = Player.GetSeat();
+		Seen.bCalling = Player.IsCalling();
 		return Seen;
 	}
 
@@ -39,19 +41,38 @@ namespace
 	}
 }
 
-FBrainView Football::See(const AFootballer& Self, const AFootballer& Rival, const AMatchBall& Ball)
+FBrainView Football::See(const AFootballer& Self, const AMatchBall& Ball)
 {
 	FBrainView View;
 	View.Team = Self.GetTeam();
 	View.Self = Observe(Self);
-	View.Rival = Observe(Rival);
 	View.Ball = Ball.GetState();
 	View.BallTuning = Ball.GetTuning();
+	View.Arena = Ball.GetArena();
 	View.PowerUp = FindPowerUp(Self);
 	View.Now = Self.GetWorld()->GetTimeSeconds();
 	if (const AFootballer* Toucher = Ball.GetLastToucher())
 	{
 		View.Possession = Toucher->GetTeam();
+	}
+
+	TArray<FBrainPlayer> Rivals;
+	for (const TWeakObjectPtr<AFootballer>& Player : Ball.GetPlayers())
+	{
+		if (Player.IsValid() && Player.Get() != &Self)
+		{
+			(Player->IsMateOf(Self) ? View.Mates : Rivals).Add(Observe(*Player));
+		}
+	}
+
+	// With the ball it is whoever is closing them down that matters most, and without it whoever is nearest to that.
+	const FVector Focus = View.Possession == Self.GetTeam() ? View.Self.Feet : View.Ball.Position;
+	Rivals.Sort([&Focus](const FBrainPlayer& A, const FBrainPlayer& B) { return FVector::DistSquared2D(A.Feet, Focus) < FVector::DistSquared2D(B.Feet, Focus); });
+	if (!Rivals.IsEmpty())
+	{
+		View.Rival = Rivals[0];
+		Rivals.RemoveAt(0);
+		View.OtherRivals = MoveTemp(Rivals);
 	}
 	return View;
 }

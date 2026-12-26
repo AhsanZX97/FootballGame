@@ -110,23 +110,29 @@ int32 FPowerUps::Drop(EPowerUp Kind, const FVector& Location)
 	return LastId;
 }
 
-bool FPowerUps::Take(int32 Id, EFootballTeam By, const FPowerUpTuning& Tuning)
+bool FPowerUps::Take(int32 Id, int32 BySeat, const FPowerUpTuning& Tuning)
 {
 	const int32 Index = Drops.IndexOfByPredicate([Id](const FPowerUpDrop& Waiting) { return Waiting.Id == Id; });
 	if (Index == INDEX_NONE)
 	{
 		return false;
 	}
-	Give(Drops[Index].Kind, By, Tuning);
+	Give(Drops[Index].Kind, BySeat, Tuning);
 	Drops.RemoveAt(Index);
 	return true;
 }
 
-void FPowerUps::Give(EPowerUp Kind, EFootballTeam To, const FPowerUpTuning& Tuning)
+void FPowerUps::Give(EPowerUp Kind, int32 ToSeat, const FPowerUpTuning& Tuning)
 {
-	Active.RemoveAll([Kind, To](const FActivePowerUp& PowerUp) { return PowerUp.Kind == Kind && PowerUp.Owner == To; });
+	// The bad ones get a whole team, and being hit by both of its rivals must not double them up.
+	const auto DoesTheSame = [Kind, ToSeat](const FActivePowerUp& PowerUp)
+	{
+		return PowerUp.Kind == Kind && (PowerUp.Owner == ToSeat
+			|| (Football::PowerUpTarget(Kind) == EPowerUpTarget::Rival && Football::TeamOf(PowerUp.Owner) == Football::TeamOf(ToSeat)));
+	};
+	Active.RemoveAll(DoesTheSame);
 	const double Duration = Tuning.DurationOf(Kind);
-	Active.Add({Kind, To, Duration, Duration});
+	Active.Add({Kind, ToSeat, Duration, Duration});
 }
 
 void FPowerUps::Mirror(const TArray<FPowerUpDrop>& NewDrops, const TArray<FActivePowerUp>& NewActive)
@@ -135,12 +141,12 @@ void FPowerUps::Mirror(const TArray<FPowerUpDrop>& NewDrops, const TArray<FActiv
 	Active = NewActive;
 }
 
-FPlayerPowers FPowerUps::PowersOf(EFootballTeam Team, const FPowerUpTuning& Tuning) const
+FPlayerPowers FPowerUps::PowersOf(int32 Seat, const FPowerUpTuning& Tuning) const
 {
 	FPlayerPowers Powers;
 	for (const FActivePowerUp& PowerUp : Active)
 	{
-		if (!Football::PowerUpActsOn(PowerUp.Kind, PowerUp.Owner, Team))
+		if (!Football::PowerUpActsOn(PowerUp.Kind, PowerUp.Owner, Seat))
 		{
 			continue;
 		}
@@ -223,22 +229,21 @@ FVector FPowerUps::PickSpot(const FPowerUpTuning& Tuning, const FArenaTuning& Ar
 	constexpr double BetweenDrops = 400.0;
 	constexpr double TooClose = 10000.0;
 
-	// The fairest of a few random spots: as near as possible to the same run for both players.
+	// The fairest of a few random spots: as near as possible to the same run for both teams.
 	FVector Best = FVector::ZeroVector;
 	double BestUnfairness = TNumericLimits<double>::Max();
 	for (int32 Try = 0; Try < Tries; ++Try)
 	{
 		const FVector Spot(Arena.HalfLength * LengthShare * Random.FRandRange(-1.0, 1.0), Arena.HalfWidth * WidthShare * Random.FRandRange(-1.0, 1.0), 0.0);
 
-		double Nearest = TNumericLimits<double>::Max();
-		double Furthest = 0.0;
-		for (const FVector& Player : Players)
+		double Runs[] = {TooClose, TooClose};
+		for (int32 Seat = 0; Seat < Players.Num(); ++Seat)
 		{
-			const double Run = FVector::Dist2D(Spot, Player);
-			Nearest = FMath::Min(Nearest, Run);
-			Furthest = FMath::Max(Furthest, Run);
+			double& Run = Runs[Football::TeamIndex(Football::TeamOf(Seat))];
+			Run = FMath::Min(Run, FVector::Dist2D(Spot, Players[Seat]));
 		}
-		double Unfairness = Furthest - Nearest;
+		const double Nearest = FMath::Min(Runs[0], Runs[1]);
+		double Unfairness = FMath::Abs(Runs[0] - Runs[1]);
 		Unfairness += Nearest < Tuning.KeepAway ? TooClose + Tuning.KeepAway - Nearest : 0.0;
 		for (const FPowerUpDrop& Waiting : Drops)
 		{

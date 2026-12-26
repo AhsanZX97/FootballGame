@@ -104,6 +104,7 @@ namespace MainMenuTest
 BEGIN_DEFINE_SPEC(FMainMenuSpec, "JustFootball.MainMenu",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 	int32 Matches = 0;
+	TOptional<EMatchMode> Mode;
 	int32 Humans = 0;
 	int32 Exits = 0;
 	int32 Customizes = 0;
@@ -122,11 +123,12 @@ void FMainMenuSpec::Define()
 	BeforeEach([this]()
 	{
 		Matches = 0;
+		Mode.Reset();
 		Humans = 0;
 		Exits = 0;
 		Customizes = 0;
 		SAssignNew(Menu, SMainMenu)
-			.OnVsComputer_Lambda([this]() { ++Matches; })
+			.OnVsComputer_Lambda([this](EMatchMode Chosen) { ++Matches; Mode = Chosen; })
 			.OnVsHuman_Lambda([this]() { ++Humans; })
 			.OnCustomize_Lambda([this]() { ++Customizes; })
 			.OnExit_Lambda([this]() { ++Exits; });
@@ -162,7 +164,16 @@ void FMainMenuSpec::Define()
 		PressEnterOn(EMainMenuButton::Play);
 		PressEnterOn(EMainMenuButton::VsComputer);
 		TestEqual("matches", Matches, 1);
+		TestTrue("one against one", Mode == EMatchMode::OneVsOne);
 		TestEqual("humans", Humans, 0);
+	});
+
+	It("starts one with a teammate, against two of them", [this]()
+	{
+		PressEnterOn(EMainMenuButton::Play);
+		PressEnterOn(EMainMenuButton::VsComputers);
+		TestEqual("matches", Matches, 1);
+		TestTrue("two against two", Mode == EMatchMode::TwoVsTwo);
 	});
 
 	It("goes looking for a human", [this]()
@@ -219,7 +230,7 @@ void FMainMenuSpec::Define()
 			};
 			TestEqual("buttons", CountButtons(), 2);
 			PressEnterOn(EMainMenuButton::Play);
-			TestEqual("buttons for choosing who to play", CountButtons(), 3);
+			TestEqual("buttons for choosing who to play", CountButtons(), 4);
 		});
 
 		It("goes back before it exits", [this]()
@@ -293,7 +304,9 @@ bool FPlayMenuTest::RunTest(const FString&)
 		const TSharedPtr<SMainMenu> Menu = FindMenu();
 		if (TestTrue("it asks who to play", Menu.IsValid() && Menu->IsChoosingRival()))
 		{
-			TestTrue("the computer is picked to start with", Menu->GetButton(EMainMenuButton::VsComputer)->HasKeyboardFocus());
+			TestTrue("whichever the mouse was left over is picked", Menu->GetButton(EMainMenuButton::VsComputers)->HasKeyboardFocus());
+			Tap(EKeys::Left);
+			TestTrue("left picks the 1v1", Menu->GetButton(EMainMenuButton::VsComputer)->HasKeyboardFocus());
 			Capture(TEXT("menu_rivals"));
 		}
 		return true;
@@ -307,7 +320,7 @@ bool FPlayMenuTest::RunTest(const FString&)
 		}
 		return true;
 	}));
-	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsMatchOn(); }, [this]() { AddError(TEXT("Play vs CPU never started a match")); return true; }, 30.f));
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsMatchOn(); }, [this]() { AddError(TEXT("1v1 vs CPU never started a match")); return true; }, 30.f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
 	{
 		TestFalse("the menu has gone", FindMenu().IsValid());

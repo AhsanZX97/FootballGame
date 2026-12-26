@@ -108,6 +108,14 @@ struct FTouchTuning
 	UPROPERTY(EditAnywhere, Category = "Touch") float FlickFlatTime = 0.8f;
 	UPROPERTY(EditAnywhere, Category = "Touch") float FlickMaxDistance = 900.f;
 
+	/** Pace a pass to a teammate still has when it gets there, how long a chipped one hangs, and the furthest ahead of them it is played. */
+	UPROPERTY(EditAnywhere, Category = "Passing") float MatePassArrival = 780.f;
+	UPROPERTY(EditAnywhere, Category = "Passing") float ChipTime = 0.95f;
+	UPROPERTY(EditAnywhere, Category = "Passing") float MaxLead = 900.f;
+
+	/** A rival this close to the line of a pass would cut it out, so it is chipped over them. */
+	UPROPERTY(EditAnywhere, Category = "Passing") float LaneWidth = 95.f;
+
 	/** A tackle knocks the ball loose this far and no further, so that it cannot roll all the way into the goal. */
 	UPROPERTY(EditAnywhere, Category = "Touch") float TackleDistance = 250.f;
 
@@ -187,6 +195,9 @@ struct FFootballerTuning
 
 	UPROPERTY(EditAnywhere, Category = "Dribble") float ControlRadius = 125.f;
 	UPROPERTY(EditAnywhere, Category = "Dribble") float ControlMaxRelativeSpeed = 1000.f;
+
+	/** How much faster than that a ball from a teammate can be and still be brought under control. */
+	UPROPERTY(EditAnywhere, Category = "Dribble") float ReceivingScale = 1.7f;
 	UPROPERTY(EditAnywhere, Category = "Dribble") float DribbleDistance = 58.f;
 
 	/** How far to the side of the body the ball is carried. */
@@ -228,6 +239,23 @@ struct FMatchTuning
 	UPROPERTY(EditAnywhere, Category = "Style") float ChainTimeout = 4.f;
 
 	int32 GoalsToWin() const { return BestOf / 2 + 1; }
+};
+
+/** What is different when there are two on each side. The rest is as it is in a 1v1. */
+USTRUCT(BlueprintType)
+struct FTwoVsTwoTuning
+{
+	GENERATED_BODY()
+
+	FTwoVsTwoTuning()
+	{
+		Arena.HalfLength = 1800.f;
+		Arena.HalfWidth = 1080.f;
+	}
+
+	/** The four of them need more room, but not so much that there would be none left to give six. */
+	UPROPERTY(EditAnywhere, Category = "2v2") FArenaTuning Arena;
+	UPROPERTY(EditAnywhere, Category = "2v2", meta = (ClampMin = 1)) int32 BestOf = 5;
 };
 
 /** Coins: what matches pay, and what things in the locker cost. */
@@ -375,6 +403,9 @@ struct FBrainTuning
 
 	/** Seconds it runs the wrong way for before it gets the hang of being dizzy. */
 	UPROPERTY(EditAnywhere, Category = "AI") float DizzyLag = 1.f;
+
+	/** 0..1 chance, each time it thinks about it, of passing to a teammate who is better placed. */
+	UPROPERTY(EditAnywhere, Category = "AI") float Teamwork = 0.45f;
 };
 
 /** On-screen controls. Distances are in 1080p pixels, which on a phone are about 150 to the centimetre. */
@@ -427,12 +458,21 @@ struct FEasyTuning
 		Rival.bGuardsGoal = true;
 		Rival.bClearsWide = true;
 		Rival.DizzyLag = 1.6f;
+
+		// Good enough to be some use, but it should be the player who wins the match.
+		Mate.ReactionTime = 0.25f;
+		Mate.AimError = 230.f;
+		Mate.WindUp = 1.6f;
+		Mate.CarryPace = 0.75f;
 	}
 
 	UPROPERTY(EditAnywhere, Category = "Easy") FChargeTuning StrikeCharge;
 
 	/** Plays in place of Opponent. */
 	UPROPERTY(EditAnywhere, Category = "Easy") FBrainTuning Rival;
+
+	/** The same for a teammate, as a brilliant one beside them against two gentle rivals would win every match. */
+	UPROPERTY(EditAnywhere, Category = "Easy") FBrainTuning Mate;
 
 	/** How much better the ball sticks to the foot, and how much further it can be won or struck from. */
 	UPROPERTY(EditAnywhere, Category = "Easy") float Grip = 1.6f;
@@ -486,6 +526,10 @@ public:
 
 	static const UJustFootballSettings& Get() { return *GetDefault<UJustFootballSettings>(); }
 
+	/** The pitch for a match with this many on each side. While one is being played, ask AMatchBall::GetArena. */
+	const FArenaTuning& GetArena(EMatchMode Mode) const { return Mode == EMatchMode::TwoVsTwo ? TwoVsTwo.Arena : Arena; }
+	int32 GetBestOf(EMatchMode Mode) const { return Mode == EMatchMode::TwoVsTwo ? TwoVsTwo.BestOf : Match.BestOf; }
+
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FArenaTuning Arena;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FBallTuning Ball;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FTouchTuning Touch;
@@ -494,6 +538,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FChargeTuning JumpCharge;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FFootballerTuning Footballer;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FMatchTuning Match;
+	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FTwoVsTwoTuning TwoVsTwo;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FPowerUpTuning PowerUps;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FBrainTuning Opponent;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FTouchscreenTuning Touchscreen;

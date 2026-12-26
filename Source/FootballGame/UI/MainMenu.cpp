@@ -35,13 +35,13 @@ namespace
 		int32 PlayText;
 		int32 SmallText;
 
-		/** The two rivals stand side by side. */
+		/** The choices of who to play stand side by side. */
 		float RivalsWidth;
 		int32 RivalText;
 		int32 CoinsText;
 	};
-	constexpr FButtonSizes ForMouse = {580.f, 132.f, 98.f, 52, 32, 940.f, 38, 28};
-	constexpr FButtonSizes ForThumbs = {680.f, 164.f, 132.f, 64, 44, 1180.f, 48, 36};
+	constexpr FButtonSizes ForMouse = {580.f, 132.f, 98.f, 52, 32, 1420.f, 38, 28};
+	constexpr FButtonSizes ForThumbs = {680.f, 164.f, 132.f, 64, 44, 1780.f, 48, 36};
 
 	const FStickerPaint Gold = {StickerLook::Hex(0xFFDC1A), StickerLook::Hex(0xFFA800), StickerLook::Hex(0xF86800)};
 	const FStickerPaint Blue = {StickerLook::Hex(0x2BA6FF), StickerLook::Hex(0x0A78DC), StickerLook::Hex(0x0A4E9E)};
@@ -162,6 +162,11 @@ TSharedRef<SWidget> SMainMenu::MakeButtons(const FArguments& Args)
 TSharedRef<SWidget> SMainMenu::MakeRivals(const FArguments& Args)
 {
 	const FButtonSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
+	const auto VsComputer = [this, &Args, &Sizes](EMainMenuButton Button, EMatchMode Mode, const FStickerPaint& Paint)
+	{
+		const FText Label = FText::Format(LOCTEXT("VsComputer", "{0} vs CPU"), Football::ModeName(Mode));
+		return Add(Button, Label, Paint, Sizes.RivalText, FSimpleDelegate::CreateLambda([Chosen = Args._OnVsComputer, Mode]() { Chosen.ExecuteIfBound(Mode); }));
+	};
 	return SNew(SBox)
 		.WidthOverride(Sizes.RivalsWidth)
 		[
@@ -173,7 +178,11 @@ TSharedRef<SWidget> SMainMenu::MakeRivals(const FArguments& Args)
 					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot().FillWidth(1.f)
 					[
-						Add(EMainMenuButton::VsComputer, LOCTEXT("VsComputer", "Play vs CPU"), Gold, Sizes.RivalText, Args._OnVsComputer)
+						VsComputer(EMainMenuButton::VsComputer, EMatchMode::OneVsOne, Gold)
+					]
+					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(ButtonGap, 0.f, 0.f, 0.f)
+					[
+						VsComputer(EMainMenuButton::VsComputers, EMatchMode::TwoVsTwo, Green)
 					]
 					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(ButtonGap, 0.f, 0.f, 0.f)
 					[

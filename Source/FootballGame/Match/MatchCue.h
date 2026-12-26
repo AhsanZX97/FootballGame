@@ -36,7 +36,7 @@ enum class EMatchCue : uint8
 	/** Amount is the strength. */
 	Shake,
 
-	/** Team has taken PowerUp. */
+	/** Whoever is in Seat has taken PowerUp. */
 	Notice
 };
 
@@ -51,12 +51,12 @@ struct FMatchCue
 	static FMatchCue MakeBurst(const FVector& Location, const FLinearColor& Colour, double Strength = 1.0);
 	static FMatchCue MakeShockwave(const FVector& Ground, const FLinearColor& Colour, double Radius);
 	static FMatchCue MakeShake(double Strength);
-	static FMatchCue MakeNotice(EPowerUp PowerUp, EFootballTeam Team);
+	static FMatchCue MakeNotice(EPowerUp PowerUp, int32 Seat);
 
 	UPROPERTY() EMatchCue Kind = EMatchCue::Sound;
 	UPROPERTY() EMatchSound Sound = EMatchSound::Kick;
 	UPROPERTY() EPowerUp PowerUp = EPowerUp::Giant;
-	UPROPERTY() EFootballTeam Team = EFootballTeam::Home;
+	UPROPERTY() int32 Seat = 0;
 	UPROPERTY() FText Text;
 	UPROPERTY() FLinearColor Colour = FLinearColor::White;
 	UPROPERTY() FVector_NetQuantize Location;

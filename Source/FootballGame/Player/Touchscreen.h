@@ -10,6 +10,9 @@ enum class EThumbButton : uint8
 	Second,
 	Help,
 	Pause,
+
+	/** Only there with a teammate to pass to. */
+	Pass,
 	Count
 };
 
@@ -29,8 +32,8 @@ struct FThumbReading
 };
 
 /**
- * On-screen controls: a stick that appears under the left thumb, two buttons for the right one, and two
- * out of the way in the corner.
+ * On-screen controls: a stick that appears under the left thumb, two buttons for the right one, or three with a
+ * teammate to pass to, and two out of the way in the corner.
  * Everything is in 1080p pixels from the top left, like the HUD. FThumbPlay decides what the buttons do.
  */
 class FOOTBALLGAME_API FTouchscreen
@@ -47,6 +50,10 @@ public:
 	/** Buttons keep their distance from the right edge, however wide the screen is. */
 	void SetWidth(double InWidth) { Width = InWidth; }
 	double GetWidth() const { return Width; }
+
+	/** Whether there is anybody to pass to. Without, the button for it is not there, and pressing where it would be counts as the big one. */
+	void SetPassing(bool bInPassing) { bPassing = bInPassing; }
+	bool HasPassing() const { return bPassing; }
 
 	/** How much of each side to leave empty, for a phone's camera hole or rounded corners. */
 	void SetSafeArea(double InLeft, double InRight) { SafeLeft = InLeft; SafeRight = InRight; }
@@ -87,6 +94,7 @@ private:
 	double Width = 1920.0;
 	double SafeLeft = 0.0;
 	double SafeRight = 0.0;
+	bool bPassing = false;
 	TMap<int32, FFinger> Fingers;
 	bool bTapped[static_cast<int32>(EThumbButton::Count)] = {};
 };

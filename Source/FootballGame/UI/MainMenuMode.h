@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/FootballTypes.h"
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
@@ -38,7 +39,7 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
-	void PlayMatch();
+	void PlayMatch(EMatchMode Mode);
 	void OpenLocker();
 	void CloseLocker();
 	void OpenVersus();

@@ -27,6 +27,13 @@ struct FTouchContext
 	bool bFire = false;
 };
 
+/** Somebody to pass to. */
+struct FReceiver
+{
+	FVector Feet = FVector::ZeroVector;
+	FVector Velocity = FVector::ZeroVector;
+};
+
 struct FTouchResult
 {
 	ETouchKind Kind = ETouchKind::Pass;
@@ -53,6 +60,16 @@ namespace TouchSolver
 
 	/** The "set": lifts the ball toward the cursor so it can be attacked. */
 	FOOTBALLGAME_API FTouchResult Flick(const FTouchContext& Context, const FTouchTuning& Tuning, const FBallTuning& BallTuning);
+
+	/**
+	 * Plays the ball to a teammate, far enough ahead of them to run on to. It rolls, unless one of the Rivals could cut
+	 * it out: then it is chipped over them. Rivals are where their feet are.
+	 */
+	FOOTBALLGAME_API FTouchResult Pass(const FTouchContext& Context, const FReceiver& To, TConstArrayView<FVector> Rivals,
+		const FTouchTuning& Tuning, const FBallTuning& BallTuning, const FArenaTuning& Arena);
+
+	/** Whether a rival is standing where they could cut out a pass along the ground from one place to another. */
+	FOOTBALLGAME_API bool IsLaneOpen(const FVector& From, const FVector& To, TConstArrayView<FVector> Rivals, const FTouchTuning& Tuning);
 
 	/** Knocks the ball loose toward the cursor. It only rolls a short way, so it still has to be collected. */
 	FOOTBALLGAME_API FTouchResult Tackle(const FTouchContext& Context, const FTouchTuning& Tuning, const FBallTuning& BallTuning);

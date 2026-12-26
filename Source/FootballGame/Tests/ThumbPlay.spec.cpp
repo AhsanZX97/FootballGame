@@ -690,6 +690,49 @@ void FThumbPlaySpec::Define()
 		});
 	});
 
+	Describe("passing", [this]()
+	{
+		const auto WithMate = [this]()
+		{
+			FBrainView View = OnTheBall();
+			View.Arena = Settings().GetArena(EMatchMode::TwoVsTwo);
+			View.Mates.AddDefaulted_GetRef().Feet = FVector(500, 600, 0);
+			View.Mates[0].Seat = 2;
+			View.OtherRivals.AddDefaulted_GetRef().Feet = FVector(900, -300, 0);
+			return View;
+		};
+
+		It("plays it for as long as the button is held, and does nothing in a 1v1", [this, WithMate]()
+		{
+			FThumbPlay Thumbs;
+			TestTrue("passes", Thumbs.Think(WithMate(), Holding(EThumbButton::Pass), FVector2D::ZeroVector, Settings()).bPassHeld);
+			TestFalse("nobody to pass to", Thumbs.Think(OnTheBall(), Holding(EThumbButton::Pass), FVector2D::ZeroVector, Settings()).bPassHeld);
+		});
+
+		It("pulls out of a shot that is being held", [this, WithMate]()
+		{
+			FThumbPlay Thumbs;
+			TestTrue("winding up", Thumbs.Think(WithMate(), Holding(EThumbButton::Main), FVector2D::ZeroVector, Settings()).bStrikeHeld);
+			FThumbReading Both = Holding(EThumbButton::Main);
+			Both.Hold(EThumbButton::Pass);
+			const FFootballerIntent Intent = Thumbs.Think(WithMate(), Both, FVector2D::ZeroVector, Settings());
+			TestTrue("passes", Intent.bPassHeld);
+			TestFalse("no shot", Intent.bStrikeHeld);
+		});
+
+		It("gets out of the way of a teammate who has the ball", [this, WithMate]()
+		{
+			FBrainView View = WithMate();
+			View.Self.Feet = FVector(-400, 500, 0);
+			View.Ball.Position = FVector(-100, 500, 18);
+			View.Mates[0].Feet = FVector(-60, 500, 0);
+			FThumbPlay Thumbs;
+			const FVector2D Way(FVector2D(1.0, 0.18).GetSafeNormal());
+			TestTrue("goes where the thumb says, not to the ball", Thumbs.Think(View, FThumbReading(), Way, Settings()).Move.Equals(Way, 0.001));
+			TestTrue("and gets ready to shoot, not to tackle them", Thumbs.GetMain() == EThumbMove::Shoot);
+		});
+	});
+
 	It("does nothing while they are on the floor, and carries on when they are up", [this]()
 	{
 		FThumbPlay Thumbs;

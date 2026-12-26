@@ -63,7 +63,9 @@ struct FActivePowerUp
 	GENERATED_BODY()
 
 	UPROPERTY() EPowerUp Kind = EPowerUp::Giant;
-	UPROPERTY() EFootballTeam Owner = EFootballTeam::Home;
+
+	/** The seat of whoever took it. */
+	UPROPERTY() int32 Owner = 0;
 	UPROPERTY() double TimeLeft = 0.0;
 	UPROPERTY() double Duration = 1.0;
 };
@@ -79,15 +81,15 @@ struct FOOTBALLGAME_API FPowerUps
 	/** Runs down the powers people have, and the time left to take the ones waiting. */
 	void WearOff(double DeltaTime, const FPowerUpTuning& Tuning);
 
-	/** The same, and brings new ones onto the pitch. For when the ball is in play. Players are where the players are standing. */
+	/** The same, and brings new ones onto the pitch. For when the ball is in play. Players are where everybody is standing, by seat. */
 	void Tick(double DeltaTime, const FPowerUpTuning& Tuning, const FArenaTuning& Arena, TConstArrayView<FVector> Players);
 
 	/** Puts one on the pitch. Returns its id. */
 	int32 Drop(EPowerUp Kind, const FVector& Location);
 
-	/** Gives a waiting power-up to a team. False if it has already gone. */
-	bool Take(int32 Id, EFootballTeam By, const FPowerUpTuning& Tuning);
-	void Give(EPowerUp Kind, EFootballTeam To, const FPowerUpTuning& Tuning);
+	/** Gives a waiting power-up to whoever is in a seat. False if it has already gone. */
+	bool Take(int32 Id, int32 BySeat, const FPowerUpTuning& Tuning);
+	void Give(EPowerUp Kind, int32 ToSeat, const FPowerUpTuning& Tuning);
 
 	/** Copies what is happening in a match that is run on another machine. */
 	void Mirror(const TArray<FPowerUpDrop>& NewDrops, const TArray<FActivePowerUp>& NewActive);
@@ -95,7 +97,7 @@ struct FOOTBALLGAME_API FPowerUps
 	const TArray<FPowerUpDrop>& GetDrops() const { return Drops; }
 	const TArray<FActivePowerUp>& GetActive() const { return Active; }
 
-	FPlayerPowers PowersOf(EFootballTeam Team, const FPowerUpTuning& Tuning) const;
+	FPlayerPowers PowersOf(int32 Seat, const FPowerUpTuning& Tuning) const;
 	FBallPowers PowersOfBall(const FPowerUpTuning& Tuning) const;
 
 private:

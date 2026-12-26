@@ -182,7 +182,7 @@ float SVersus::GetListWidth() const
 
 TSharedRef<SWidget> SVersus::MakeEntry(const FFoundLobby& Lobby, int32 Index)
 {
-	const FText About = FText::Format(LOCTEXT("LobbyAbout", "{0}  -  best of {1}{2}"), FText::FromString(Lobby.Host), Lobby.Settings.BestOf,
+	const FText About = FText::Format(LOCTEXT("LobbyAbout", "{0}  -  {1}, best of {2}{3}"), FText::FromString(Lobby.Host), Football::ModeName(Lobby.Settings.Mode), Lobby.Settings.BestOf,
 		Lobby.Settings.bPowerUps ? LOCTEXT("LobbyPowerUps", ", power-ups") : FText::GetEmpty());
 	const FSimpleDelegate Choose = FSimpleDelegate::CreateSPLambda(this, [this, Lobby]()
 	{
@@ -201,7 +201,7 @@ TSharedRef<SWidget> SVersus::MakeEntry(const FFoundLobby& Lobby, int32 Index)
 				[
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight()[Name(FText::FromString(Lobby.Settings.Name), Sizes->FieldText)]
-					+ SVerticalBox::Slot().AutoHeight()[Name(About, Sizes->SmallText, StickerLook::Ink.CopyWithNewOpacity(0.7f))]
+					+ SVerticalBox::Slot().AutoHeight()[Name(About, Sizes->SmallText, FSlateColor(StickerLook::Ink.CopyWithNewOpacity(0.7f)))]
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[

@@ -32,6 +32,11 @@ private:
 
 	void DrawTrail(const AMatchState& Match);
 	void DrawLanding(const AMatchState& Match);
+	/** Who is on which side, and who is you. Only needed when there are teams. */
+	void DrawTeams(const AMatchState& Match, const AFootballer& Me);
+
+	/** A teammate's name over their head, or at the edge of the screen when they are out of view, and whether they want the ball or would get it. */
+	void DrawMate(const AMatchState& Match, const AFootballer& Me, const AFootballer& Mate);
 	void DrawPlayerAids(const AFootballer& Player, bool bShowAim);
 	void DrawPopups(const AMatchState& Match);
 
@@ -69,6 +74,9 @@ private:
 	/** Size and position are in 1080p pixels and scale with the window. */
 	void Write(const FText& Text, double X, double Y, int32 Size, const FLinearColor& Colour, EAlign Align = EAlign::Left);
 	void Panel(double X, double Y, double Width, double Height, const FLinearColor& Colour);
+
+	/** A solid triangle on the screen, with its point at Tip. */
+	void Pointer(const FVector2D& Tip, double Size, const FLinearColor& Colour);
 	void Picture(const UTexture2D& Texture, double X, double Y, double Size);
 
 	/** Part of a circle lying on the pitch (or facing Normal), from 0 to Fraction of the way round. */

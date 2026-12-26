@@ -14,7 +14,9 @@ struct FPastMoment
 	FVector Player = FVector::ZeroVector;
 	FVector Ball = FVector::ZeroVector;
 	FVector BallVelocity = FVector::ZeroVector;
-	TOptional<EFootballTeam> Toucher;
+
+	/** The seat of whoever touched it last. */
+	int32 Toucher = Football::NoSeat;
 };
 
 /**
@@ -38,9 +40,9 @@ struct FOOTBALLGAME_API FPastMoments
 
 	/**
 	 * Whether the ball was then where the host says it was, give or take a frame. Loosely is for a ball being dribbled.
-	 * Unset is a ball nobody has touched.
+	 * Toucher is a seat.
 	 */
-	bool AgreesOnBall(double Time, const FVector& Position, const FVector& Velocity, TOptional<EFootballTeam> Toucher, bool bLoosely) const;
+	bool AgreesOnBall(double Time, const FVector& Position, const FVector& Velocity, int32 Toucher, bool bLoosely) const;
 
 	void MovePlayer(const FVector& By);
 	void MoveBall(const FVector& By);

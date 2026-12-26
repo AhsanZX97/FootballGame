@@ -136,8 +136,14 @@ void AFootballHUD::DrawHUD()
 	DrawEdgeGlow(*Match);
 	DrawTrail(*Match);
 	DrawLanding(*Match);
-	DrawPowerRings(*Match, Player);
-	DrawPowerRings(*Match, *Match->GetPlayer(Football::Opponent(Match->GetMyTeam())));
+	for (const AFootballer* Each : Match->GetPlayers())
+	{
+		DrawPowerRings(*Match, *Each);
+	}
+	if (Match->HasTeams())
+	{
+		DrawTeams(*Match, Player);
+	}
 	if (Match->GetRules().GetPhase() != EMatchPhase::Finished)
 	{
 		DrawPlayerAids(Player, !bTouch || IsAimed(Controller->GetThumbPlay().GetMain()));
@@ -202,6 +208,74 @@ void AFootballHUD::DrawLanding(const AMatchState& Match)
 	Ring(Spot, Mark + 90.0 * Closing, Fade(FLinearColor::White, 0.45), 2.0);
 }
 
+void AFootballHUD::DrawTeams(const AMatchState& Match, const AFootballer& Me)
+{
+	constexpr double RingSize = 48.0;
+	constexpr double OverHead = 60.0;
+
+	for (const AFootballer* Player : Match.GetPlayers())
+	{
+		if (Player != &Me)
+		{
+			Ring(FVector(Player->GetFeet().X, Player->GetFeet().Y, 2.0), RingSize * Player->GetSize(), Fade(Bright(FootballLook::TeamColour(Player->GetTeam())), 0.5), 2.5);
+		}
+		if (Player->IsMateOf(Me))
+		{
+			DrawMate(Match, Me, *Player);
+		}
+	}
+
+	const FVector Head = Canvas->Project(Me.GetFeet() + FVector(0.0, 0.0, Me.GetBallBody().Height + OverHead * 0.4));
+	if (Head.Z > 0.0 && Match.GetRules().GetPhase() != EMatchPhase::Finished)
+	{
+		Pointer(FVector2D(Head) / Scale, 15.0, FLinearColor::White);
+		if (Me.IsCalling())
+		{
+			Write(LOCTEXT("Calling", "PASS IT!"), Head.X / Scale, Head.Y / Scale - 58.0, 26, FootballLook::GoldColour, EAlign::Centre);
+		}
+	}
+}
+
+void AFootballHUD::DrawMate(const AMatchState& Match, const AFootballer& Me, const AFootballer& Mate)
+{
+	constexpr double OverHead = 45.0;
+	constexpr double SideMargin = 90.0;
+	constexpr double TopMargin = 150.0;
+	constexpr double BottomMargin = 150.0;
+	constexpr int32 NameSize = 20;
+
+	const double Pulse = 0.5 + 0.5 * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 9.0);
+	const FLinearColor Colour = Bright(FootballLook::TeamColour(Mate.GetTeam()));
+	const bool bWouldGetIt = Me.IsDribbling() && Me.FindReceiver() == &Mate;
+	if (bWouldGetIt)
+	{
+		Ring(FVector(Mate.GetFeet().X, Mate.GetFeet().Y, 2.0), (62.0 + 8.0 * Pulse) * Mate.GetSize(), Fade(FLinearColor::White, 0.9), 4.0);
+	}
+
+	const FVector Screen = Canvas->Project(Mate.GetFeet() + FVector(0.0, 0.0, Mate.GetBallBody().Height + OverHead));
+	FVector2D Spot(Screen.X / Scale, Screen.Y / Scale);
+	if (Screen.Z <= 0.0)
+	{
+		// Behind the camera: off the bottom, on whichever side they are.
+		const FVector Offset = Mate.GetFeet() - PlayerOwner->PlayerCameraManager->GetCameraLocation();
+		Spot = FVector2D(Width * 0.5 + FVector::DotProduct(Offset, PlayerOwner->PlayerCameraManager->GetCameraRotation().RotateVector(FVector::RightVector)), DesignHeight);
+	}
+	const FVector2D Held(FMath::Clamp(Spot.X, SafeLeft + SideMargin, Width - SafeRight - SideMargin), FMath::Clamp(Spot.Y, TopMargin, DesignHeight - BottomMargin));
+	const bool bOutOfSight = !Held.Equals(Spot, 1.0);
+
+	const FLobbyPlayer* Person = Match.GetOtherIn(Mate.GetSeat());
+	const FText Name = Person ? FText::FromString(Person->Name) : LOCTEXT("Mate", "MATE");
+	const FText Says = Mate.IsCalling() ? LOCTEXT("Calling", "PASS IT!") : Name;
+	const int32 Size = Mate.IsCalling() ? 28 : NameSize;
+	if (bOutOfSight)
+	{
+		const double Half = FMath::Max(48.0, Says.ToString().Len() * Size * 0.31 + 14.0);
+		Panel(Held.X - Half, Held.Y - 34.0, Half * 2.0, 40.0, PanelColour);
+		Panel(Held.X - Half, Held.Y + 6.0, Half * 2.0, 4.0, Colour);
+	}
+	Write(Says, Held.X, Held.Y - Size * 1.5, Size, Mate.IsCalling() ? FootballLook::GoldColour : Colour, EAlign::Centre);
+}
+
 void AFootballHUD::DrawPlayerAids(const AFootballer& Player, bool bShowAim)
 {
 	const FVector Feet(Player.GetFeet().X, Player.GetFeet().Y, 2.0);
@@ -209,7 +283,7 @@ void AFootballHUD::DrawPlayerAids(const AFootballer& Player, bool bShowAim)
 	Ring(Feet, 48.0 * Player.GetSize(), Fade(Colour, 0.55), 2.5);
 
 	// Aim reticle, lying on whatever surface the cursor is over.
-	const FArenaTuning& Arena = UJustFootballSettings::Get().Arena;
+	const FArenaTuning& Arena = AMatchState::In(this)->GetArena();
 	const FVector Aim = Player.GetIntent().AimPoint;
 	FVector Normal = FVector::UpVector;
 	if (Aim.Z > 1.0)
@@ -322,7 +396,7 @@ void AFootballHUD::DrawPowerRings(const AMatchState& Match, const AFootballer& P
 	double Radius = 60.0 * Player.GetSize();
 	for (const FActivePowerUp& PowerUp : Match.GetPowerUps().GetActive())
 	{
-		if (Football::PowerUpTarget(PowerUp.Kind) == EPowerUpTarget::Everyone || !Football::PowerUpActsOn(PowerUp.Kind, PowerUp.Owner, Player.GetTeam()))
+		if (Football::PowerUpTarget(PowerUp.Kind) == EPowerUpTarget::Everyone || !Football::PowerUpActsOn(PowerUp.Kind, PowerUp.Owner, Player.GetSeat()))
 		{
 			continue;
 		}
@@ -354,10 +428,12 @@ void AFootballHUD::DrawActivePowerUps(const AMatchState& Match)
 		const FLinearColor Colour = FootballLook::PowerUpColour(PowerUp.Kind);
 		const bool bEnding = PowerUp.TimeLeft < WarningTime && FMath::Frac(PowerUp.TimeLeft * 5.0) < 0.4;
 		Panel(Left, Y, BoardWidth, RowHeight - 6.0, PanelColour);
-		Panel(Left, Y, 10.0, RowHeight - 6.0, FootballLook::TeamColour(PowerUp.Owner));
+		Panel(Left, Y, 10.0, RowHeight - 6.0, FootballLook::TeamColour(Football::TeamOf(PowerUp.Owner)));
 		Panel(Left + 10.0, Y, (BoardWidth - 10.0) * PowerUp.TimeLeft / PowerUp.Duration, RowHeight - 6.0, Fade(Colour, bEnding ? 0.2 : 0.6));
 		Write(Football::PowerUpName(PowerUp.Kind).ToUpper(), Left + 26.0, Y + 5.0, 21, FLinearColor::White);
-		Write(PowerUp.Owner == Match.GetMyTeam() ? LOCTEXT("YoursTag", "YOU") : LOCTEXT("TheirsTag", "RIVAL"), Left + BoardWidth - 16.0, Y + 9.0, 15, Muted, EAlign::Right);
+		const FText Tag = PowerUp.Owner == Match.GetMySeat() ? LOCTEXT("YoursTag", "YOU")
+			: Football::TeamOf(PowerUp.Owner) == Match.GetMyTeam() ? LOCTEXT("Mate", "MATE") : LOCTEXT("TheirsTag", "RIVAL");
+		Write(Tag, Left + BoardWidth - 16.0, Y + 9.0, 15, Muted, EAlign::Right);
 		Y += RowHeight;
 	}
 }
@@ -378,24 +454,27 @@ void AFootballHUD::DrawNotice(const AMatchState& Match)
 	{
 		return;
 	}
-	const bool bMine = Notice->By == Match.GetMyTeam();
+	const bool bMine = Notice->By == Match.GetMySeat();
+	const bool bOurs = Football::TeamOf(Notice->By) == Match.GetMyTeam();
 	const FLinearColor Colour = FootballLook::PowerUpColour(Notice->Kind);
 	const double Arrive = FMath::InterpEaseOut(0.0, 1.0, FMath::Clamp(Notice->Age / SlideIn, 0.0, 1.0), 3.0);
 	const double Alpha = Arrive * (1.0 - FMath::Clamp((Notice->Age - FadeFrom) / FadeTime, 0.0, 1.0));
 
 	// Yours comes in from your side, theirs from the other.
-	const double Middle = Width * 0.5 + (1.0 - Arrive) * (bMine ? -500.0 : 500.0);
+	const double Middle = Width * 0.5 + (1.0 - Arrive) * (bOurs ? -500.0 : 500.0);
 	const double Left = Middle - BannerWidth * 0.5;
 	Panel(Left, Top, BannerWidth, BannerHeight, Fade(PanelColour, 0.78 * Alpha));
 	Panel(Left, Top, BannerWidth, 7.0, Fade(Colour, Alpha));
 	Panel(Left, Top + BannerHeight - 7.0, BannerWidth, 7.0, Fade(Colour, Alpha));
 
-	const FText Who = bMine ? LOCTEXT("YouGot", "YOU GOT") : LOCTEXT("RivalGot", "RIVAL GOT");
-	const FLinearColor WhoColour = Bright(FootballLook::TeamColour(Notice->By));
+	const FText Who = bMine ? LOCTEXT("YouGot", "YOU GOT")
+		: bOurs ? LOCTEXT("MateGot", "TEAMMATE GOT") : Match.HasTeams() ? LOCTEXT("RivalsGot", "RIVALS GOT") : LOCTEXT("RivalGot", "RIVAL GOT");
+	const FText Blurb = Match.HasTeams() ? Football::PowerUpTeamBlurb(Notice->Kind, Notice->By, Match.GetMySeat()) : Football::PowerUpBlurb(Notice->Kind, bMine);
+	const FLinearColor WhoColour = Bright(FootballLook::TeamColour(Football::TeamOf(Notice->By)));
 	const int32 NameSize = FMath::RoundToInt32(FMath::Lerp(96.0, 66.0, Arrive));
 	Write(Who, Middle, Top + 14.0, 20, Fade(WhoColour, Alpha), EAlign::Centre);
 	Write(Football::PowerUpName(Notice->Kind).ToUpper(), Middle, Top + 32.0, NameSize, Fade(Bright(Colour), Alpha), EAlign::Centre);
-	Write(Football::PowerUpBlurb(Notice->Kind, bMine), Middle, Top + 116.0, 23, Fade(FLinearColor::White, Alpha), EAlign::Centre);
+	Write(Blurb, Middle, Top + 116.0, 23, Fade(FLinearColor::White, Alpha), EAlign::Centre);
 }
 
 void AFootballHUD::DrawEdgeGlow(const AMatchState& Match)
@@ -408,7 +487,7 @@ void AFootballHUD::DrawEdgeGlow(const AMatchState& Match)
 	const FActivePowerUp* Newest = nullptr;
 	for (const FActivePowerUp& PowerUp : Match.GetPowerUps().GetActive())
 	{
-		if (Football::PowerUpActsOn(PowerUp.Kind, PowerUp.Owner, Match.GetMyTeam()))
+		if (Football::PowerUpActsOn(PowerUp.Kind, PowerUp.Owner, Match.GetMySeat()))
 		{
 			Newest = &PowerUp;
 		}
@@ -439,7 +518,7 @@ void AFootballHUD::DrawScore(const AMatchState& Match)
 {
 	// Top left, because the middle of the screen is where the goal is.
 	const double Left = SafeLeft + 28.0;
-	const double BoardWidth = Match.IsOnline() ? 620.0 : 400.0;
+	const double BoardWidth = Match.IsOnline() && !Match.HasTeams() ? 620.0 : 400.0;
 	const double Middle = Left + BoardWidth * 0.5;
 	const FMatchRules& Rules = Match.GetRules();
 	const EFootballTeam Mine = Match.GetMyTeam();
@@ -448,13 +527,15 @@ void AFootballHUD::DrawScore(const AMatchState& Match)
 	constexpr double Edge = 28.0;
 	constexpr int32 NameSize = 24;
 	const double NameSpace = BoardWidth * 0.5 - Edge - 72.0;
-	const FText Rival = Match.IsOnline() ? FText::FromString(Match.GetPerson(Theirs).Name) : LOCTEXT("Rival", "RIVAL");
+	const auto TeamName = [](EFootballTeam Team) { return Team == EFootballTeam::Home ? LOCTEXT("HomeTeam", "HOME") : LOCTEXT("AwayTeam", "AWAY"); };
+	const FText You = Match.HasTeams() ? TeamName(Mine) : LOCTEXT("You", "YOU");
+	const FText Rival = Match.HasTeams() ? TeamName(Theirs) : Match.IsOnline() ? FText::FromString(Match.GetOther().Name) : LOCTEXT("Rival", "RIVAL");
 	const int32 RivalSize = SizeToFit(Rival, NameSize, NameSpace);
 
 	Panel(Left, 24.0, BoardWidth, 100.0, PanelColour);
 	Panel(Left, 24.0, 10.0, 100.0, FootballLook::TeamColour(Mine));
 	Panel(Left + BoardWidth - 10.0, 24.0, 10.0, 100.0, FootballLook::TeamColour(Theirs));
-	Write(LOCTEXT("You", "YOU"), Left + Edge, 46.0, NameSize, FLinearColor::White);
+	Write(You, Left + Edge, 46.0, NameSize, FLinearColor::White);
 	Write(Rival, Left + BoardWidth - Edge, 46.0 + (NameSize - RivalSize) * 0.6, RivalSize, FLinearColor::White, EAlign::Right);
 	Write(FText::AsNumber(Rules.GetScore(Mine)), Middle - 42.0, 28.0, 50, FLinearColor::White, EAlign::Centre);
 	Write(INVTEXT("-"), Middle, 30.0, 42, Muted, EAlign::Centre);
@@ -501,8 +582,8 @@ void AFootballHUD::DrawHeadline(const AMatchState& Match, bool bTouch)
 
 	if (Match.GetRules().GetPhase() == EMatchPhase::Finished)
 	{
-		const FLobbyPlayer& Rival = Match.GetPerson(Football::Opponent(Match.GetMyTeam()));
-		const bool bWaiting = Match.GetPerson(Match.GetMyTeam()).bAgain;
+		const FLobbyPlayer& Rival = Match.GetOther();
+		const bool bWaiting = Match.GetMyself().bAgain;
 		if (bWaiting || Rival.bAgain)
 		{
 			const FText Name = FText::FromString(Rival.Name);
@@ -589,6 +670,13 @@ void AFootballHUD::DrawTouchscreen(const AFootballPlayerController& Controller, 
 		SecondFace.Label = Football::StyleMoveName(Football::StyleMoveFor(Controller.GetThumbPlay().GetTrick())).ToUpper();
 	}
 	DrawButton(EThumbButton::Second, SecondFace, 0.0, 1.0);
+	if (Screen.HasPassing())
+	{
+		// Also there without the ball at their feet, for passing first time, but then it is not the thing to do.
+		const bool bCall = Player.GetMateOnBall() != nullptr;
+		const FThumbFace Face = bCall ? FThumbFace{LOCTEXT("TouchCall", "CALL"), FootballLook::GoldColour} : FThumbFace{LOCTEXT("TouchPass", "PASS"), FLinearColor(0.35f, 1.0f, 0.55f)};
+		DrawButton(EThumbButton::Pass, Face, 0.0, Player.IsOurBall() ? 1.0 : 0.4);
+	}
 	DrawButton(EThumbButton::Help, {LOCTEXT("TouchHelp", "?"), Muted}, 0.0, 0.8);
 	DrawButton(EThumbButton::Pause, {FText::GetEmpty(), Muted}, 0.0, 0.8);
 
@@ -666,7 +754,7 @@ void AFootballHUD::DrawHelp(const AMatchState& Match)
 		FText Key;
 		FText Action;
 	};
-	const FRow Rows[] = {
+	TArray<FRow> Rows = {
 		{LOCTEXT("KeyMouse", "Mouse"), LOCTEXT("DoMouse", "Aim every touch, and pick the foot you dribble on")},
 		{LOCTEXT("KeyMove", "WASD"), LOCTEXT("DoMove", "Move. Held as you strike: bend, drive or knuckle")},
 		{LOCTEXT("KeyStrike", "Left click"), LOCTEXT("DoStrike", "Tap to pass, hold to shoot. Release on gold")},
@@ -684,8 +772,14 @@ void AFootballHUD::DrawHelp(const AMatchState& Match)
 		{LOCTEXT("KeyTouch", "T"), LOCTEXT("DoTouch", "Touch controls, with the mouse as a finger")},
 		{LOCTEXT("KeyPause", "Esc"), LOCTEXT("DoPause", "Pause, or go back to the menu")},
 	};
+	if (Match.HasTeams())
+	{
+		// Next to the other things right click does.
+		constexpr int32 BeforeLunge = 10;
+		Rows.Insert({LOCTEXT("KeyPass", "Right click"), LOCTEXT("DoPass", "Pass, or call for it if your teammate has it")}, BeforeLunge);
+	}
 	constexpr double RowHeight = 27.0;
-	constexpr double Height = RowHeight * UE_ARRAY_COUNT(Rows) + 84.0;
+	const double Height = RowHeight * Rows.Num() + 84.0;
 	double Y = DesignHeight - Height - 28.0;
 
 	Panel(28.0, Y, 545.0, Height, PanelColour);
@@ -709,24 +803,32 @@ void AFootballHUD::DrawTouchHelp(const AMatchState& Match)
 		FLinearColor Colour;
 		FText Action;
 	};
-	const FRow Rows[] = {
+	TArray<FRow> Rows = {
 		{LOCTEXT("HelpRun", "LEFT THUMB"), FLinearColor::White, LOCTEXT("DoRun", "Run. Grab the power-ups")},
 		{FaceOf(EThumbMove::Shoot).Label, FaceOf(EThumbMove::Shoot).Colour, LOCTEXT("DoShoot", "Tap. Hold for power, slide to aim")},
 		{FaceOf(EThumbMove::Trick).Label, FaceOf(EThumbMove::Trick).Colour, LOCTEXT("DoTrick", "Tap for a trick. Hold to lift the ball...")},
 		{FaceOf(EThumbMove::Smash).Label, FaceOf(EThumbMove::Smash).Colour, LOCTEXT("DoSmash", "...and tap to volley it in")},
 		{FaceOf(EThumbMove::Tackle).Label, FaceOf(EThumbMove::Tackle).Colour, LOCTEXT("DoTackle", "Win it back. Hold to chase")},
 	};
-	constexpr double RowHeight = 42.0;
+	if (Match.HasTeams())
+	{
+		constexpr int32 AfterShoot = 2;
+		Rows.Insert({LOCTEXT("TouchPass", "PASS"), FLinearColor(0.35f, 1.0f, 0.55f), LOCTEXT("DoTouchPass", "Tap. Or call for it if they have it")}, AfterShoot);
+	}
+	// It has to fit above the button for passing, when there is one.
+	const double RowHeight = Match.HasTeams() ? 34.0 : 42.0;
+	const double Edge = Match.HasTeams() ? 7.0 : 14.0;
 	constexpr double PanelWidth = 640.0;
 	constexpr double Margin = 28.0;
-	constexpr double Height = RowHeight * UE_ARRAY_COUNT(Rows) + 76.0;
+	constexpr double Heading = 48.0;
+	const double Height = RowHeight * Rows.Num() + Heading + 2.0 * Edge;
 	const double Left = Width - SafeRight - PanelWidth - Margin;
-	double Y = 134.0;
+	double Y = Match.HasTeams() ? 126.0 : 134.0;
 
 	Panel(Left, Y, PanelWidth, Height, PanelColour);
-	Y += 14.0;
+	Y += Edge;
 	Write(FText::Format(LOCTEXT("TouchGoal", "First to {0} {0}|plural(one=goal,other=goals) wins"), Match.GetTuning().GoalsToWin()), Left + 20.0, Y, 24, FootballLook::GoldColour);
-	Y += 48.0;
+	Y += Heading;
 	for (const FRow& Row : Rows)
 	{
 		Write(Row.Label, Left + 20.0, Y, 24, Row.Colour);
@@ -765,6 +867,17 @@ void AFootballHUD::Panel(double X, double Y, double PanelWidth, double Height, c
 	FCanvasTileItem Tile(FVector2D(X, Y) * Scale, FVector2D(PanelWidth, Height) * Scale, Colour);
 	Tile.BlendMode = SE_BLEND_Translucent;
 	Canvas->DrawItem(Tile);
+}
+
+void AFootballHUD::Pointer(const FVector2D& Tip, double Size, const FLinearColor& Colour)
+{
+	const FVector2D Point = Tip * Scale;
+	const FVector2D Side(Size * Scale, 0.0);
+	const FVector2D Up(0.0, -Size * 1.1 * Scale);
+	FCanvasTriangleItem Item(Point, Point + Up + Side, Point + Up - Side, GWhiteTexture);
+	Item.SetColor(Colour);
+	Item.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Item);
 }
 
 void AFootballHUD::Picture(const UTexture2D& Texture, double X, double Y, double Size)

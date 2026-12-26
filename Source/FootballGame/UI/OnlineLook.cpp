@@ -13,7 +13,7 @@ const FOnlineSizes& FOnlineSizes::For(bool bThumbs)
 	{
 		FOnlineSizes Big;
 		Big.VersusWidth = 1500.f;
-		Big.LobbyWidth = 1000.f;
+		Big.LobbyWidth = 1200.f;
 		Big.NameColumn = 520.f;
 		Big.ListHeight = 344.f;
 		Big.EntryHeight = 106.f;
@@ -45,7 +45,7 @@ TSharedRef<STextBlock> OnlineLook::Words(const TAttribute<FText>& Text, int32 Si
 	return SNew(STextBlock).Text(Text).Font(LockerLook::Font(Size)).ColorAndOpacity(Tint);
 }
 
-TSharedRef<STextBlock> OnlineLook::Name(const TAttribute<FText>& Text, int32 Size, const FLinearColor& Tint)
+TSharedRef<STextBlock> OnlineLook::Name(const TAttribute<FText>& Text, int32 Size, const TAttribute<FSlateColor>& Tint)
 {
 	return SNew(STextBlock).Text(Text).Font(LockerLook::Font(Size)).ColorAndOpacity(Tint).OverflowPolicy(ETextOverflowPolicy::Ellipsis);
 }

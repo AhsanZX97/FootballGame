@@ -5,6 +5,9 @@
 
 namespace
 {
+	/** The pitch that everything below is laid out for, which is the one for a 1v1. */
+	const FVector2D UsualPitch(1500.0, 900.0);
+
 	/** Puts things down, remembering where, so that what is scattered later keeps off them. */
 	class FLayout
 	{
@@ -12,6 +15,18 @@ namespace
 		FLayout(const FArenaTuning& InArena, int32 Seed) : Arena(InArena), Random(Seed) {}
 
 		FSurroundings Around;
+
+		/** How much bigger than usual the pitch is, on each side. */
+		FVector2D Extra() const { return FVector2D(Arena.HalfLength, Arena.HalfWidth) - UsualPitch; }
+		FVector2D Stretch() const { return FVector2D(Arena.HalfLength, Arena.HalfWidth) / UsualPitch; }
+
+		/** Where a spot beside the usual pitch ends up beside this one: just as far from the boards. */
+		FVector Beside(const FVector& Spot) const
+		{
+			const auto Move = [](double Along, double Edge, double By) { return FMath::Abs(Along) < Edge ? Along : Along + FMath::Sign(Along) * By; };
+			return FVector(Move(Spot.X, UsualPitch.X, Extra().X), Move(Spot.Y, UsualPitch.Y, Extra().Y), Spot.Z);
+		}
+
 		FRandomStream& Dice() { return Random; }
 
 		FScenery& Kind(const TCHAR* Mesh, float Glow = 0.f)
@@ -26,7 +41,13 @@ namespace
 			return *Known;
 		}
 
+		/** At is a spot beside the usual pitch, as it is for everything here that does not say otherwise. */
 		void Put(const TCHAR* Mesh, const FVector& At, double Yaw = 0.0, const FVector& Scale = FVector::OneVector)
+		{
+			PutExactly(Mesh, Beside(At), Yaw, Scale);
+		}
+
+		void PutExactly(const TCHAR* Mesh, const FVector& At, double Yaw, const FVector& Scale)
 		{
 			Kind(Mesh).Places.Add(FTransform(FRotator(0.0, Yaw, 0.0), At, Scale));
 			Taken.Add({FVector2D(At), Girth(Mesh) * FMath::Max(Scale.X, Scale.Y)});
@@ -41,7 +62,7 @@ namespace
 			Put(Mesh, FVector(-At.X, -At.Y, At.Z), Yaw + 180.0, Scale);
 		}
 
-		/** A plain painted shape, which is 100 cm across before it is stretched. */
+		/** A plain painted shape, which is 100 cm across before it is stretched. It goes exactly there. */
 		void Shape(const TCHAR* Mesh, const FVector& Middle, const FVector& Size, const FLinearColor& Colour, float Glow = 0.f)
 		{
 			FScenery& Shapes = Kind(Mesh, Glow);
@@ -50,7 +71,7 @@ namespace
 			Shapes.bShadow = false;
 		}
 
-		/** Nothing is scattered here. */
+		/** Nothing is scattered here, which is also exact. */
 		void KeepClear(const FVector2D& Middle, const FVector2D& Size) { Clear.Add(FBox2D(Middle - Size * 0.5, Middle + Size * 0.5)); }
 
 		/** Dots things about between two rectangles round the pitch, given as how far they reach from the centre spot. */
@@ -66,7 +87,7 @@ namespace
 				{
 					const FVector2D Spot(Random.FRandRange(-Outer.X, Outer.X), Random.FRandRange(-Outer.Y, Outer.Y));
 					const bool bInside = FMath::Abs(Spot.X) < Inner.X && FMath::Abs(Spot.Y) < Inner.Y;
-					if (!bInside && Fits(Mesh, Spot, Scale, Gap))
+					if (!bInside && Fits(Mesh, FVector2D(Beside(FVector(Spot, 0.0))), Scale, Gap))
 					{
 						Put(Mesh, FVector(Spot, 0.0), Yaw, Scale);
 						break;
@@ -149,9 +170,10 @@ namespace
 		const FLinearColor Gravel(0.62f, 0.50f, 0.34f);
 		constexpr double Horizon = 90000.0;
 		constexpr double PathWidth = 210.0;
-		constexpr double PathEnd = 2350.0;
-		constexpr double PathSide = 1600.0;
-		constexpr double Lane = 4300.0;
+		const double PathEnd = 2350.0 + Lay.Extra().X;
+		const double PathSide = 1600.0 + Lay.Extra().Y;
+		const double Lane = 4300.0 + Lay.Extra().X;
+		const double Water = 3250.0 + Lay.Extra().X;
 		constexpr double FarEnd = 9500.0;
 
 		const auto Flat = [&Lay](const TCHAR* Mesh, const FVector2D& Middle, const FVector2D& Size, double Top, const FLinearColor& Colour)
@@ -177,8 +199,8 @@ namespace
 			}
 			Path(FVector2D(Side * (PathEnd + FarEnd + PathWidth) * 0.5, 0.0), FVector2D(FarEnd - PathEnd - PathWidth, PathWidth));
 			Path(FVector2D(Side * Lane, 0.0), FVector2D(PathWidth, FarEnd * 2.0));
-			Flat(Disc, FVector2D(Side * 3250.0, 0.0), FVector2D(1040.0), -1.0, Gravel);
-			Lay.KeepClear(FVector2D(Side * 3250.0, 0.0), FVector2D(1040.0));
+			Flat(Disc, FVector2D(Side * Water, 0.0), FVector2D(1040.0), -1.0, Gravel);
+			Lay.KeepClear(FVector2D(Side * Water, 0.0), FVector2D(1040.0));
 		}
 		Lay.PutAtBothEnds(TEXT("Fountain"), FVector(3250.0, 0.0, -1.0));
 		for (const double Side : {-1.0, 1.0})
@@ -252,7 +274,7 @@ namespace
 		constexpr double Edge = Block * (Blocks * 2 + 1);
 		constexpr float RoadGlow = 1.4f;
 
-		Lay.Put(TEXT("Deck"), FVector::ZeroVector);
+		Lay.Put(TEXT("Deck"), FVector::ZeroVector, 0.0, FVector(Lay.Stretch(), 1.0));
 		Lay.Shape(Cube, FVector(0.0, 0.0, Street - 50.0), FVector(Edge * 2.0, Edge * 2.0, 100.0), Ground);
 		for (int32 Index = -Blocks; Index < Blocks; ++Index)
 		{
@@ -283,7 +305,9 @@ namespace
 				const double Tall = Lay.BoundsOf(Tower).Max.Z;
 				const double Stretch = FMath::Max(1.0, (Top - Street + 100.0) / Tall);
 				const double Wide = Ring == 1 ? 1.0 : Dice.FRandRange(0.95, 1.25);
-				Lay.Put(Tower, FVector(Row * Block, Column * Block, Top - Tall * Stretch), 90.0 * Dice.RandHelper(4), FVector(Wide, Wide, Stretch));
+
+				// Between the streets, which stay where they are.
+				Lay.PutExactly(Tower, FVector(Row * Block, Column * Block, Top - Tall * Stretch), 90.0 * Dice.RandHelper(4), FVector(Wide, Wide, Stretch));
 			}
 		}
 
@@ -360,8 +384,8 @@ namespace
 		const TCHAR* const Dry[] = {TEXT("Cactus"), TEXT("Rock_A"), TEXT("Rock_B"), TEXT("Rock_A")};
 		const TCHAR* const Green[] = {TEXT("Palm_A"), TEXT("Palm_B")};
 		const TCHAR* const Dunes[] = {TEXT("Dune")};
-		constexpr double WeedEnd = 2420.0;
-		constexpr double WeedSide = 1330.0;
+		const double WeedEnd = 2420.0 + Lay.Extra().X;
+		const double WeedSide = 1330.0 + Lay.Extra().Y;
 		for (const double Side : {-1.0, 1.0})
 		{
 			Lay.KeepClear(FVector2D(Side * WeedEnd, 0.0), FVector2D(140.0, 9000.0));
@@ -422,11 +446,14 @@ double Venues::Headroom(const FVector& Spot, const FArenaTuning& Arena)
 
 	// Set by how low the cameras can be when they are that far back. Past the reach they are always in front.
 	constexpr double EndRise = 0.5;
-	constexpr double EndReach = 2600.0;
-	constexpr double EndHalfWidth = 1200.0;
 	constexpr double SideRise = 0.85;
-	constexpr double SideReach = 2000.0;
-	constexpr double SideHalfLength = 2200.0;
+	constexpr double FurtherBack = 0.4;
+	const double Longer = Arena.HalfLength - UsualPitch.X;
+	const double Wider = Arena.HalfWidth - UsualPitch.Y;
+	const double EndReach = 2600.0 + Longer * FurtherBack;
+	const double EndHalfWidth = 1200.0 + Wider;
+	const double SideReach = 2000.0 + Wider * FurtherBack;
+	const double SideHalfLength = 2200.0 + Longer;
 
 	const double X = FMath::Abs(Spot.X);
 	const double Y = FMath::Abs(Spot.Y);

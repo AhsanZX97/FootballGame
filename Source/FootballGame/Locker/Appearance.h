@@ -180,6 +180,12 @@ namespace Looks
 	/** Somebody's own look, changed into another kit only if it could be mistaken for Other's. */
 	FOOTBALLGAME_API FAppearance InAwayKit(const FAppearance& Look, const FAppearance& Other);
 
+	/** Somebody's own look in their team's colours: blue at home and red away, down to the socks. Pattern, number, boots and the rest stay theirs. */
+	FOOTBALLGAME_API FAppearance InTeamKit(const FAppearance& Look, EFootballTeam Team);
+
+	/** For somebody the computer plays, when there is more than one on a side. A different person for each seat, and the same ones on every computer. */
+	FOOTBALLGAME_API FAppearance OfComputer(int32 Seat);
+
 	/** Puts an item in a slot the way it comes, or empties the slot if there is no such item. */
 	FOOTBALLGAME_API void PutOn(FWornItem& Slot, EWardrobe Kind, FName Item);
 

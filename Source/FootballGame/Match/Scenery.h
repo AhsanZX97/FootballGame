@@ -51,7 +51,10 @@ struct FSurroundings
 
 namespace Venues
 {
-	/** The same every time, so that both players online see the same place. The rooftop has none: its city is built with the cage. */
+	/**
+	 * The same every time, so that both players online see the same place. The rooftop has none: its city is built with
+	 * the cage. Round a bigger pitch it is the same place, with everything moved out of the way.
+	 */
 	FOOTBALLGAME_API FSurroundings Surroundings(EVenue Venue, const FArenaTuning& Arena);
 
 	/**

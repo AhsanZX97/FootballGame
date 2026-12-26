@@ -24,6 +24,7 @@ namespace
 		{495.0, 920.0, 95.0},	// Second
 		{190.0, 75.0, 42.0},	// Help
 		{80.0, 75.0, 42.0},		// Pause
+		{195.0, 505.0, 105.0},	// Pass
 	};
 	static_assert(UE_ARRAY_COUNT(Places) == static_cast<int32>(EThumbButton::Count));
 }
@@ -41,8 +42,12 @@ TOptional<EThumbButton> FTouchscreen::Press(int32 Finger, const FVector2D& At)
 	else
 	{
 		Pressed.Button = EThumbButton::Main;
-		for (const EThumbButton Small : {EThumbButton::Second, EThumbButton::Help, EThumbButton::Pause})
+		for (const EThumbButton Small : {EThumbButton::Second, EThumbButton::Help, EThumbButton::Pause, EThumbButton::Pass})
 		{
+			if (Small == EThumbButton::Pass && !bPassing)
+			{
+				continue;
+			}
 			const FCircle Circle = GetButton(Small);
 			if (FVector2D::Distance(At, Circle.Centre) < Circle.Radius * ButtonReach)
 			{

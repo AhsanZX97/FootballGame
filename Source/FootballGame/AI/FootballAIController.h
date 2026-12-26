@@ -17,7 +17,8 @@ class FOOTBALLGAME_API AFootballAIController : public AController
 public:
 	AFootballAIController();
 
-	void Setup(AFootballer* InSelf, AFootballer* InRival, AMatchBall* InBall, int32 Seed);
+	void Setup(AFootballer* InSelf, AMatchBall* InBall, int32 Seed);
+	const AFootballer* GetFootballer() const { return Self; }
 	void ResetBrain() { Brain.Reset(); }
 	void SetSkill(const FBrainTuning& NewSkill) { Skill = NewSkill; }
 
@@ -25,7 +26,6 @@ public:
 
 private:
 	UPROPERTY() TObjectPtr<AFootballer> Self;
-	UPROPERTY() TObjectPtr<AFootballer> Rival;
 	UPROPERTY() TObjectPtr<AMatchBall> Ball;
 
 	FFootballBrain Brain;

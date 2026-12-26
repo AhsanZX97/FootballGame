@@ -39,7 +39,7 @@ FPastMoment FPastMoments::At(double Time) const
 	return Then;
 }
 
-bool FPastMoments::AgreesOnBall(double Time, const FVector& Position, const FVector& Velocity, TOptional<EFootballTeam> Toucher, bool bLoosely) const
+bool FPastMoments::AgreesOnBall(double Time, const FVector& Position, const FVector& Velocity, int32 Toucher, bool bLoosely) const
 {
 	/** A little more than a frame at 30 frames a second. */
 	constexpr double GiveOrTake = 0.035;

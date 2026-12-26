@@ -20,6 +20,7 @@
 #include "Online/LobbySave.h"
 #include "Online/MatchLink.h"
 #include "Player/Footballer.h"
+#include "Player/FootballerAvatar.h"
 #include "Player/FootballPlayerController.h"
 #include "Tests/AutomationCommon.h"
 #include "UI/LobbyScreen.h"
@@ -45,6 +46,24 @@ namespace OnlineTest
 		int32 Goals = 1;
 		FParse::Value(FCommandLine::Get(), TEXT("JFBestOf="), Goals);
 		return Goals;
+	}
+
+	/** What the host picks for Players in the lobby: -JFPlayers=Together or Against makes it a 2v2. Both sides need telling. */
+	FString Players()
+	{
+		FString Choice(TEXT("OneVsOne"));
+		FParse::Value(FCommandLine::Get(), TEXT("JFPlayers="), Choice);
+		return Choice;
+	}
+
+	bool IsTeams()
+	{
+		return Players() != TEXT("OneVsOne");
+	}
+
+	EFootballTeam GuestTeam()
+	{
+		return Players() == TEXT("Together") ? EFootballTeam::Home : EFootballTeam::Away;
 	}
 
 	APlayerController* FindController()
@@ -145,7 +164,7 @@ namespace OnlineTest
 		{
 			const AMatchState& Match = *FindMatch();
 			const UJustFootballSettings& Settings = UJustFootballSettings::Get();
-			FBrainView View = Football::See(*Match.GetMe(), *Match.GetPlayer(Football::Opponent(Match.GetMyTeam())), *Match.GetBall());
+			FBrainView View = Football::See(*Match.GetMe(), *Match.GetBall());
 			View.Skill = Settings.Opponent;
 			return Brain->Think(View, Settings);
 		};
@@ -181,24 +200,44 @@ namespace OnlineTest
 		UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0);
 	}
 
-	/** What there is for being a goal up in a best of 3 when the other player walks out, as the first win of the day. */
+	/** What there is for being a goal up when the other player walks out, as the first win of the day. */
 	int32 PayForStaying()
 	{
 		const FMoneyTuning& Money = UJustFootballSettings::Get().Money;
-		return FMath::RoundToInt32((2 * Money.Win + Money.Goal) * (1.f + Money.OnlineBonus)) + Money.FirstWinOfDay;
+		FMatchTuning Match;
+		Match.BestOf = UJustFootballSettings::Get().GetBestOf(IsTeams() ? EMatchMode::TwoVsTwo : EMatchMode::OneVsOne);
+		return FMath::RoundToInt32((Match.GoalsToWin() * Money.Win + Money.Goal) * (1.f + Money.OnlineBonus)) + Money.FirstWinOfDay;
 	}
 
 	/** Only the host can: the ball goes where its copy of the game says. */
 	void Score(EFootballTeam Team)
 	{
-		constexpr double PastTheLine = 1560.0;
-		FindMatch()->GetBall()->PlaceAt(FVector(PastTheLine * Football::AttackSign(Team), 0.0, 0.0));
+		constexpr double PastTheLine = 60.0;
+		FindMatch()->GetBall()->PlaceAt(FVector((FindMatch()->GetArena().HalfLength + PastTheLine) * Football::AttackSign(Team), 0.0, 0.0));
 	}
 
 	/** The match is going on with one team a goal up. */
 	bool IsAhead(EFootballTeam Team)
 	{
 		return IsIn(EMatchPhase::Playing) && FindMatch()->GetRules().GetScore(Team) == 1;
+	}
+
+	/** Both sides see as many players as they should, on the right teams and in the right kits. */
+	void CheckTeams(FAutomationTestBase& Test, int32 Seat)
+	{
+		const AMatchState& Match = *FindMatch();
+		Test.TestEqual("players", Match.GetPlayers().Num(), IsTeams() ? 4 : 2);
+		Test.TestEqual("my seat", Match.GetMySeat(), Seat);
+		Test.TestEqual("the pitch", Match.GetBall()->GetArena().HalfLength, Match.GetArena().HalfLength);
+		for (const AFootballer* Player : Match.GetPlayers())
+		{
+			const FColor Shirt = Player->GetAvatar()->GetWorn().ShirtColour;
+			Test.TestFalse("on the pitch", Player->IsHidden());
+			if (IsTeams())
+			{
+				Test.TestTrue("home is blue and away is red", Player->GetTeam() == EFootballTeam::Home ? Shirt.B > 180 && Shirt.R < 90 : Shirt.R > 180 && Shirt.B < 90);
+			}
+		}
 	}
 
 	/** Where everything was shown on this screen, for comparing with the other one. */
@@ -216,9 +255,14 @@ namespace OnlineTest
 			}
 			const auto At = [](const FVector& Where) { return FString::Printf(TEXT("%.1f,%.1f,%.1f"), Where.X, Where.Y, Where.Z); };
 			const UMatchLink& Link = *FindPlayer()->GetLink();
-			Rows.Add(FString::Printf(TEXT("%.4f,%d,%s,%s,%s,%.4f,%.1f,%d"), FPlatformTime::Seconds(), static_cast<int32>(Match->GetRules().GetPhase()),
+			FString Others;
+			for (int32 Seat = 2; Seat < Match->GetPlayers().Num(); ++Seat)
+			{
+				Others += TEXT(",") + At(Match->GetPlayer(Seat)->GetFeet());
+			}
+			Rows.Add(FString::Printf(TEXT("%.4f,%d,%s,%s,%s,%.4f,%.1f,%d%s"), FPlatformTime::Seconds(), static_cast<int32>(Match->GetRules().GetPhase()),
 				*At(Match->GetBall()->GetActorLocation()), *At(Match->GetPlayer(EFootballTeam::Home)->GetFeet()), *At(Match->GetPlayer(EFootballTeam::Away)->GetFeet()),
-				Link.GetLead(), Link.GetLastError(), Link.GetBallCorrections()));
+				Link.GetLead(), Link.GetLastError(), Link.GetBallCorrections(), *Others));
 			TotalError += Link.GetLastError();
 			LongestLead = FMath::Max(LongestLead, Link.GetLead());
 			for (const EFootballTeam Team : {EFootballTeam::Home, EFootballTeam::Away})
@@ -296,7 +340,7 @@ namespace OnlineTest
 				}
 			});
 			Do([IsOnline]() { Click(FindVersus()->Find(IsOnline() ? "Lobby0" : "Join")); }, 0.1f);
-			Until([]() { return FindLobby().IsValid() && FindMatch()->GetPerson(EFootballTeam::Away).bHere; }, TEXT("never got into the lobby"));
+			Until([]() { return FindLobby().IsValid() && FindMatch()->GetGuest().bHere; }, TEXT("never got into the lobby"));
 		}
 
 		void LeaveMatch()
@@ -330,6 +374,7 @@ bool FOnlineHostTest::RunTest(const FString&)
 	Steps.Until([]() { return FindLobby().IsValid(); }, TEXT("the lobby never opened"));
 
 	Steps.Do([]() {}, 1.f);
+	Steps.Do([]() { Click(FindLobby()->Find(*Players())); });
 	Steps.Do([]() { Click(FindLobby()->Find(*FString::Printf(TEXT("BestOf%d"), BestOf()))); });
 	Steps.Do([]() { Type(FindLobby()->Find("Password"), Password); Tap(EKeys::Enter); });
 	Steps.Do([this]()
@@ -345,12 +390,13 @@ bool FOnlineHostTest::RunTest(const FString&)
 	Steps.Until([]() { return FindLobby().IsValid() && FindLobby()->CanStart(); }, TEXT("nobody ever joined"));
 	Steps.Do([this]()
 	{
-		TestEqual("who joined", FindMatch()->GetPerson(EFootballTeam::Away).Name, FString(TEXT("Sam")));
+		TestEqual("who joined", FindMatch()->GetGuest().Name, FString(TEXT("Sam")));
 	}, 1.f);
 	Steps.Do([]() { Capture(TEXT("online_lobby")); });
 	Steps.Do([]() { Click(FindLobby()->Find("Start")); }, 0.1f);
 
 	Steps.Until([]() { return IsIn(EMatchPhase::Playing); }, TEXT("the match never started"));
+	Steps.Do([this]() { CheckTeams(*this, 0); }, 0.f);
 	Steps.Do([]() { PlayByItself(1); }, 0.f);
 	Steps.Until([Recorder]() { Recorder->Note(); return IsIn(EMatchPhase::Finished); }, TEXT("nobody ever scored"), 150.f);
 	Steps.Do([]() {}, 2.f);
@@ -364,7 +410,7 @@ bool FOnlineHostTest::RunTest(const FString&)
 	}, 1.5f);
 
 	Steps.Do([]() { Tap(EKeys::R); }, 0.3f);
-	Steps.Do([this]() { TestTrue("a rematch takes two", FindMatch()->GetPerson(EFootballTeam::Home).bAgain || IsIn(EMatchPhase::Kickoff)); }, 0.f);
+	Steps.Do([this]() { TestTrue("a rematch takes two", FindMatch()->GetHost().bAgain || IsIn(EMatchPhase::Kickoff)); }, 0.f);
 	Steps.Until([]() { return IsIn(EMatchPhase::Playing); }, TEXT("the rematch never started"));
 	Steps.Do([this]() { TestTrue("the rematch is somewhere else", IsAt(EVenue::City)); }, 0.f);
 	Steps.Do([]() { Tap(EKeys::Escape); });
@@ -406,6 +452,8 @@ bool FOnlineLeavingHostTest::RunTest(const FString&)
 	Steps.Do([]() { Capture(TEXT("online_phone_versus")); });
 	Steps.Do([]() { Click(FindVersus()->Find("Host")); });
 	Steps.Until([]() { return FindLobby().IsValid(); }, TEXT("the lobby never opened"));
+	Steps.Do([]() {}, 1.f);
+	Steps.Do([]() { Click(FindLobby()->Find(*Players())); });
 	Start();
 	Steps.Do([]() { Score(EFootballTeam::Home); }, 0.f);
 	Steps.Until([]() { return FindLobby().IsValid(); }, TEXT("never went back to the lobby when the other player left"));
@@ -415,8 +463,8 @@ bool FOnlineLeavingHostTest::RunTest(const FString&)
 		TestEqual("paid for being ahead when they left", CountCoins(), PayForStaying());
 	}, 0.f);
 	Start();
-	Steps.Do([]() { Score(EFootballTeam::Away); }, 0.f);
-	Steps.Until([]() { return IsAhead(EFootballTeam::Away); }, TEXT("the goal never counted"));
+	Steps.Do([]() { Score(GuestTeam()); }, 0.f);
+	Steps.Until([]() { return IsAhead(GuestTeam()); }, TEXT("the goal never counted"));
 	Steps.Do([]() {}, 2.f);
 	Steps.LeaveMatch();
 	Steps.Do([this]() { TestEqual("nothing for walking out", CountCoins(), PayForStaying()); }, 0.f);
@@ -482,17 +530,18 @@ bool FOnlineJoinTest::RunTest(const FString&)
 	Steps.Do([]() { Capture(TEXT("online_wrong_password")); });
 	Steps.Do([]() { Type(FindVersus()->Find("Password"), Password); });
 	Steps.Do([]() { Click(FindVersus()->Find("Enter")); }, 0.1f);
-	Steps.Until([]() { return FindLobby().IsValid() && FindMatch()->GetPerson(EFootballTeam::Away).bHere; }, TEXT("never got into the lobby"));
+	Steps.Until([]() { return FindLobby().IsValid() && FindMatch()->GetGuest().bHere; }, TEXT("never got into the lobby"));
 	Steps.Do([this]()
 	{
-		TestEqual("the host", FindMatch()->GetPerson(EFootballTeam::Home).Name, FString(TEXT("Alex")));
+		TestEqual("the host", FindMatch()->GetHost().Name, FString(TEXT("Alex")));
 		TestEqual("best of", FindMatch()->GetSettings().BestOf, BestOf());
-		TestTrue("plays away", FindMatch()->GetMyTeam() == EFootballTeam::Away);
+		TestTrue("plays away, unless they are together", FindMatch()->GetMyTeam() == GuestTeam());
 		TestTrue("sees the same place", IsAt(EVenue::Park));
 	});
 	Steps.Do([]() { Capture(TEXT("online_lobby_guest")); }, 0.1f);
 
 	Steps.Until([]() { return IsIn(EMatchPhase::Playing); }, TEXT("the match never started"));
+	Steps.Do([this]() { CheckTeams(*this, Players() == TEXT("Together") ? 2 : 1); }, 0.f);
 	Steps.Do([]() { PlayByItself(2); }, 0.f);
 	const TSharedRef<bool> bPictured = MakeShared<bool>(false);
 	Steps.Until([Recorder, bPictured]()
@@ -514,7 +563,8 @@ bool FOnlineJoinTest::RunTest(const FString&)
 		AddInfo(Recorder->DescribeTricks());
 		AddInfo(FString::Printf(TEXT("SCORE %d-%d. On average %.1f cm out, at most %.0f ms behind"), Rules.GetScore(EFootballTeam::Home), Rules.GetScore(EFootballTeam::Away),
 			Recorder->GetAverageError(), Recorder->GetLongestLead() * 1000.0));
-		const bool bWon = Rules.GetScore(EFootballTeam::Away) > Rules.GetScore(EFootballTeam::Home);
+		const EFootballTeam Mine = FindMatch()->GetMyTeam();
+		const bool bWon = Rules.GetScore(Mine) > Rules.GetScore(Football::Opponent(Mine));
 		TestTrue("told whether they have won", FindMatch()->GetHeadline().ToString().Contains(bWon ? TEXT("WIN") : TEXT("LOSE")));
 		Capture(TEXT("online_guest_finish"));
 	}, 3.f);

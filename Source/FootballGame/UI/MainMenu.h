@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/FootballTypes.h"
 #include "CoreMinimal.h"
 #include "Styling/SlateBrush.h"
 #include "Widgets/SCompoundWidget.h"
@@ -15,11 +16,14 @@ enum class EMainMenuButton : uint8
 
 	// Behind Play.
 	VsComputer,
+	VsComputers,
 	VsHuman,
 	Back
 };
 
-/** The main menu: the logo over a few buttons. Play asks who against. It only reports what was chosen. */
+DECLARE_DELEGATE_OneParam(FOnMatchChosen, EMatchMode);
+
+/** The main menu: the logo over a few buttons. Play asks who against, and how many a side. It only reports what was chosen. */
 class FOOTBALLGAME_API SMainMenu : public SCompoundWidget
 {
 public:
@@ -37,7 +41,7 @@ public:
 
 		/** How many they have to spend on customizing. */
 		SLATE_ATTRIBUTE(int32, Coins)
-		SLATE_EVENT(FSimpleDelegate, OnVsComputer)
+		SLATE_EVENT(FOnMatchChosen, OnVsComputer)
 		SLATE_EVENT(FSimpleDelegate, OnVsHuman)
 		SLATE_EVENT(FSimpleDelegate, OnCustomize)
 		SLATE_EVENT(FSimpleDelegate, OnExit)

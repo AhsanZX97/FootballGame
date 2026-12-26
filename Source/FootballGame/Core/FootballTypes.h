@@ -11,6 +11,14 @@ enum class EFootballTeam : uint8
 	Away
 };
 
+/** How many there are on each side. It is saved and sent between computers, so new ones go at the end. */
+UENUM()
+enum class EMatchMode : uint8
+{
+	OneVsOne,
+	TwoVsTwo
+};
+
 /** Every way a player can contact the ball. */
 UENUM(BlueprintType)
 enum class ETouchKind : uint8
@@ -147,6 +155,38 @@ namespace Football
 		return static_cast<int32>(Team);
 	}
 
+	constexpr int32 ModeCount = static_cast<int32>(EMatchMode::TwoVsTwo) + 1;
+
+	inline int32 PerSide(EMatchMode Mode)
+	{
+		return static_cast<int32>(Mode) + 1;
+	}
+
+	/** "1v1" and so on. Named goes the other way, and is unset if there is no such thing. */
+	FOOTBALLGAME_API FText ModeName(EMatchMode Mode);
+	FOOTBALLGAME_API TOptional<EMatchMode> ModeNamed(const FString& Name);
+
+	/**
+	 * Everybody on the pitch has a seat. 0 and 1 are the first home and away players, 2 and 3 are the second, and so
+	 * on. So a bigger match only adds seats, and nobody already on the pitch changes theirs.
+	 */
+	constexpr int32 NoSeat = -1;
+
+	inline int32 SeatCount(EMatchMode Mode)
+	{
+		return PerSide(Mode) * 2;
+	}
+
+	inline int32 SeatOf(EFootballTeam Team, int32 Number = 0)
+	{
+		return Number * 2 + TeamIndex(Team);
+	}
+
+	inline EFootballTeam TeamOf(int32 Seat)
+	{
+		return Seat % 2 == 0 ? EFootballTeam::Home : EFootballTeam::Away;
+	}
+
 	FOOTBALLGAME_API FText StyleMoveName(EStyleMove Move);
 
 	/** What a trick counts as in the style chain. Not for ESkill::None. */
@@ -161,11 +201,18 @@ namespace Football
 	/** One line on what it does. bGood is whether the reader is the one who benefits. */
 	FOOTBALLGAME_API FText PowerUpBlurb(EPowerUp Kind, bool bGood);
 
-	/** Whether a power-up found by one team acts on the other. */
-	inline bool PowerUpActsOn(EPowerUp Kind, EFootballTeam Finder, EFootballTeam Team)
+	/** The same when there are teams, for whoever is in the seat Reader. */
+	FOOTBALLGAME_API FText PowerUpTeamBlurb(EPowerUp Kind, int32 Finder, int32 Reader);
+
+	/** Whether a power-up that somebody has found acts on whoever is in Seat. The good ones are theirs alone, and the bad ones get everybody on the other side. */
+	inline bool PowerUpActsOn(EPowerUp Kind, int32 Finder, int32 Seat)
 	{
-		const EPowerUpTarget Target = PowerUpTarget(Kind);
-		return Target == EPowerUpTarget::Everyone || (Target == EPowerUpTarget::Finder) == (Finder == Team);
+		switch (PowerUpTarget(Kind))
+		{
+		case EPowerUpTarget::Finder: return Finder == Seat;
+		case EPowerUpTarget::Rival: return TeamOf(Finder) != TeamOf(Seat);
+		default: return true;
+		}
 	}
 }
 
@@ -190,6 +237,9 @@ struct FFootballerIntent
 	UPROPERTY() ESkill Skill = ESkill::None;
 	UPROPERTY() bool bJumpHeld = false;
 	UPROPERTY() bool bLungeHeld = false;
+
+	/** Plays the ball to a teammate, who is found for them. While a teammate has it, asks for it instead. */
+	UPROPERTY() bool bPassHeld = false;
 	UPROPERTY() bool bSprint = false;
 	UPROPERTY() bool bCloseControl = false;
 };

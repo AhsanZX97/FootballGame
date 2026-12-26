@@ -13,8 +13,9 @@ class AMatchBall;
 struct FBallTouch;
 
 /**
- * Runs a 1v1: listens to what happens on the pitch and drives the rules. Everything there is to see is in AMatchState.
- * Open the map with ?listen?game=Match?Online to host a lobby, where the rival is somebody on another computer.
+ * Runs a match: listens to what happens on the pitch and drives the rules. Everything there is to see is in AMatchState.
+ * Open the map with ?game=Match for a 1v1 or ?game=Match?Mode=2v2 for two on each side, and with
+ * ?listen?game=Match?Online to host a lobby for somebody on another computer. The computer plays whoever nobody else does.
  */
 UCLASS()
 class FOOTBALLGAME_API AFootballMatch : public AGameModeBase
@@ -35,7 +36,7 @@ public:
 	void Rematch();
 
 	/** Against somebody else, there is only a rematch once both have asked for one. */
-	void AskForRematch(EFootballTeam By);
+	void AskForRematch(bool bByHost);
 
 	/** Lets somebody who has connected into the lobby. */
 	void Welcome(AFootballPlayerController* Joiner, const FString& Name, const FString& Look);
@@ -56,6 +57,8 @@ public:
 	const TOptional<FPowerUpNotice>& GetNotice() const { return State->GetNotice(); }
 	FText GetHeadline() const { return State->GetHeadline(); }
 	AMatchBall* GetBall() const { return State->GetBall(); }
+	const TArray<TObjectPtr<AFootballer>>& GetPlayers() const { return State->GetPlayers(); }
+	AFootballer* GetPlayer(int32 Seat) const { return State->GetPlayer(Seat); }
 	AFootballer* GetPlayer(EFootballTeam Team) const { return State->GetPlayer(Team); }
 
 	/** Puts a power-up on the pitch, for staging a moment. They also arrive on their own. */
@@ -71,7 +74,16 @@ private:
 	/** A match has started here, so the next is somewhere else. */
 	void NoteVenue() const;
 	void EnterPhase();
-	void GiveToAI(AFootballer* Self, AFootballer* Rival, int32 Seed);
+
+	/** Gives the computer everybody that nobody is playing, and takes the rest back from it. */
+	void Staff();
+	void DismissAI();
+
+	/** Whether somebody is playing them, rather than the computer. */
+	bool IsPerson(const AFootballer& Player) const;
+
+	void Meet(AFootballer* Player);
+	void ForgetRematch();
 
 	/** Goes easy on somebody playing with their thumbs, and slows down while they leap into a smash. */
 	void HelpThumbs();
@@ -94,13 +106,16 @@ private:
 	/** Whoever has joined. Null until somebody has. */
 	UPROPERTY() TObjectPtr<AFootballPlayerController> Visitor;
 
-	/** Both sides played by the AI, for watching and for testing. Open the map with ?game=Match?Autoplay. */
+	/** Everybody played by the AI, for watching and for testing. Open the map with ?game=Match?Autoplay. */
 	bool bAutoplay = false;
 
 	/** Plain football, for testing the basics. Open the map with ?game=Match?NoPowerUps. */
 	bool bNoPowerUps = false;
 	bool bTouch = false;
 	bool bOnline = false;
+
+	/** What the map was opened with. A lobby can change it. */
+	EMatchMode Mode = EMatchMode::OneVsOne;
 
 	/** Always play here, for trying one out and for testing. Open the map with ?game=Match?Venue=Park. */
 	TOptional<EVenue> FixedVenue;

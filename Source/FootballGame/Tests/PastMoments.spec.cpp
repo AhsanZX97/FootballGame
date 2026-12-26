@@ -91,7 +91,7 @@ void FPastMomentsSpec::Define()
 	{
 		It("agrees when it is where it was", [this]()
 		{
-			TestTrue("same", Past.AgreesOnBall(0.34, FVector(0.0, 345.0, 0.0), FVector(0.0, 990.0, 0.0), {}, false));
+			TestTrue("same", Past.AgreesOnBall(0.34, FVector(0.0, 345.0, 0.0), FVector(0.0, 990.0, 0.0), Football::NoSeat, false));
 		});
 
 		It("allows for the host kicking it a frame sooner or later", [this]()
@@ -102,22 +102,22 @@ void FPastMomentsSpec::Define()
 			Kicked.Ball = FVector(0.0, 630.0, 0.0);
 			Kicked.BallVelocity = FVector(2000.0, 0.0, 0.0);
 			Past.Add(Kicked);
-			TestTrue("not kicked yet", Past.AgreesOnBall(0.63, FVector(0.0, 625.0, 0.0), FVector(0.0, 1000.0, 0.0), {}, false));
-			TestTrue("already kicked", Past.AgreesOnBall(0.605, FVector(0.0, 630.0, 0.0), FVector(2000.0, 0.0, 0.0), {}, false));
+			TestTrue("not kicked yet", Past.AgreesOnBall(0.63, FVector(0.0, 625.0, 0.0), FVector(0.0, 1000.0, 0.0), Football::NoSeat, false));
+			TestTrue("already kicked", Past.AgreesOnBall(0.605, FVector(0.0, 630.0, 0.0), FVector(2000.0, 0.0, 0.0), Football::NoSeat, false));
 		});
 
 		It("notices when somebody else has kicked it", [this]()
 		{
-			TestFalse("going the other way", Past.AgreesOnBall(0.34, FVector(0.0, 340.0, 0.0), FVector(0.0, -1500.0, 0.0), {}, false));
-			TestFalse("somewhere else", Past.AgreesOnBall(0.34, FVector(200.0, 340.0, 0.0), FVector(0.0, 1000.0, 0.0), {}, false));
-			TestFalse("theirs now", Past.AgreesOnBall(0.34, FVector(0.0, 340.0, 0.0), FVector(0.0, 1000.0, 0.0), EFootballTeam::Home, false));
+			TestFalse("going the other way", Past.AgreesOnBall(0.34, FVector(0.0, 340.0, 0.0), FVector(0.0, -1500.0, 0.0), Football::NoSeat, false));
+			TestFalse("somewhere else", Past.AgreesOnBall(0.34, FVector(200.0, 340.0, 0.0), FVector(0.0, 1000.0, 0.0), Football::NoSeat, false));
+			TestFalse("theirs now", Past.AgreesOnBall(0.34, FVector(0.0, 340.0, 0.0), FVector(0.0, 1000.0, 0.0), 0, false));
 		});
 
 		It("is less strict about a ball being dribbled, which is never at rest", [this]()
 		{
 			const FVector Near(0.0, 390.0, 0.0);
-			TestFalse("strict", Past.AgreesOnBall(0.34, Near, FVector(0.0, 700.0, 0.0), {}, false));
-			TestTrue("dribbled", Past.AgreesOnBall(0.34, Near, FVector(0.0, 700.0, 0.0), {}, true));
+			TestFalse("strict", Past.AgreesOnBall(0.34, Near, FVector(0.0, 700.0, 0.0), Football::NoSeat, false));
+			TestTrue("dribbled", Past.AgreesOnBall(0.34, Near, FVector(0.0, 700.0, 0.0), Football::NoSeat, true));
 		});
 	});
 

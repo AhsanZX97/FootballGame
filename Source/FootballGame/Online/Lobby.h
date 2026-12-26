@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/FootballTypes.h"
 #include "CoreMinimal.h"
 #include "Lobby.generated.h"
 
@@ -17,8 +18,21 @@ struct FOOTBALLGAME_API FLobbySettings
 	/** Whether it takes a password to get in. The password itself never leaves the host. */
 	UPROPERTY() bool bLocked = false;
 
+	UPROPERTY() EMatchMode Mode = EMatchMode::OneVsOne;
+
+	/** On the same side as each other, with computers for rivals. Otherwise they each have a computer for a teammate. Only means anything when there are teams. */
+	UPROPERTY() bool bTogether = true;
+
+	bool AreTogether() const { return bTogether && Football::PerSide(Mode) > 1; }
+
+	/** The host is always the first home player, and this is where the guest goes. */
+	int32 GetGuestSeat() const { return AreTogether() ? Football::SeatOf(EFootballTeam::Home, 1) : Football::SeatOf(EFootballTeam::Away); }
+
 	/** Puts right anything that is not on offer. */
 	void Tidy(const FString& HostName);
+
+	/** Changes how many play, and with it how many goals it takes. */
+	void SetMode(EMatchMode NewMode);
 
 	bool operator==(const FLobbySettings& Other) const = default;
 };

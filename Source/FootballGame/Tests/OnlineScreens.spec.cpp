@@ -136,6 +136,15 @@ void FVersusSpec::Define()
 		TestTrue("gone again", Read(Versus.ToSharedRef()).Contains(Looking));
 	});
 
+	It("says how many play in each lobby", [this]()
+	{
+		FFoundLobby Big = MakeLobby(TEXT("Two"), TEXT("10.0.0.2:7777"), false);
+		Big.Settings.SetMode(EMatchMode::TwoVsTwo);
+		Versus->ShowLobbies({MakeLobby(TEXT("One"), TEXT("10.0.0.1:7777"), false), Big});
+		TestTrue("1v1", Read(Versus.ToSharedRef()).Contains(TEXT("1v1, best of 3")));
+		TestTrue("2v2", Read(Versus.ToSharedRef()).Contains(TEXT("2v2, best of 5")));
+	});
+
 	It("joins a lobby from the list", [this]()
 	{
 		Versus->ShowLobbies({MakeLobby(TEXT("One"), TEXT("10.0.0.1:7777"), false), MakeLobby(TEXT("Two"), TEXT("10.0.0.2:7777"), false)});
@@ -266,6 +275,22 @@ void FLobbyScreenSpec::Define()
 		TestEqual("and keeps the rest", View.Settings.BestOf, 5);
 	});
 
+	It("lets the host choose how many play, and on whose side the guest is", [this]()
+	{
+		TestTrue("against each other in a 1v1", Read(Screen.ToSharedRef()).Contains(TEXT("vs\n")));
+		PressEnterOn(Screen->Find("Together"));
+		TestTrue("a 2v2", View.Settings.Mode == EMatchMode::TwoVsTwo && View.Settings.AreTogether());
+		TestEqual("which is longer", View.Settings.BestOf, 5);
+		TestTrue("on the same side", Read(Screen.ToSharedRef()).Contains(TEXT("&\n")));
+		PressEnterOn(Screen->Find("BestOf7"));
+		PressEnterOn(Screen->Find("Against"));
+		TestTrue("against", View.Settings.Mode == EMatchMode::TwoVsTwo && !View.Settings.AreTogether());
+		TestEqual("and keeps the length", View.Settings.BestOf, 7);
+		TestTrue("vs again", Read(Screen.ToSharedRef()).Contains(TEXT("vs\n")));
+		PressEnterOn(Screen->Find("OneVsOne"));
+		TestTrue("back to two", View.Settings.Mode == EMatchMode::OneVsOne);
+	});
+
 	It("tells the host who can find the lobby", [this]()
 	{
 		TestTrue("nearby", Read(Screen.ToSharedRef()).Contains(View.Address));
@@ -287,6 +312,10 @@ void FLobbyScreenSpec::Define()
 		TestFalse("nothing to change", Screen->Find("BestOf5").IsValid());
 		TestFalse("cannot start", Screen->CanStart());
 		TestTrue("best of", Read(Screen.ToSharedRef()).Contains(TEXT("Best of 7")));
+		TestFalse("nor how many play", Screen->Find("Together").IsValid());
+		View.Settings.SetMode(EMatchMode::TwoVsTwo);
+		Screen->Show(View);
+		TestTrue("whose side they are on", Read(Screen.ToSharedRef()).Contains(TEXT("2v2, on the same team")));
 	});
 
 	It("leaves with Escape", [this]()
@@ -304,6 +333,7 @@ void FLobbyScreenSpec::Define()
 				Open(bHosting, bThumbs);
 				CheckFit(*this, Screen.ToSharedRef(), FVector2D(1920.0, 1080.0), bThumbs);
 				View.Guest = {true, LongName};
+				View.Settings.SetMode(EMatchMode::TwoVsTwo);
 				Screen->Show(View);
 				CheckFit(*this, Screen.ToSharedRef(), FVector2D(2400.0, 1080.0), bThumbs);
 				View.bOnline = View.bListed = true;

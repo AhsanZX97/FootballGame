@@ -47,11 +47,11 @@ FMatchCue FMatchCue::MakeShake(double Strength)
 	return Cue;
 }
 
-FMatchCue FMatchCue::MakeNotice(EPowerUp PowerUp, EFootballTeam Team)
+FMatchCue FMatchCue::MakeNotice(EPowerUp PowerUp, int32 Seat)
 {
 	FMatchCue Cue;
 	Cue.Kind = EMatchCue::Notice;
 	Cue.PowerUp = PowerUp;
-	Cue.Team = Team;
+	Cue.Seat = Seat;
 	return Cue;
 }

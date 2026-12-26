@@ -35,14 +35,14 @@ class FOOTBALLGAME_API AFootballer : public ACharacter
 public:
 	explicit AFootballer(const FObjectInitializer& ObjectInitializer);
 
-	void Setup(EFootballTeam InTeam, AMatchBall* InBall, const FAppearance& Look);
-	void SetRival(AFootballer* InRival) { Rival = InRival; }
+	void Setup(int32 InSeat, AMatchBall* InBall, const FAppearance& Look);
 	void SetIntent(const FFootballerIntent& NewIntent) { Intent = NewIntent; }
 	void SetStyleChain(int32 Value) { StyleChain = Value; }
 	void SetPowers(const FPlayerPowers& NewPowers);
 
 	/** Kinder handling, for somebody playing with their thumbs. */
 	void SetEasy(bool bInEasy) { bEasy = bInEasy; }
+	bool IsEasy() const { return bEasy; }
 
 	/** Frozen players ignore their controls. */
 	void SetFrozen(bool bInFrozen);
@@ -75,8 +75,8 @@ public:
 	void Obey(const FControlFrame& Frame);
 	FFootballerSnapshot Report() const;
 
-	/** Just shows what a player on the host is doing, from here on. For the joiner's rival. */
-	void BecomePuppet();
+	/** A puppet just shows what a player on the host is doing. For everybody on the joiner's computer but themselves. */
+	void SetPuppet(bool bInPuppet);
 
 	/** What the puppet should look like, Lead seconds after the snapshot. */
 	void Mirror(const FFootballerSnapshot& Snapshot, double Lead);
@@ -89,7 +89,21 @@ public:
 
 	virtual void Tick(float DeltaTime) override;
 
-	EFootballTeam GetTeam() const { return Team; }
+	int32 GetSeat() const { return Seat; }
+	EFootballTeam GetTeam() const { return Football::TeamOf(Seat); }
+	bool IsMateOf(const AFootballer& Other) const { return &Other != this && Other.GetTeam() == GetTeam(); }
+
+	/** Who a pass goes to: the teammate nearest the way they are aiming. Null for somebody on their own. */
+	AFootballer* FindReceiver() const;
+
+	/** The teammate who has the ball at their feet, if one of them does. */
+	AFootballer* GetMateOnBall() const;
+
+	/** The ball is theirs or a teammate's to play, so that a pass or a call for one makes more sense than a tackle. Never true for somebody on their own. */
+	bool IsOurBall() const;
+
+	/** Asking for the ball. */
+	bool IsCalling() const { return CallLeft > 0.0; }
 	const FFootballerIntent& GetIntent() const { return Intent; }
 	FVector GetFeet() const;
 	FBallBody GetBallBody() const;
@@ -137,12 +151,19 @@ private:
 		Dive
 	};
 
-	/** A released strike or flick, looking for the ball for a few frames. */
+	enum class EKick : uint8
+	{
+		Strike,
+		Flick,
+		Pass
+	};
+
+	/** A released strike, flick or pass, looking for the ball for a few frames. */
 	struct FSwing
 	{
 		FChargeReading Charge;
 		double TimeLeft = 0.0;
-		bool bFlick = false;
+		EKick Kick = EKick::Strike;
 	};
 
 	/** A trick on the ground, and how far they have got with it. */
@@ -154,6 +175,9 @@ private:
 		/** Straight out of another one, so the ball never comes free in between. */
 		bool bFollowsOn = false;
 
+		/** Whoever they are taking on. */
+		TWeakObjectPtr<AFootballer> Marker;
+
 		/** The rival was not behind them as it began, and so could see it. By the time it turns they may be level. */
 		bool bWatched = false;
 
@@ -162,6 +186,14 @@ private:
 	};
 
 	bool CanAct() const { return !bFrozen && !IsBusy(); }
+
+	/** The nearest of everybody else on the pitch who Fits. Null if nobody does. */
+	AFootballer* FindOther(TFunctionRef<bool(const AFootballer&)> Fits) const;
+	AFootballer* FindNearestRival() const;
+
+	/** Whoever else has the ball at their feet. */
+	AFootballer* FindCarrier() const;
+
 	const FChargeTuning& GetStrikeTuning() const;
 
 	void TickPowers(double DeltaTime);
@@ -169,6 +201,7 @@ private:
 	void TickMovement(double DeltaTime);
 	void TickJump(double DeltaTime);
 	void TickSkill(double DeltaTime);
+	void TickPass(double DeltaTime);
 	void TickSwing(double DeltaTime);
 	void TickLunge(double DeltaTime);
 	void TickMagnet(double DeltaTime);
@@ -195,14 +228,15 @@ private:
 	bool IsBallInReach() const;
 	bool IsBallShielded() const;
 	void PlayBall(const FSwing& Swing);
+	FTouchResult SolveKick(const FSwing& Swing, const FTouchContext& Context) const;
 
 	bool CanStart(ESkill Skill) const;
 	void StartSkill(ESkill Skill);
 	void EndSkill();
 	void FoolRival();
 
-	/** The rival can see enough of the ball to be fooled by what they do with it. */
-	bool IsRivalWatching(const FVector& Front) const;
+	/** They can see enough of the ball to be fooled by what is done with it. */
+	bool IsWatching(const AFootballer* Marker, const FVector& Front) const;
 
 	/** The side with more room on it, or the foot the ball is on if they are in the middle of the pitch. */
 	double FindOpenSide() const;
@@ -217,8 +251,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<AMatchBall> Ball;
 
-	TWeakObjectPtr<AFootballer> Rival;
-	EFootballTeam Team = EFootballTeam::Home;
+	int32 Seat = 0;
 	FFootballerIntent Intent;
 	int32 StyleChain = 0;
 	bool bFrozen = false;
@@ -268,8 +301,14 @@ private:
 	bool bLungeTouched = false;
 	bool bLungeWasHeld = false;
 
+	bool bPassWasHeld = false;
+	double CallLeft = 0.0;
+
 	double StumbleLeft = 0.0;
 	bool bDribbling = false;
+
+	/** Taking the pace off a pass. */
+	bool bReceiving = false;
 
 	/** The foot carrying the ball: DribbleFoot::Left or DribbleFoot::Right. */
 	double Foot = 1.0;
