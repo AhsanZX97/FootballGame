@@ -19,6 +19,9 @@ struct FBallState
 
 	/** A burning ball goes through people. */
 	bool bOnFire = false;
+
+	/** Stuck in a block of ice: it stays where it is, whatever hits it. */
+	bool bIced = false;
 };
 
 enum class EBallContact : uint8

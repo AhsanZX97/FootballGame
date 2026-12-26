@@ -60,6 +60,7 @@ struct FFootballerSnapshot
 	/** The last time something put them off balance. Launch is zero unless it also sent them flying. */
 	UPROPERTY() uint8 Blows = 0;
 	UPROPERTY() FVector_NetQuantize Launch;
+	UPROPERTY() float StumbleTime = 0.f;
 };
 
 /** The ball, as it is on the host. */
@@ -74,6 +75,7 @@ struct FBallSnapshot
 	UPROPERTY() float Knuckle = 0.f;
 	UPROPERTY() float KnuckleTime = 0.f;
 	UPROPERTY() bool bOnFire = false;
+	UPROPERTY() bool bIced = false;
 	UPROPERTY() EMaybeTeam Toucher = EMaybeTeam::Nobody;
 
 	/** Whoever it has just gone through. It cannot bounce off them again straight away. */

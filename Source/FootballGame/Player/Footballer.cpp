@@ -129,6 +129,7 @@ FFootballerSnapshot AFootballer::Report() const
 	Snapshot.bRightFoot = LastMoveFoot > 0.0;
 	Snapshot.Blows = Blows;
 	Snapshot.Launch = LastLaunch;
+	Snapshot.StumbleTime = LastStumble;
 	return Snapshot;
 }
 
@@ -199,7 +200,7 @@ void AFootballer::TakeBlows(const FFootballerSnapshot& Snapshot)
 		return;
 	}
 	KnockdownRespite = 0.0;
-	Snapshot.Launch.IsZero() ? Stumble() : static_cast<void>(KnockDown(Snapshot.Launch));
+	Snapshot.Launch.IsZero() ? Stumble(Snapshot.StumbleTime) : static_cast<void>(KnockDown(Snapshot.Launch));
 	Blows = Snapshot.Blows;
 }
 
@@ -211,9 +212,16 @@ void AFootballer::SetPowers(const FPlayerPowers& NewPowers)
 	}
 	if (NewPowers.bIced && !Powers.bIced)
 	{
+		// Whoever has the ball keeps it, as that freezes too.
+		const bool bHadBall = bDribbling;
 		Lunge = ELunge::None;
 		DropEverything();
+		bDribbling = bHadBall;
 		GetCharacterMovement()->StopMovementImmediately();
+	}
+	if (Powers.bIced && !NewPowers.bIced)
+	{
+		ThawedAt = GetWorld()->GetTimeSeconds();
 	}
 	Powers = NewPowers;
 }
@@ -239,13 +247,13 @@ void AFootballer::ResetAt(const FVector& Location, const FRotator& Rotation)
 	SetActorLocationAndRotation(Location + FVector(0.0, 0.0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.0), Rotation, false, nullptr, ETeleportType::ResetPhysics);
 }
 
-void AFootballer::Stumble()
+void AFootballer::Stumble(double Seconds)
 {
 	if (Lunge == ELunge::None && !bPuppet)
 	{
 		++Blows;
 		LastLaunch = FVector::ZeroVector;
-		StumbleLeft = Stats.StumbleTime;
+		StumbleLeft = LastStumble = Seconds;
 		DropEverything();
 		Avatar->Play(EAvatarAction::Stumble);
 	}
@@ -494,6 +502,13 @@ void AFootballer::TickSwing(double DeltaTime)
 {
 	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
 
+	if (Ball->IsIced())
+	{
+		// Nobody can have a shot ready for the moment it thaws. It has to be won first.
+		StrikeHeld = FlickHeld = 0.0;
+		Swing.Reset();
+		return;
+	}
 	if (const TOptional<FChargeReading> Strike = TickCharge(Intent.bStrikeHeld, DeltaTime, StrikeHeld, GetStrikeTuning()))
 	{
 		Swing = FSwing{*Strike, Stats.SwingWindow, false};
@@ -538,8 +553,18 @@ bool AFootballer::IsBallInReach() const
 bool AFootballer::IsBallShielded() const
 {
 	constexpr double ShieldScale = 0.8;
+	constexpr double ThawTime = 0.5;
 
-	if (!Rival.IsValid() || Ball->GetLastToucher() != Rival.Get() || !Rival->IsDribbling())
+	if (!Rival.IsValid() || !Rival->IsDribbling())
+	{
+		return false;
+	}
+	if (GetWorld()->GetTimeSeconds() - Rival->ThawedAt < ThawTime)
+	{
+		// Whoever froze them had all the time in the world to line this up, so it takes a tackle.
+		return true;
+	}
+	if (Ball->GetLastToucher() != Rival.Get())
 	{
 		return false;
 	}
@@ -613,7 +638,7 @@ void AFootballer::TickLunge(double DeltaTime)
 			GetCharacterMovement()->Velocity = LungeDirection * Tuning.SlideSpeed * Fade;
 		}
 		const double Reach = bSlide ? Tuning.SlideReach : Tuning.SaveReach;
-		if (!bLungeTouched && FVector::Dist(Ball->GetState().Position, GetActorLocation()) < Reach)
+		if (!bLungeTouched && !Ball->IsIced() && FVector::Dist(Ball->GetState().Position, GetActorLocation()) < Reach)
 		{
 			PlayLungeTouch();
 		}
@@ -635,8 +660,9 @@ void AFootballer::StartLunge()
 	const FFootballerTuning& Tuning = Stats;
 	const FBallState& State = Ball->GetState();
 
-	// Low ball: slide for it. High or hammered ball: dive for it.
-	const bool bDive = State.Position.Z - Ball->GetSwell() > HighBall * Size || (State.Velocity.Size() > FastBall && Ball->GetLastToucher() != this);
+	// Low ball: slide for it. High or hammered ball: dive for it. One at a rival's feet is not hammered, however fast they run.
+	const bool bHammered = State.Velocity.Size() > FastBall && Ball->GetLastToucher() != this && !(Rival.IsValid() && Rival->IsDribbling());
+	const bool bDive = State.Position.Z - Ball->GetSwell() > HighBall * Size || bHammered;
 	Lunge = bDive ? ELunge::Dive : ELunge::Slide;
 	LungeTime = 0.0;
 	bLungeTouched = false;
@@ -689,8 +715,6 @@ FVector AFootballer::FindLungePoint(double Speed, double Duration) const
 
 void AFootballer::PlayLungeTouch()
 {
-	constexpr double TackleSpeed = 1250.0;
-	constexpr double TackleLift = 160.0;
 	constexpr double ParrySpeed = 950.0;
 	constexpr double ParryLift = 430.0;
 	constexpr double TackleRange = 170.0;
@@ -698,26 +722,36 @@ void AFootballer::PlayLungeTouch()
 	bLungeTouched = true;
 	const bool bSlide = Lunge == ELunge::Slide;
 	const FVector BallAt = Ball->GetState().Position;
-
-	FVector Away = (Intent.AimPoint - BallAt).GetSafeNormal2D();
-	const FVector Upfield(Football::AttackSign(Team), 0.0, 0.0);
-	if (Away.IsNearlyZero() || (!bSlide && FVector::DotProduct(Away, Upfield) < 0.0))
+	if (!bSlide)
 	{
-		// Never parry a shot into your own net.
-		Away = Upfield;
+		FVector Away = (Intent.AimPoint - BallAt).GetSafeNormal2D();
+		const FVector Upfield(Football::AttackSign(Team), 0.0, 0.0);
+		if (Away.IsNearlyZero() || FVector::DotProduct(Away, Upfield) < 0.0)
+		{
+			// Never parry a shot into your own net.
+			Away = Upfield;
+		}
+		FTouchResult Parry;
+		Parry.Kind = ETouchKind::Save;
+		Parry.Velocity = Away * ParrySpeed + FVector(0.0, 0.0, ParryLift);
+		Ball->Strike(this, Parry);
+		return;
 	}
 
-	const bool bWonFromRival = bSlide && Rival.IsValid() && Ball->GetLastToucher() == Rival.Get()
+	// A ball they are running with is theirs, even if it has just brushed somebody's shins.
+	const bool bWonFromRival = Rival.IsValid() && (Rival->IsDribbling() || Ball->GetLastToucher() == Rival.Get())
 		&& FVector::Dist2D(Rival->GetActorLocation(), BallAt) < TackleRange * Rival->Size;
 
-	FTouchResult Touch;
-	Touch.Kind = bSlide ? ETouchKind::Slide : ETouchKind::Save;
-	Touch.Velocity = Away * (bSlide ? TackleSpeed : ParrySpeed) + FVector(0.0, 0.0, bSlide ? TackleLift : ParryLift);
-	Ball->Strike(this, Touch);
-
+	FTouchContext Context;
+	Context.Ball = Ball->GetState();
+	Context.AimPoint = Intent.AimPoint;
+	Context.Facing = LungeDirection;
+	Ball->Strike(this, TouchSolver::Tackle(Context, UJustFootballSettings::Get().Touch, Ball->GetTuning()));
 	if (bWonFromRival)
 	{
-		Rival->Stumble();
+		// Out from under them. Off their legs, it would be carried along with them.
+		Ball->SlipPast(Rival.Get());
+		Rival->Stumble(Stats.TackledTime);
 	}
 }
 
@@ -731,7 +765,7 @@ void AFootballer::TickMagnet(double DeltaTime)
 	const bool bOwnKick = Ball->GetLastToucher() == this && Ball->GetTimeSinceKick() < LetGo;
 	const bool bRivalHasIt = Rival.IsValid() && Rival->IsDribbling();
 
-	bPullingBall = Powers.bMagnet && CanAct() && !bDribbling && !bOwnKick && Distance < (bRivalHasIt ? Tuning.MagnetStealRange : Tuning.MagnetRange);
+	bPullingBall = Powers.bMagnet && !Ball->IsIced() && CanAct() && !bDribbling && !bOwnKick && Distance < (bRivalHasIt ? Tuning.MagnetStealRange : Tuning.MagnetRange);
 	if (bPullingBall)
 	{
 		Ball->Attract(GetFeet() + FVector(0.0, 0.0, Ball->GetTuning().Radius), Tuning.MagnetPull, Tuning.MagnetSpeed, DeltaTime);
@@ -765,6 +799,12 @@ void AFootballer::TickDribble(double DeltaTime)
 	constexpr double ContestMargin = 45.0;
 	constexpr double MovingSpeed = 60.0;
 
+	if (Ball->IsIced())
+	{
+		// If it froze at the feet of somebody who froze too, it is still theirs when they thaw.
+		bDribbling &= Powers.bIced;
+		return;
+	}
 	const FFootballerTuning& Tuning = Stats;
 	const FBallState& State = Ball->GetState();
 	const double Distance = FVector::Dist2D(State.Position, GetActorLocation());

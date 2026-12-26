@@ -178,6 +178,10 @@ namespace
 FBallStep BallPhysics::Advance(FBallState& Ball, double DeltaTime, const FBallTuning& Tuning, const FArenaTuning& Arena)
 {
 	FBallStep Step;
+	if (Ball.bIced)
+	{
+		return Step;
+	}
 	ForEachStep(DeltaTime, [&](double Dt) { AdvanceStep(Ball, Dt, Tuning, Arena, Step); });
 	return Step;
 }
@@ -217,7 +221,7 @@ bool BallPhysics::PredictLanding(FBallState Ball, const FBallTuning& Tuning, con
 {
 	constexpr double MaxTime = 5.0;
 
-	if (IsRolling(Ball, Tuning))
+	if (Ball.bIced || IsRolling(Ball, Tuning))
 	{
 		return false;
 	}
@@ -238,6 +242,10 @@ bool BallPhysics::PredictLanding(FBallState Ball, const FBallTuning& Tuning, con
 
 void BallPhysics::Attract(FBallState& Ball, const FVector& Point, double Pull, double TopSpeed, double DeltaTime)
 {
+	if (Ball.bIced)
+	{
+		return;
+	}
 	const FVector Wanted = (Point - Ball.Position).GetSafeNormal() * TopSpeed;
 	Ball.Velocity += (Wanted - Ball.Velocity).GetClampedToMaxSize(Pull * DeltaTime);
 	Ball.Spin = FVector::ZeroVector;
@@ -257,7 +265,7 @@ EBodyContact BallPhysics::CollideWithBody(FBallState& Ball, const FBallBody& Bod
 	const FVector Offset = Ball.Position - Body.Feet;
 	const double Contact = Body.Radius + Tuning.Radius;
 	const double Distance = Offset.Size2D();
-	if (Distance >= Contact || Offset.Z > Body.Height + Tuning.Radius * 0.5 || Offset.Z < -Tuning.Radius)
+	if (Ball.bIced || Distance >= Contact || Offset.Z > Body.Height + Tuning.Radius * 0.5 || Offset.Z < -Tuning.Radius)
 	{
 		return EBodyContact::None;
 	}

@@ -108,6 +108,9 @@ struct FTouchTuning
 	UPROPERTY(EditAnywhere, Category = "Touch") float FlickFlatTime = 0.8f;
 	UPROPERTY(EditAnywhere, Category = "Touch") float FlickMaxDistance = 900.f;
 
+	/** A tackle knocks the ball loose this far and no further, so that it cannot roll all the way into the goal. */
+	UPROPERTY(EditAnywhere, Category = "Touch") float TackleDistance = 250.f;
+
 	/** Ball centre above this height (from the player's feet) is volleyed, not kicked. */
 	UPROPERTY(EditAnywhere, Category = "Touch") float VolleyHeight = 48.f;
 	UPROPERTY(EditAnywhere, Category = "Touch") float HeaderHeight = 105.f;
@@ -158,6 +161,9 @@ struct FFootballerTuning
 	/** Recovery when lunging without enough stamina. */
 	UPROPERTY(EditAnywhere, Category = "Lunge") float ExhaustedRecovery = 1.3f;
 	UPROPERTY(EditAnywhere, Category = "Lunge") float StumbleTime = 0.45f;
+
+	/** The same for somebody who has been tackled. Whoever did it is back up at about the same time. Much longer, and every tackle is a free run at goal. */
+	UPROPERTY(EditAnywhere, Category = "Lunge") float TackledTime = 0.75f;
 
 	UPROPERTY(EditAnywhere, Category = "Stamina") float MaxStamina = 100.f;
 	UPROPERTY(EditAnywhere, Category = "Stamina") float SprintDrain = 20.f;
@@ -318,8 +324,11 @@ struct FBrainTuning
 	/** Drops back to its goal when somebody shapes to shoot from a distance. */
 	UPROPERTY(EditAnywhere, Category = "AI") bool bGuardsGoal = false;
 
-	/** Knocks tackles and saves out to the side, instead of down the pitch where they can roll all the way in. */
+	/** Knocks tackles and saves out to the side. Down the pitch, a save can roll all the way in. */
 	UPROPERTY(EditAnywhere, Category = "AI") bool bClearsWide = false;
+
+	/** Seconds it runs the wrong way for before it gets the hang of being dizzy. */
+	UPROPERTY(EditAnywhere, Category = "AI") float DizzyLag = 1.f;
 };
 
 /** On-screen controls. Distances are in 1080p pixels, which on a phone are about 150 to the centimetre. */
@@ -368,6 +377,7 @@ struct FEasyTuning
 		Rival.StandOff = 0.5f;
 		Rival.bGuardsGoal = true;
 		Rival.bClearsWide = true;
+		Rival.DizzyLag = 1.6f;
 	}
 
 	UPROPERTY(EditAnywhere, Category = "Easy") FChargeTuning StrikeCharge;

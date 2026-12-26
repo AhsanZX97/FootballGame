@@ -132,6 +132,7 @@ FFootballerIntent FThumbPlay::Think(const FBrainView& View, const FThumbReading&
 	Intent.Move = Steer(View, Move, Settings);
 	Intent.bSprint = Thumbs.bSprint;
 	Intent.AimPoint = AimAt;
+	const FVector2D TheirOwn = Intent.Move;
 	if (Doing.IsSet())
 	{
 		switch (*Doing)
@@ -143,6 +144,11 @@ FFootballerIntent FThumbPlay::Think(const FBrainView& View, const FThumbReading&
 		case EThumbMove::Trick: Trick(View, Intent); break;
 		case EThumbMove::Jump: Jump(bSecondHeld, Intent); break;
 		}
+	}
+	if (View.Self.bDizzy && Intent.Move != TheirOwn)
+	{
+		// The stick is theirs to get the hang of, but a run the game makes for them has to go the right way.
+		Intent.Move = -Intent.Move;
 	}
 
 	if (View.Self.bBusy)
@@ -260,7 +266,7 @@ TOptional<FSmashPlan> FThumbPlay::FindSmash(const FBrainView& View, const UJustF
 	constexpr double BackwardPace = 250.0;
 
 	const bool bRolling = View.Ball.Position.Z < Lowest * 0.5 && View.Ball.Velocity.Z < 250.0;
-	if (bRolling)
+	if (bRolling || View.Ball.bIced)
 	{
 		return {};
 	}
@@ -368,7 +374,7 @@ void FThumbPlay::Tackle(const FBrainView& View, bool bHeld, const UJustFootballS
 		Stop();
 		return;
 	}
-	if (bCanLunge && GapToBall(View) < Range * View.Self.Size)
+	if (bCanLunge && !View.Ball.bIced && GapToBall(View) < Range * View.Self.Size)
 	{
 		Intent.bLungeHeld = true;
 		Stop();

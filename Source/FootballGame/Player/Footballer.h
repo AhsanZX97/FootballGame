@@ -46,7 +46,8 @@ public:
 	void ResetAt(const FVector& Location, const FRotator& Rotation);
 
 	/** Knocked off balance: slow and unable to act for a moment. */
-	void Stumble();
+	void Stumble() { Stumble(Stats.StumbleTime); }
+	void Stumble(double Seconds);
 
 	/** Sent flying. False if they are encased in ice or have only just got up. */
 	bool KnockDown(const FVector& Launch);
@@ -85,6 +86,9 @@ public:
 	/** True while lunging, recovering, stumbling or frozen solid. */
 	bool IsBusy() const { return Lunge != ELunge::None || StumbleLeft > 0.0 || Powers.bIced; }
 	bool IsAirborne() const;
+
+	/** Slide tackling, or getting up again afterwards. */
+	bool IsSliding() const { return Lunge == ELunge::Slide; }
 
 	/** Unset when nothing is charging. */
 	TOptional<FChargeReading> GetStrikeCharge() const;
@@ -177,6 +181,9 @@ private:
 	/** Eases toward the size the powers ask for. */
 	double Size = 1.0;
 	double KnockdownRespite = 0.0;
+
+	/** When they last came out of the ice, in the world's time. */
+	double ThawedAt = -100.0;
 	bool bPullingBall = false;
 
 	double Stamina = 100.0;
@@ -217,4 +224,5 @@ private:
 	EAvatarAction LastMove;
 	double LastMoveFoot = 1.0;
 	FVector LastLaunch = FVector::ZeroVector;
+	double LastStumble = 0.0;
 };

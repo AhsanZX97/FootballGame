@@ -233,6 +233,7 @@ void UMatchLink::CorrectBall(AMatchState& Match, const FMatchSnapshot& Snapshot,
 	State.Knuckle = Snapshot.Ball.Knuckle;
 	State.KnuckleTime = Snapshot.Ball.KnuckleTime;
 	State.bOnFire = Snapshot.Ball.bOnFire;
+	State.bIced = Snapshot.Ball.bIced;
 	Past.ReplayBall(Then, [&State, &Ball, &Toucher](FPastMoment& Moment, double Elapsed)
 	{
 		BallPhysics::Advance(State, Elapsed, Ball.GetTuning(), UJustFootballSettings::Get().Arena);
