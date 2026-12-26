@@ -411,6 +411,7 @@ bool FOnlineHostTest::RunTest(const FString&)
 
 	Steps.Do([]() { Tap(EKeys::R); }, 0.3f);
 	Steps.Do([this]() { TestTrue("a rematch takes two", FindMatch()->GetHost().bAgain || IsIn(EMatchPhase::Kickoff)); }, 0.f);
+	Steps.Do([]() { Capture(TEXT("online_waiting")); }, 0.f);
 	Steps.Until([]() { return IsIn(EMatchPhase::Playing); }, TEXT("the rematch never started"));
 	Steps.Do([this]() { TestTrue("the rematch is somewhere else", IsAt(EVenue::City)); }, 0.f);
 	Steps.Do([]() { Tap(EKeys::Escape); });

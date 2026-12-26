@@ -21,6 +21,9 @@ namespace Venues
 	/** Where to play after Last. They take turns. */
 	FOOTBALLGAME_API EVenue Next(EVenue Last);
 
+	/** What it is called on screen. */
+	FOOTBALLGAME_API FText Title(EVenue Venue);
+
 	/** For choosing one by hand. Unset if there is nowhere called that. */
 	FOOTBALLGAME_API TOptional<EVenue> Named(const FString& Name);
 }

@@ -1,10 +1,12 @@
 #include "Audio/GameAudio.h"
 #include "Audio/MenuSound.h"
+#include "Ball/MatchBall.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Match/FootballMatch.h"
+#include "Match/MatchState.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -12,6 +14,7 @@
 #include "Player/FootballPlayerController.h"
 #include "Tests/AutomationCommon.h"
 #include "Tests/ScreenLayout.h"
+#include "UI/FullTime.h"
 #include "UI/MainMenu.h"
 #include "UI/MainMenuMode.h"
 #include "UI/MainMenuStage.h"
@@ -507,6 +510,138 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTouchPauseTest, "JustFootball.PlayTouch.pa
 bool FPlayTouchPauseTest::RunTest(const FString&)
 {
 	PauseAndLeave(*this, true);
+	return true;
+}
+
+namespace
+{
+	/** Wins a match, asks for another at full time and loses that one, looking at what is shown on the way. */
+	void PlayAgain(FAutomationTestBase& Test, bool bThumbs)
+	{
+		using namespace MainMenuTest;
+
+		const auto FindState = []() { return AMatchState::In(AutomationCommon::GetAnyGameWorld()); };
+		const auto FindFullTime = []()
+		{
+			const AFootballPlayerController* Player = FindPlayer();
+			return Player ? Player->GetFullTime() : TSharedPtr<SFullTime>();
+		};
+		// Nothing after a step that never came has anything to say.
+		const TSharedRef<bool> bLost = MakeShared<bool>(false);
+		const auto Do = [bLost](TFunction<void()> Step)
+		{
+			FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FFunctionLatentCommand([bLost, Step]()
+			{
+				if (!*bLost)
+				{
+					Step();
+				}
+				return true;
+			})));
+		};
+
+		// Once a phase has been going for a while, by the match's own clock.
+		const auto At = [&Test, bLost, FindState, Do](EMatchPhase Phase, double Time, TFunction<void()> Step)
+		{
+			const auto Ready = [bLost, FindState, Phase, Time]()
+			{
+				const AMatchState* State = FindState();
+				return *bLost || (State && State->IsSetUp() && State->GetRules().GetPhase() == Phase && State->GetRules().GetPhaseTime() >= Time);
+			};
+			const FString Complaint = FString::Printf(TEXT("the match never got to %s"), *UEnum::GetValueAsString(Phase));
+			FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FUntilCommand(Ready, [&Test, bLost, Complaint]() { Test.AddError(Complaint); return *bLost = true; }, 20.f)));
+			Do(Step);
+		};
+		const auto Shoot = [At, bThumbs](EMatchPhase Phase, double Time, const TCHAR* Name)
+		{
+			At(Phase, Time, [Name, bThumbs]() { Capture(FString(bThumbs ? TEXT("show_phone_") : TEXT("show_")) + Name); });
+		};
+		const auto Score = [At, FindState](EFootballTeam Team)
+		{
+			At(EMatchPhase::Playing, 1.0, [FindState, Team]()
+			{
+				constexpr double PastTheLine = 60.0;
+				FindState()->GetBall()->PlaceAt(FVector((FindState()->GetArena().HalfLength + PastTheLine) * Football::AttackSign(Team), 0, 0));
+			});
+		};
+
+		GEngine->Exec(AutomationCommon::GetAnyGameWorld(), *FString::Printf(TEXT("open /Game/Maps/Arena1v1?game=Match?NoPowerUps?Venue=Park%s"), bThumbs ? TEXT("?Touch") : TEXT("")));
+		Shoot(EMatchPhase::Kickoff, 0.12, TEXT("01_clash"));
+		Shoot(EMatchPhase::Kickoff, 0.8, TEXT("02_versus"));
+		Shoot(EMatchPhase::Kickoff, 1.8, TEXT("03_ready"));
+		Shoot(EMatchPhase::Playing, 0.2, TEXT("04_play"));
+		Score(EFootballTeam::Home);
+		Shoot(EMatchPhase::GoalScored, 0.25, TEXT("05_goal"));
+		Shoot(EMatchPhase::GoalScored, 1.2, TEXT("06_goal_quip"));
+		Shoot(EMatchPhase::Kickoff, 1.2, TEXT("07_match_point"));
+		At(EMatchPhase::Playing, 0.5, [&Test, bThumbs]() { Test.TestEqual("the help has made way by now", FindPlayer()->IsHelpVisible(), false); });
+		Score(EFootballTeam::Home);
+		At(EMatchPhase::Finished, 0.3, [&Test, FindFullTime]() { Test.TestFalse("the result comes first", FindFullTime().IsValid()); });
+		At(EMatchPhase::Finished, 2.8, [&Test, FindFullTime, bThumbs]()
+		{
+			const TSharedPtr<SFullTime> Screen = FindFullTime();
+			if (Test.TestTrue("then there is the choice of what to do", Screen.IsValid()))
+			{
+				Test.TestTrue("with the keyboard", Screen->HasKeyboardFocus());
+				Test.TestFalse("and no lobby to go back to", Screen->HasButton(EFullTimeButton::Lobby));
+				Capture(bThumbs ? TEXT("show_phone_08_win") : TEXT("show_08_win"));
+			}
+		});
+		At(EMatchPhase::Finished, 3.0, []() { Tap(EKeys::Escape); });
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FWaitLatentCommand(0.5f)));
+		Do([&Test]()
+		{
+			const TSharedPtr<SPauseMenu> Menu = FindPauseMenu();
+			if (Test.TestTrue("Escape still opens the pause menu", Menu.IsValid()))
+			{
+				Tap(EKeys::Escape);
+			}
+		});
+		At(EMatchPhase::Finished, 3.2, [&Test, FindFullTime]()
+		{
+			const TSharedPtr<SFullTime> Screen = FindFullTime();
+			Test.TestFalse("and closes it", FindPauseMenu().IsValid());
+			if (Test.TestTrue("the choice is still there", Screen.IsValid()))
+			{
+				Test.TestTrue("and has the keyboard back", Screen->HasKeyboardFocus());
+				Click(*Screen->GetButton(EFullTimeButton::Rematch));
+			}
+		});
+		At(EMatchPhase::Kickoff, 0.5, [&Test, FindState, FindFullTime]()
+		{
+			Test.TestEqual("it starts again from nothing", FindState()->GetRules().GetScore(EFootballTeam::Home), 0);
+			Test.TestFalse("the choice has gone", FindFullTime().IsValid());
+			Test.TestTrue("the player is in control again", FSlateApplication::Get().GetKeyboardFocusedWidget() == FSlateApplication::Get().GetGameViewport());
+		});
+		Score(EFootballTeam::Away);
+		Shoot(EMatchPhase::GoalScored, 1.2, TEXT("09_conceded"));
+		Score(EFootballTeam::Away);
+		Shoot(EMatchPhase::Finished, 2.6, TEXT("10_loss"));
+		At(EMatchPhase::Finished, 2.8, [&Test, FindFullTime]()
+		{
+			const TSharedPtr<SFullTime> Screen = FindFullTime();
+			if (Test.TestTrue("full time again", Screen.IsValid()))
+			{
+				Click(*Screen->GetButton(EFullTimeButton::Leave));
+			}
+		});
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FUntilCommand([bLost]() { return *bLost || FindMenu().IsValid(); }, [&Test]() { Test.AddError(TEXT("Main Menu never opened the menu")); return true; }, 30.f)));
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayAgainTest, "JustFootball.Play.introduces both sides and plays again at the press of a button",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FPlayAgainTest::RunTest(const FString&)
+{
+	PlayAgain(*this, false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTouchAgainTest, "JustFootball.PlayTouch.introduces both sides and plays again on a phone",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FPlayTouchAgainTest::RunTest(const FString&)
+{
+	PlayAgain(*this, true);
 	return true;
 }
 

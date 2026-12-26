@@ -22,6 +22,7 @@
 #include "Player/FootballCamera.h"
 #include "Player/FootballInput.h"
 #include "Player/Footballer.h"
+#include "UI/FullTime.h"
 #include "UI/LobbyScreen.h"
 #include "UI/MainMenuMode.h"
 #include "UI/PauseMenu.h"
@@ -55,6 +56,7 @@ void AFootballPlayerController::BeginPlay()
 void AFootballPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
 	RemovePauseMenu();
+	CloseFullTime();
 	CloseLobby();
 	Super::EndPlay(Reason);
 }
@@ -67,6 +69,31 @@ void AFootballPlayerController::TakeControls()
 	SetInputMode(InputMode);
 }
 
+void AFootballPlayerController::HandControlsTo(const TSharedPtr<SWidget>& Screen)
+{
+	Touchscreen.LiftAll();
+	FInputModeUIOnly InputMode;
+	InputMode.SetWidgetToFocus(Screen);
+	SetInputMode(InputMode);
+}
+
+void AFootballPlayerController::PassControlsOn()
+{
+	if (PauseMenu || Lobby)
+	{
+		return;
+	}
+	if (FullTime)
+	{
+		HandControlsTo(FullTime);
+		return;
+	}
+	TakeControls();
+
+	// The keyboard was with the button that has just gone.
+	FSlateApplication::Get().SetAllUserFocusToGameViewport();
+}
+
 void AFootballPlayerController::OpenPauseMenu()
 {
 	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
@@ -75,7 +102,6 @@ void AFootballPlayerController::OpenPauseMenu()
 	{
 		return;
 	}
-	Touchscreen.LiftAll();
 	FSimpleDelegate ToLobby;
 	if (bOnline && HasAuthority())
 	{
@@ -90,10 +116,7 @@ void AFootballPlayerController::OpenPauseMenu()
 		.OnLobby(ToLobby)
 		.OnMainMenu_UObject(this, &AFootballPlayerController::GoToMainMenu);
 	Viewport->AddViewportWidgetContent(PauseMenu.ToSharedRef());
-
-	FInputModeUIOnly InputMode;
-	InputMode.SetWidgetToFocus(PauseMenu);
-	SetInputMode(InputMode);
+	HandControlsTo(PauseMenu);
 }
 
 void AFootballPlayerController::RemovePauseMenu()
@@ -113,10 +136,79 @@ void AFootballPlayerController::Resume()
 	{
 		SetPause(false);
 	}
-	TakeControls();
+	PassControlsOn();
+}
 
-	// The keyboard was with the button that has just gone.
-	FSlateApplication::Get().SetAllUserFocusToGameViewport();
+void AFootballPlayerController::TickFullTime(const AMatchState& Match)
+{
+	/** Long enough that a thumb still playing does not skip the result. */
+	constexpr double ShowResult = 1.0;
+
+	const FMatchRules& Rules = Match.GetRules();
+	if (Rules.GetPhase() == EMatchPhase::Finished && Footballer && !Lobby)
+	{
+		if (!FullTime && !PauseMenu && Rules.GetPhaseTime() > ShowResult)
+		{
+			OpenFullTime();
+		}
+	}
+	else if (FullTime)
+	{
+		CloseFullTime();
+		PassControlsOn();
+	}
+
+	// Whoever has seen a goal knows the way by now, and it can always be asked for again.
+	if (Rules.GetPhase() == EMatchPhase::GoalScored && !bHelpTidied)
+	{
+		bHelpTidied = true;
+		bHelpVisible = false;
+	}
+}
+
+void AFootballPlayerController::OpenFullTime()
+{
+	/** Over the HUD, and under the pause menu. */
+	constexpr int32 BehindPauseMenu = -5;
+
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (!Viewport)
+	{
+		return;
+	}
+	const AMatchState& Match = *AMatchState::In(this);
+	FSimpleDelegate ToLobby;
+	if (Match.IsOnline() && HasAuthority())
+	{
+		ToLobby.BindUObject(this, &AFootballPlayerController::ReturnToLobby);
+	}
+	const auto HasAsked = [this](bool bMyself)
+	{
+		const AMatchState* Now = AMatchState::In(this);
+		return Now && Now->IsOnline() && (bMyself ? Now->GetMyself() : Now->GetOther()).bAgain;
+	};
+	SAssignNew(FullTime, SFullTime)
+		.Thumbs(bTouchscreen)
+		.Online(Match.IsOnline())
+		.Rival(FText::FromString(Match.GetOther().Name))
+		.Waiting_Lambda([HasAsked]() { return HasAsked(true); })
+		.RivalReady_Lambda([HasAsked]() { return HasAsked(false); })
+		.OnRematch_UObject(this, &AFootballPlayerController::OnRematch)
+		.OnLobby(ToLobby)
+		.OnLeave_UObject(this, &AFootballPlayerController::GoToMainMenu)
+		.OnPause_UObject(this, &AFootballPlayerController::OpenPauseMenu);
+	Viewport->AddViewportWidgetContent(FullTime.ToSharedRef(), BehindPauseMenu);
+	HandControlsTo(FullTime);
+}
+
+void AFootballPlayerController::CloseFullTime()
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (FullTime && Viewport)
+	{
+		Viewport->RemoveViewportWidgetContent(FullTime.ToSharedRef());
+	}
+	FullTime.Reset();
 }
 
 void AFootballPlayerController::GoToMainMenu()
@@ -132,6 +224,7 @@ void AFootballPlayerController::GoToMainMenu()
 	const bool bThumbs = Match && UGameplayStatics::HasOption(Match->OptionsString, TEXT("Touch"));
 
 	RemovePauseMenu();
+	CloseFullTime();
 	const FString Menu = FString::Printf(TEXT("game=%s%s"), *AMainMenuMode::StaticClass()->GetPathName(), bThumbs ? TEXT("?Touch") : TEXT(""));
 	UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/Arena1v1"), true, Menu);
 }
@@ -195,8 +288,7 @@ void AFootballPlayerController::TickLobby(const AMatchState& Match)
 	else if (!Match.IsInLobby() && Lobby)
 	{
 		CloseLobby();
-		TakeControls();
-		FSlateApplication::Get().SetAllUserFocusToGameViewport();
+		PassControlsOn();
 		if (FootballCamera)
 		{
 			SetViewTarget(FootballCamera);
@@ -225,7 +317,7 @@ void AFootballPlayerController::OpenLobby(const AMatchState& Match)
 		return;
 	}
 	RemovePauseMenu();
-	Touchscreen.LiftAll();
+	CloseFullTime();
 	SetViewTarget(Match.GetLobbyCamera());
 	OwnAddress = UMatchLobbies::Get(this).IsHostingOnline() ? FString() : UMatchLobbies::GetOwnAddress(*GetWorld());
 
@@ -241,10 +333,7 @@ void AFootballPlayerController::OpenLobby(const AMatchState& Match)
 		.OnStart_UObject(this, &AFootballPlayerController::StartFromLobby)
 		.OnLeave_UObject(this, &AFootballPlayerController::LeaveLobby);
 	Viewport->AddViewportWidgetContent(Lobby.ToSharedRef());
-
-	FInputModeUIOnly InputMode;
-	InputMode.SetWidgetToFocus(Lobby);
-	SetInputMode(InputMode);
+	HandControlsTo(Lobby);
 }
 
 void AFootballPlayerController::CloseLobby()
@@ -297,6 +386,7 @@ void AFootballPlayerController::ReturnToLobby()
 void AFootballPlayerController::LeaveLobby()
 {
 	RemovePauseMenu();
+	CloseFullTime();
 	CloseLobby();
 	UMatchLobbies::Get(this).Leave();
 }
@@ -336,6 +426,10 @@ void AFootballPlayerController::PlayerTick(float DeltaTime)
 			JoinIn(*Match);
 		}
 		TickLobby(*Match);
+	}
+	if (Match && Match->IsSetUp())
+	{
+		TickFullTime(*Match);
 	}
 	if (bPausePressed)
 	{
@@ -541,9 +635,9 @@ void AFootballPlayerController::PressFinger(int32 Finger, const FVector2D& Pixel
 	}
 	else if (Button.IsSet())
 	{
-		// Whoever is playing has read it.
-		bHelpVisible = false;
-		RematchOnTap();
+		// Whoever is playing has read it. A thumb that only waits for the kickoff may not have.
+		const AMatchState* Match = AMatchState::In(this);
+		bHelpVisible &= Match && Match->GetRules().GetPhase() == EMatchPhase::Kickoff;
 	}
 }
 
@@ -567,18 +661,6 @@ void AFootballPlayerController::FlushPressedKeys()
 
 	// The window lost focus, so nobody will say when the fingers lift.
 	Touchscreen.LiftAll();
-}
-
-void AFootballPlayerController::RematchOnTap()
-{
-	/** Long enough that a thumb still playing does not skip the result. */
-	constexpr double ShowResult = 1.0;
-
-	const AMatchState* Match = AMatchState::In(this);
-	if (Match && Match->GetRules().GetPhaseTime() > ShowResult)
-	{
-		OnRematch();
-	}
 }
 
 void AFootballPlayerController::OnToggleTouchscreen()

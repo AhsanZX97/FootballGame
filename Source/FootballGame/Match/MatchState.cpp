@@ -178,7 +178,7 @@ void AMatchState::Tick(float DeltaTime)
 	}
 	if (Rules.GetPhase() == EMatchPhase::Playing && Rules.GetPhaseTime() > LiveHeadlineTime)
 	{
-		Headline = FText::GetEmpty();
+		Call = FCall();
 	}
 	if (Notice.IsSet() && (Notice->Age += DeltaTime) > NoticeLife)
 	{
@@ -194,6 +194,12 @@ void AMatchState::Tick(float DeltaTime)
 		Popup.Age += DeltaTime;
 	}
 	Popups.RemoveAll([](const FMatchPopup& Popup) { return Popup.Age > PopupLife; });
+}
+
+FStanding AMatchState::GetStanding() const
+{
+	const EFootballTeam Mine = GetMyTeam();
+	return {Rules.GetScore(Mine), Rules.GetScore(Football::Opponent(Mine)), GetTuning().GoalsToWin()};
 }
 
 void AMatchState::EnterPhase()
@@ -227,14 +233,12 @@ void AMatchState::EnterPhase()
 			Tricks = 0;
 		}
 		SetUpKickoff();
-		Headline = LOCTEXT("Ready", "READY");
-		HeadlineColour = FLinearColor::White;
+		Call = Commentary::ForKickoff(GetStanding());
 		break;
 
 	case EMatchPhase::Playing:
 		Freeze(false);
-		Headline = LOCTEXT("Play", "PLAY!");
-		HeadlineColour = FootballLook::GoldColour;
+		Call = {LOCTEXT("Play", "PLAY!")};
 		Show(FMatchCue::MakeSound(EMatchSound::Whistle), bOnlyHere);
 		break;
 
@@ -242,8 +246,7 @@ void AMatchState::EnterPhase()
 	{
 		// Whoever has just let one in kicks off.
 		const EFootballTeam Scorer = Football::Opponent(Rules.GetKickoffTeam());
-		Headline = LOCTEXT("Goal", "GOAL!");
-		HeadlineColour = FootballLook::TeamColour(Scorer);
+		Call = Commentary::ForGoal(GetStanding(), Scorer == GetMyTeam(), Style.ValueFor(Scorer), FMath::Rand());
 		SlowTime(GoalSlowScale, GoalSlowTime);
 		Show(FMatchCue::MakeSound(Scorer == GetMyTeam() ? EMatchSound::Goal : EMatchSound::Conceded), bOnlyHere);
 		Freeze(true);
@@ -263,8 +266,7 @@ void AMatchState::EnterPhase()
 		PowerUps.Clear();
 		ApplyPowerUps();
 		const EFootballTeam Winner = Rules.GetWinner(GetTuning()).Get(EFootballTeam::Home);
-		Headline = Winner == GetMyTeam() ? LOCTEXT("Win", "YOU WIN") : LOCTEXT("Lose", "YOU LOSE");
-		HeadlineColour = FootballLook::TeamColour(Winner);
+		Call = Commentary::ForResult(GetStanding(), FMath::Rand());
 		Celebrate(Winner);
 		Show(FMatchCue::MakeSound(EMatchSound::FullTime), bOnlyHere);
 		Show(FMatchCue::MakeSound(Winner == GetMyTeam() ? EMatchSound::Won : EMatchSound::Lost), bOnlyHere);
@@ -389,7 +391,7 @@ void AMatchState::Show(const FMatchCue& Cue, bool bOnlyHere)
 		break;
 
 	case EMatchCue::Popup:
-		Popups.Add({Cue.Text, Cue.Colour, Cue.Location});
+		Popups.Add({Cue.Text, Cue.Colour, Cue.Location, Cue.Amount});
 		break;
 
 	case EMatchCue::Burst:
@@ -609,7 +611,7 @@ void AMatchState::ShowLobby()
 	PowerUps.Clear();
 	Notice.Reset();
 	Popups.Reset();
-	Headline = FText::GetEmpty();
+	Call = FCall();
 	Pay.Reset();
 	Tricks = 0;
 	bShownPhase = false;

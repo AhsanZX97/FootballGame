@@ -3,6 +3,7 @@
 #include "Core/JustFootballSettings.h"
 #include "CoreMinimal.h"
 #include "GameFramework/GameStateBase.h"
+#include "Match/Commentary.h"
 #include "Match/MatchCue.h"
 #include "Match/MatchPay.h"
 #include "Match/MatchRules.h"
@@ -28,6 +29,9 @@ struct FMatchPopup
 	FText Text;
 	FLinearColor Colour = FLinearColor::White;
 	FVector Location = FVector::ZeroVector;
+
+	/** Over 1 goes off with a bang. */
+	float Size = 1.f;
 	double Age = 0.0;
 };
 
@@ -75,9 +79,9 @@ public:
 	/** The latest power-up to be taken. Unset once it is old news. */
 	const TOptional<FPowerUpNotice>& GetNotice() const { return Notice; }
 
-	/** Big centre-screen message for the current moment. Empty if there is none. */
-	FText GetHeadline() const { return Headline; }
-	FLinearColor GetHeadlineColour() const { return HeadlineColour; }
+	/** Big centre-screen message for the current moment, and what there is to add to it. Empty if there is nothing to say. */
+	FText GetHeadline() const { return Call.Headline; }
+	FText GetQuip() const { return Call.Quip; }
 
 	/** What this match has paid whoever is at this screen, and the coins that leaves them with. Empty until it is won, and if only the computer is playing. */
 	const TArray<FPayLine>& GetPay() const { return Pay; }
@@ -156,6 +160,9 @@ private:
 	void Assemble();
 	void ShowPlace();
 
+	/** The score, as whoever is at this screen sees it. */
+	FStanding GetStanding() const;
+
 	/** Shows the phase that the rules have just entered. */
 	void EnterPhase();
 	void SetUpKickoff();
@@ -207,8 +214,7 @@ private:
 	FPowerUps PowerUps;
 	TOptional<FPowerUpNotice> Notice;
 	TArray<FMatchPopup> Popups;
-	FText Headline;
-	FLinearColor HeadlineColour = FLinearColor::White;
+	FCall Call;
 	double SlowTimeLeft = 0.0;
 
 	TArray<FPayLine> Pay;

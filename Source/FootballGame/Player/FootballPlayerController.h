@@ -12,6 +12,7 @@ class AFootballCamera;
 class AFootballer;
 class AMatchBall;
 class AMatchState;
+class SFullTime;
 class SLobby;
 class SPauseMenu;
 class UFootballInput;
@@ -67,6 +68,7 @@ public:
 	/** Null unless it is open. */
 	TSharedPtr<SPauseMenu> GetPauseMenu() const { return PauseMenu; }
 	TSharedPtr<SLobby> GetLobby() const { return Lobby; }
+	TSharedPtr<SFullTime> GetFullTime() const { return FullTime; }
 
 	/** For testing: does what this returns in place of what the keys say. */
 	TFunction<FFootballerIntent()> Script;
@@ -77,14 +79,23 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
-	/** Keyboard, mouse and touches go to the match. */
+	/** Keyboard, mouse and touches go to the match, or to this screen. */
 	void TakeControls();
+	void HandControlsTo(const TSharedPtr<SWidget>& Screen);
+
+	/** Gives them to whatever is on top now that a screen has gone. */
+	void PassControlsOn();
 	void RemovePauseMenu();
 	void Resume();
 	void GoToMainMenu();
 
 	/** Somebody joining has to find their player once the match has arrived, and again if the lobby moves them to the other team. */
 	void JoinIn(const AMatchState& Match);
+
+	/** Offers a rematch once the result has been up for a moment, and tidies up when the next match starts. */
+	void TickFullTime(const AMatchState& Match);
+	void OpenFullTime();
+	void CloseFullTime();
 
 	/** Shows the lobby for as long as the match is in it. */
 	void TickLobby(const AMatchState& Match);
@@ -108,7 +119,6 @@ private:
 	void PressFinger(int32 Finger, const FVector2D& Pixel);
 	void DragFinger(int32 Finger, const FVector2D& Pixel);
 	void DragMouse();
-	void RematchOnTap();
 	bool IsHeld(const class UInputAction* Action) const;
 
 	void OnCycleCamera();
@@ -126,8 +136,12 @@ private:
 	mutable FVector LastAim = FVector::ZeroVector;
 	bool bHelpVisible = true;
 
+	/** Whether the help has made way for a match that is well under way. */
+	bool bHelpTidied = false;
+
 	TSharedPtr<SPauseMenu> PauseMenu;
 	TSharedPtr<SLobby> Lobby;
+	TSharedPtr<SFullTime> FullTime;
 
 	/** What the lobby tells the host to give to a friend. */
 	FString OwnAddress;

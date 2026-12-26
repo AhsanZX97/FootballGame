@@ -10,13 +10,14 @@ FMatchCue FMatchCue::MakeSound(EMatchSound Sound, double Volume, double Pitch, c
 	return Cue;
 }
 
-FMatchCue FMatchCue::MakePopup(const FText& Text, const FLinearColor& Colour, const FVector& Location)
+FMatchCue FMatchCue::MakePopup(const FText& Text, const FLinearColor& Colour, const FVector& Location, double Size)
 {
 	FMatchCue Cue;
 	Cue.Kind = EMatchCue::Popup;
 	Cue.Text = Text;
 	Cue.Colour = Colour;
 	Cue.Location = Location;
+	Cue.Amount = Size;
 	return Cue;
 }
 

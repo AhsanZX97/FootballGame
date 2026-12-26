@@ -534,7 +534,7 @@ void AFootballMatch::OnBallTouched(const FBallTouch& Touch)
 		constexpr double HitStopScale = 0.08;
 		constexpr double HitStopTime = 0.07;
 		State->SlowTime(HitStopScale, HitStopTime);
-		State->Show(FMatchCue::MakePopup(LOCTEXT("Perfect", "PERFECT"), FootballLook::GoldColour, Ball.Position + FVector(0.0, 0.0, 20.0)));
+		State->Show(FMatchCue::MakePopup(LOCTEXT("Perfect", "PERFECT"), FootballLook::GoldColour, Ball.Position + FVector(0.0, 0.0, 170.0), FMatchCue::BigPopup));
 		State->Show(FMatchCue::MakeShake(0.8));
 	}
 }
@@ -565,7 +565,7 @@ void AFootballMatch::OnBlasted(AFootballer* Attacker, AFootballer* Victim)
 	State->Show(FMatchCue::MakeShake(0.9));
 	if (Victim->KnockDown(GetBall()->GetState().Velocity.GetSafeNormal2D() * Shove + FVector(0.0, 0.0, Lift)))
 	{
-		State->Show(FMatchCue::MakePopup(LOCTEXT("Blasted", "BLASTED!"), Colour, At + FVector(0.0, 0.0, 90.0)));
+		State->Show(FMatchCue::MakePopup(LOCTEXT("Blasted", "BLASTED!"), Colour, At + FVector(0.0, 0.0, 90.0), FMatchCue::BigPopup));
 	}
 }
 
@@ -573,7 +573,7 @@ void AFootballMatch::OnTrampled(AFootballer* Trampler, AFootballer* Victim)
 {
 	const FLinearColor Colour = FootballLook::PowerUpColour(EPowerUp::Giant);
 	State->Show(FMatchCue::MakeShockwave(Victim->GetFeet(), Colour, 200.0));
-	State->Show(FMatchCue::MakePopup(LOCTEXT("Flattened", "FLATTENED!"), Colour, Victim->GetActorLocation() + FVector(0.0, 0.0, 90.0)));
+	State->Show(FMatchCue::MakePopup(LOCTEXT("Flattened", "FLATTENED!"), Colour, Victim->GetActorLocation() + FVector(0.0, 0.0, 90.0), FMatchCue::BigPopup));
 	State->Show(FMatchCue::MakeSound(EMatchSound::Flattened, 1.0, 1.0, Victim->GetActorLocation()));
 	State->Show(FMatchCue::MakeShake(0.7));
 }
@@ -610,7 +610,7 @@ void AFootballMatch::OnGoal(EFootballTeam Scorer)
 
 void AFootballMatch::OnSuperJump(AFootballer* Player)
 {
-	State->Show(FMatchCue::MakePopup(LOCTEXT("SuperJump", "SKY JUMP"), FootballLook::GoldColour, Player->GetActorLocation() + FVector(0.0, 0.0, 90.0)));
+	State->Show(FMatchCue::MakePopup(LOCTEXT("SuperJump", "SKY JUMP"), FootballLook::GoldColour, Player->GetActorLocation() + FVector(0.0, 0.0, 90.0), FMatchCue::BigPopup));
 	State->Show(FMatchCue::MakeSound(EMatchSound::SuperJump, 1.0, 1.0, Player->GetActorLocation()));
 }
 
