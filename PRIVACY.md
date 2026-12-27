@@ -20,7 +20,7 @@ Nothing about you is sent anywhere.
 
 This only happens if you choose Play vs Human.
 
-- **Epic Online Services.** The game signs in to Epic Games' online service with an anonymous ID made for your device, so no Epic account is needed. Epic receives that ID, your IP address and basic details of your device and platform, to list lobbies and connect players. Epic handles this under [its privacy policy](https://www.epicgames.com/site/privacypolicy).
+- **Epic Online Services.** The game signs in to Epic Games' online service with an anonymous ID made for your device, so no Epic account is needed. Epic receives that ID, your IP address and basic details of your device and platform, to list lobbies and connect players. Its software also sends Epic technical measurements of the connection, such as response times and error codes. Epic handles this under [its privacy policy](https://www.epicgames.com/site/privacypolicy).
 - **Lobbies.** If you host a lobby, its name, your player name and the match settings are shown to anybody looking for a game.
 - **The other player.** They see your player name and your footballer's look, and receive the controls you press during the match. Where possible the two devices connect directly, so the other player's device can see your IP address. Otherwise the connection passes through Epic's relay servers.
 - **Local network.** Without Epic, lobbies are found on your own network, and the same details pass between the two devices.
