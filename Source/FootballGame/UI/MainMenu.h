@@ -16,6 +16,7 @@ enum class EMainMenuButton : uint8
 	Customize,
 	Exit,
 	Sound,
+	Privacy,
 
 	// Behind Play.
 	VsComputer,
@@ -52,6 +53,7 @@ public:
 		SLATE_EVENT(FOnMatchChosen, OnVsComputer)
 		SLATE_EVENT(FSimpleDelegate, OnVsHuman)
 		SLATE_EVENT(FSimpleDelegate, OnCustomize)
+		SLATE_EVENT(FSimpleDelegate, OnPrivacy)
 		SLATE_EVENT(FSimpleDelegate, OnExit)
 	SLATE_END_ARGS()
 

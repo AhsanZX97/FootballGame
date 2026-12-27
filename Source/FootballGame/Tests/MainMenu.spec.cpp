@@ -118,6 +118,7 @@ BEGIN_DEFINE_SPEC(FMainMenuSpec, "JustFootball.MainMenu",
 	int32 Humans = 0;
 	int32 Exits = 0;
 	int32 Customizes = 0;
+	int32 Privacies = 0;
 	FVolumes Volumes;
 	TSharedPtr<SMainMenu> Menu;
 
@@ -138,6 +139,7 @@ void FMainMenuSpec::Define()
 		Humans = 0;
 		Exits = 0;
 		Customizes = 0;
+		Privacies = 0;
 		Volumes = {0.5f, 0.5f};
 		SAssignNew(Menu, SMainMenu)
 			.Volumes_Lambda([this]() { return Volumes; })
@@ -145,6 +147,7 @@ void FMainMenuSpec::Define()
 			.OnVsComputer_Lambda([this](EMatchMode Chosen) { ++Matches; Mode = Chosen; })
 			.OnVsHuman_Lambda([this]() { ++Humans; })
 			.OnCustomize_Lambda([this]() { ++Customizes; })
+			.OnPrivacy_Lambda([this]() { ++Privacies; })
 			.OnExit_Lambda([this]() { ++Exits; });
 	});
 	AfterEach([this]() { Menu.Reset(); });
@@ -223,6 +226,16 @@ void FMainMenuSpec::Define()
 		TestEqual("matches", Matches, 0);
 	});
 
+	It("opens the privacy policy when Privacy is pressed", [this]()
+	{
+		if (TestTrue("there is a button for it", Menu->HasButton(EMainMenuButton::Privacy)))
+		{
+			PressEnterOn(EMainMenuButton::Privacy);
+			TestEqual("opened", Privacies, 1);
+			TestEqual("matches", Matches, 0);
+		}
+	});
+
 	It("has the volumes behind Sound", [this]()
 	{
 		TestFalse("not until then", Menu->IsShowingSound());
@@ -282,9 +295,9 @@ void FMainMenuSpec::Define()
 				}
 				return Count;
 			};
-			TestEqual("buttons", CountButtons(), 3);
+			TestEqual("buttons", CountButtons(), 4);
 			PressEnterOn(EMainMenuButton::Play);
-			TestEqual("buttons for choosing who to play", CountButtons(), 5);
+			TestEqual("buttons for choosing who to play", CountButtons(), 6);
 		});
 
 		It("goes back before it exits", [this]()

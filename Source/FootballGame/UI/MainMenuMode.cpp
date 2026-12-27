@@ -4,6 +4,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformProcess.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Locker/LockerSave.h"
@@ -20,6 +21,12 @@
 #include "UI/MainMenuStage.h"
 #include "UI/PictureBooth.h"
 #include "UI/Versus.h"
+
+namespace
+{
+	/** The app stores want this reachable from inside the game. It is PRIVACY.md in this repo. */
+	const TCHAR* const PrivacyPolicy = TEXT("https://github.com/AhsanZX97/FootballGame/blob/main/PRIVACY.md");
+}
 
 AMainMenuController::AMainMenuController()
 {
@@ -45,6 +52,7 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 		.OnVsComputer_UObject(this, &AMainMenuController::PlayMatch)
 		.OnVsHuman_UObject(this, &AMainMenuController::OpenVersus)
 		.OnCustomize_UObject(this, &AMainMenuController::OpenLocker)
+		.OnPrivacy_Lambda([]() { FPlatformProcess::LaunchURL(PrivacyPolicy, nullptr, nullptr); })
 		.OnExit_UObject(this, &AMainMenuController::ExitGame);
 	ShowOnScreen(Menu.ToSharedRef());
 

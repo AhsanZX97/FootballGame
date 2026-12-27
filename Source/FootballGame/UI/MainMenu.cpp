@@ -40,7 +40,7 @@ namespace
 		int32 RivalText;
 		int32 CoinsText;
 
-		/** In the corner across from the coins. */
+		/** The buttons in the corners: Sound across from the coins, and Privacy below it. */
 		float SoundWidth;
 		float SoundHeight;
 		int32 SoundText;
@@ -91,6 +91,13 @@ void SMainMenu::Construct(const FArguments& Args)
 					SNew(SBox).WidthOverride(Sizes.SoundWidth).HeightOverride(Sizes.SoundHeight)
 					[
 						Add(EMainMenuButton::Sound, LOCTEXT("Sound", "Sound"), Blue, Sizes.SoundText, FSimpleDelegate::CreateSP(this, &SMainMenu::ToggleSound))
+					]
+				]
+				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(CoinsMargin)
+				[
+					SNew(SBox).WidthOverride(Sizes.SoundWidth).HeightOverride(Sizes.SoundHeight)
+					[
+						Add(EMainMenuButton::Privacy, LOCTEXT("Privacy", "Privacy"), Blue, Sizes.SoundText, Args._OnPrivacy)
 					]
 				]
 				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, ButtonsTop, 0.f, 0.f)
