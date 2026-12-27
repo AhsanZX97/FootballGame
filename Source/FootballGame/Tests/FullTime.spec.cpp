@@ -15,13 +15,14 @@ BEGIN_DEFINE_SPEC(FFullTimeSpec, "JustFootball.FullTime",
 	bool bRivalReady = false;
 	TSharedPtr<SFullTime> Screen;
 
-	void Open(bool bThumbs, bool bOnline, const FSimpleDelegate& ToLobby = FSimpleDelegate())
+	void Open(bool bThumbs, bool bOnline, const FSimpleDelegate& ToLobby = FSimpleDelegate(), bool bTutorial = false)
 	{
 		Rematches = Leaves = Pauses = 0;
 		bWaiting = bRivalReady = false;
 		SAssignNew(Screen, SFullTime)
 			.Thumbs(bThumbs)
 			.Online(bOnline)
+			.Tutorial(bTutorial)
 			.Rival(INVTEXT("Alex"))
 			.Waiting_Lambda([this]() { return bWaiting; })
 			.RivalReady_Lambda([this]() { return bRivalReady; })
@@ -120,6 +121,16 @@ void FFullTimeSpec::Define()
 		Open(false, true, FSimpleDelegate::CreateLambda([&Returns]() { ++Returns; }));
 		PressEnterOn(EFullTimeButton::Lobby);
 		TestEqual("returns", Returns, 1);
+	});
+
+	It("goes on to a real match after the tutorial, rather than the same again", [this]()
+	{
+		TestTrue("usually a rematch", Says(TEXT("Rematch")));
+		Open(false, false, FSimpleDelegate(), true);
+		TestFalse("not of the tutorial", Says(TEXT("Rematch")));
+		TestTrue("play now", Says(TEXT("Play Now")));
+		PressEnterOn(EFullTimeButton::Rematch);
+		TestEqual("pressed", Rematches, 1);
 	});
 
 	It("mentions the key on a computer, and not on a phone", [this]()

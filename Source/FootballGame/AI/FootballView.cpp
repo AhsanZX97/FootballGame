@@ -56,6 +56,8 @@ FBrainView Football::See(const AFootballer& Self, const AMatchBall& Ball)
 		View.Possession = Toucher->GetTeam();
 	}
 
+	View.bPassSpot = Self.GetPassSpot().IsSet();
+	View.Drill = Self.GetDrill();
 	TArray<FBrainPlayer> Rivals;
 	for (const TWeakObjectPtr<AFootballer>& Player : Ball.GetPlayers())
 	{
@@ -73,6 +75,12 @@ FBrainView Football::See(const AFootballer& Self, const AMatchBall& Ball)
 		View.Rival = Rivals[0];
 		Rivals.RemoveAt(0);
 		View.OtherRivals = MoveTemp(Rivals);
+	}
+	else
+	{
+		// Nobody is there in the tutorial, so put them a long way behind, where they are never in the way or nearer the ball.
+		constexpr double Nowhere = 100000.0;
+		View.Rival.Feet = FVector(-Football::AttackSign(View.Team) * Nowhere, 0.0, 0.0);
 	}
 	return View;
 }

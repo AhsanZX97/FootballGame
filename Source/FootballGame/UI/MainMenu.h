@@ -17,6 +17,7 @@ enum class EMainMenuButton : uint8
 	Exit,
 	Sound,
 	Privacy,
+	Tutorial,
 
 	// Behind Play.
 	VsComputer,
@@ -37,6 +38,7 @@ public:
 	SLATE_BEGIN_ARGS(SMainMenu)
 		: _Logo(nullptr)
 		, _Thumbs(false)
+		, _Newcomer(false)
 		, _Coins(0)
 	{
 	}
@@ -46,6 +48,9 @@ public:
 		/** Laid out for a phone: bigger buttons, and none to exit, as phones have their own way out. */
 		SLATE_ARGUMENT(bool, Thumbs)
 
+		/** Has never played, so Play Now is the tutorial, just this once. */
+		SLATE_ARGUMENT(bool, Newcomer)
+
 		/** How many they have to spend on customizing. */
 		SLATE_ATTRIBUTE(int32, Coins)
 		SLATE_ATTRIBUTE(FVolumes, Volumes)
@@ -54,6 +59,7 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnVsHuman)
 		SLATE_EVENT(FSimpleDelegate, OnCustomize)
 		SLATE_EVENT(FSimpleDelegate, OnPrivacy)
+		SLATE_EVENT(FSimpleDelegate, OnTutorial)
 		SLATE_EVENT(FSimpleDelegate, OnExit)
 	SLATE_END_ARGS()
 

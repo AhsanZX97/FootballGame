@@ -150,7 +150,7 @@ AFootballer* AFootballer::FindReceiver() const
 
 bool AFootballer::IsOurBall() const
 {
-	if (!FindReceiver())
+	if (!CanPass())
 	{
 		return false;
 	}
@@ -804,7 +804,7 @@ void AFootballer::TickPass(double DeltaTime)
 	CallLeft = FMath::Max(0.0, CallLeft - DeltaTime);
 	const bool bPressed = Intent.bPassHeld && !bPassWasHeld;
 	bPassWasHeld = Intent.bPassHeld;
-	if (!bPressed || bFrozen || !FindReceiver())
+	if (!bPressed || bFrozen || !CanPass())
 	{
 		return;
 	}
@@ -917,7 +917,8 @@ FTouchResult AFootballer::SolveKick(const FSwing& InSwing, const FTouchContext& 
 		return TouchSolver::Flick(Context, Tuning, Ball->GetTuning());
 	}
 	const AFootballer* Receiver = InSwing.Kick == EKick::Pass ? FindReceiver() : nullptr;
-	if (!Receiver)
+	const bool bToSpot = InSwing.Kick == EKick::Pass && !Receiver && PassSpot.IsSet();
+	if (!Receiver && !bToSpot)
 	{
 		return TouchSolver::Strike(Context, Tuning, Ball->GetTuning());
 	}
@@ -929,7 +930,8 @@ FTouchResult AFootballer::SolveKick(const FSwing& InSwing, const FTouchContext& 
 			Rivals.Add(Player->GetFeet());
 		}
 	}
-	return TouchSolver::Pass(Context, {Receiver->GetFeet(), Receiver->GetVelocity()}, Rivals, Tuning, Ball->GetTuning(), Ball->GetArena());
+	const FReceiver To = bToSpot ? FReceiver{*PassSpot} : FReceiver{Receiver->GetFeet(), Receiver->GetVelocity()};
+	return TouchSolver::Pass(Context, To, Rivals, Tuning, Ball->GetTuning(), Ball->GetArena());
 }
 
 void AFootballer::PlayBall(const FSwing& InSwing)
@@ -961,6 +963,10 @@ void AFootballer::PlayBall(const FSwing& InSwing)
 	ActOut(ActionFor(Touch.Kind));
 	bDribbling = false;
 	Ball->Strike(this, Touch);
+	if (InSwing.Kick == EKick::Pass)
+	{
+		OnPass.Broadcast(this);
+	}
 }
 
 void AFootballer::TickLunge(double DeltaTime)
@@ -1195,7 +1201,7 @@ void AFootballer::TickDribble(double DeltaTime)
 	// In a trick the ball darts about, but they are the one doing it.
 	const bool bRunningAway = !Trick.IsSet() && Pace >= Tuning.ControlMaxRelativeSpeed * (bReceiving ? Tuning.ReceivingScale : 1.f);
 
-	bDribbling = CanAct() && !IsAirborne() && !bJustKicked && !bTaken
+	bDribbling = CanAct() && Drill != EDrill::Tackle && !IsAirborne() && !bJustKicked && !bTaken
 		&& Distance < Tuning.ControlRadius
 		&& State.Position.Z - Ball->GetSwell() - GetFeet().Z < MaxBallHeight * Size
 		&& !bRunningAway;

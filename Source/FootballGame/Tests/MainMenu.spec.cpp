@@ -7,6 +7,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Match/FootballMatch.h"
 #include "Match/MatchState.h"
+#include "Match/Tutorial.h"
+#include "Match/Venue.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -119,6 +121,7 @@ BEGIN_DEFINE_SPEC(FMainMenuSpec, "JustFootball.MainMenu",
 	int32 Exits = 0;
 	int32 Customizes = 0;
 	int32 Privacies = 0;
+	int32 Tutorials = 0;
 	FVolumes Volumes;
 	TSharedPtr<SMainMenu> Menu;
 
@@ -140,6 +143,7 @@ void FMainMenuSpec::Define()
 		Exits = 0;
 		Customizes = 0;
 		Privacies = 0;
+		Tutorials = 0;
 		Volumes = {0.5f, 0.5f};
 		SAssignNew(Menu, SMainMenu)
 			.Volumes_Lambda([this]() { return Volumes; })
@@ -148,6 +152,7 @@ void FMainMenuSpec::Define()
 			.OnVsHuman_Lambda([this]() { ++Humans; })
 			.OnCustomize_Lambda([this]() { ++Customizes; })
 			.OnPrivacy_Lambda([this]() { ++Privacies; })
+			.OnTutorial_Lambda([this]() { ++Tutorials; })
 			.OnExit_Lambda([this]() { ++Exits; });
 	});
 	AfterEach([this]() { Menu.Reset(); });
@@ -236,6 +241,21 @@ void FMainMenuSpec::Define()
 		}
 	});
 
+	It("has the tutorial for whenever they want it", [this]()
+	{
+		PressEnterOn(EMainMenuButton::Tutorial);
+		TestEqual("started", Tutorials, 1);
+		TestEqual("matches", Matches, 0);
+	});
+
+	It("starts somebody new off with the tutorial", [this]()
+	{
+		SAssignNew(Menu, SMainMenu).Newcomer(true).OnTutorial_Lambda([this]() { ++Tutorials; });
+		PressEnterOn(EMainMenuButton::Play);
+		TestEqual("started", Tutorials, 1);
+		TestFalse("without asking who to play", Menu->IsChoosingRival());
+	});
+
 	It("has the volumes behind Sound", [this]()
 	{
 		TestFalse("not until then", Menu->IsShowingSound());
@@ -295,9 +315,9 @@ void FMainMenuSpec::Define()
 				}
 				return Count;
 			};
-			TestEqual("buttons", CountButtons(), 4);
+			TestEqual("buttons", CountButtons(), 5);
 			PressEnterOn(EMainMenuButton::Play);
-			TestEqual("buttons for choosing who to play", CountButtons(), 6);
+			TestEqual("buttons for choosing who to play", CountButtons(), 7);
 		});
 
 		It("goes back before it exits", [this]()
@@ -327,7 +347,8 @@ bool FPlayMenuTest::RunTest(const FString&)
 	/** Long enough for the logo and buttons to finish popping in. */
 	constexpr float IntroTime = 2.f;
 
-	// Without a game mode, as when the game starts.
+	// Not somebody new, whose Play Now is the tutorial. Without a game mode, as when the game starts.
+	UTutorialSave::NoteSeen();
 	GEngine->Exec(AutomationCommon::GetAnyGameWorld(), TEXT("open /Game/Maps/Arena1v1"));
 	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return FindMenu().IsValid(); }, [this]() { AddError(TEXT("the menu never opened")); return true; }, 30.f));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(IntroTime));
@@ -502,6 +523,10 @@ namespace
 			}
 		});
 		Until([]() { return FindMenu().IsValid(); }, TEXT("Main Menu never opened the menu"));
+
+		// The buttons take a moment to pop in.
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FWaitLatentCommand(1.5f)));
+		Do([bThumbs]() { Capture(bThumbs ? TEXT("menu_phone") : TEXT("menu_after_pause")); });
 		Do([&Test, bThumbs]()
 		{
 			const TSharedPtr<SMainMenu> Menu = FindMenu();
@@ -655,6 +680,89 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTouchAgainTest, "JustFootball.PlayTouch.in
 bool FPlayTouchAgainTest::RunTest(const FString&)
 {
 	PlayAgain(*this, true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayFirstTimeTest, "JustFootball.PlayTutorial.comes before the first match, and after that only when asked for",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FPlayFirstTimeTest::RunTest(const FString&)
+{
+	using namespace MainMenuTest;
+
+	/** Long enough for the buttons to finish popping in. */
+	constexpr float IntroTime = 2.f;
+
+	const auto Do = [](TFunction<void()> Step, float Pause = 0.5f)
+	{
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FFunctionLatentCommand([Step]() { Step(); return true; })));
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FWaitLatentCommand(Pause)));
+	};
+	const auto Until = [this](TFunction<bool()> Ready, const TCHAR* Complaint)
+	{
+		FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FUntilCommand(Ready, [this, Complaint]() { AddError(Complaint); return true; }, 30.f)));
+	};
+	const auto FindState = []() { return AMatchState::In(AutomationCommon::GetAnyGameWorld()); };
+	const auto IsTutorialOn = [FindState]() { return IsMatchOn() && FindState()->GetTutorial(); };
+	const auto OpenMenu = [Do, Until]()
+	{
+		Do([]() { GEngine->Exec(AutomationCommon::GetAnyGameWorld(), TEXT("open /Game/Maps/Arena1v1")); });
+		Until([]() { return FindMenu().IsValid(); }, TEXT("the menu never opened"));
+		Do([]() {}, IntroTime);
+	};
+	const auto ClickOn = [Do](EMainMenuButton Button)
+	{
+		Do([Button]()
+		{
+			if (const TSharedPtr<SMainMenu> Menu = FindMenu())
+			{
+				Click(*Menu->GetButton(Button));
+			}
+		});
+	};
+
+	UTutorialSave::Forget();
+	UVenueSave::Forget();
+	OpenMenu();
+	Do([]() { Capture(TEXT("tutorial_0_menu")); });
+	ClickOn(EMainMenuButton::Play);
+	Until(IsTutorialOn, TEXT("the first Play Now did not start the tutorial"));
+
+	// Leaves in the middle of it, which still counts as having had it.
+	OpenMenu();
+	ClickOn(EMainMenuButton::Play);
+	Do([this]()
+	{
+		const TSharedPtr<SMainMenu> Menu = FindMenu();
+		TestTrue("the second Play Now asks who to play", Menu.IsValid() && Menu->IsChoosingRival());
+	});
+	ClickOn(EMainMenuButton::Tutorial);
+	Until(IsTutorialOn, TEXT("the Tutorial button did not start it"));
+	Do([FindState]()
+	{
+		constexpr double PastTheLine = 60.0;
+		if (AMatchState* State = FindState())
+		{
+			State->GetBall()->PlaceAt(FVector(State->GetArena().HalfLength + PastTheLine, 0, 0));
+		}
+	});
+	Until([]() { return FindPlayer() && FindPlayer()->GetFullTime().IsValid(); }, TEXT("the goal did not end the tutorial"));
+	Do([]() {}, 1.f);
+	Do([]()
+	{
+		if (const TSharedPtr<SFullTime> Screen = FindPlayer() ? FindPlayer()->GetFullTime() : nullptr)
+		{
+			Click(*Screen->GetButton(EFullTimeButton::Rematch));
+		}
+	});
+	Until([FindState]() { return IsMatchOn() && !FindState()->GetTutorial(); }, TEXT("Play Now did not go on to a match"));
+	Do([this, FindState]()
+	{
+		if (const AMatchState* State = FindState())
+		{
+			TestEqual("against somebody", State->GetPlayers().Num(), 2);
+			TestTrue("the player is in control", FSlateApplication::Get().GetKeyboardFocusedWidget() == FSlateApplication::Get().GetGameViewport());
+		}
+	});
 	return true;
 }
 

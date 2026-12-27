@@ -19,6 +19,15 @@
 
 #define LOCTEXT_NAMESPACE "JustFootball"
 
+namespace
+{
+	void OpenArena(const UObject* Context, const FString& Extra, bool bThumbs)
+	{
+		const FString Options = FString::Printf(TEXT("game=%s?%s%s"), *AFootballMatch::StaticClass()->GetPathName(), *Extra, bThumbs ? TEXT("?Touch") : TEXT(""));
+		UGameplayStatics::OpenLevel(Context, TEXT("/Game/Maps/Arena1v1"), true, Options);
+	}
+}
+
 AFootballMatch::AFootballMatch()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -27,6 +36,16 @@ AFootballMatch::AFootballMatch()
 	GameStateClass = AMatchState::StaticClass();
 	PlayerControllerClass = AFootballPlayerController::StaticClass();
 	HUDClass = AFootballHUD::StaticClass();
+}
+
+void AFootballMatch::Open(const UObject* Context, EMatchMode Mode, bool bThumbs)
+{
+	OpenArena(Context, TEXT("Mode=") + Football::ModeName(Mode).ToString(), bThumbs);
+}
+
+void AFootballMatch::OpenTutorial(const UObject* Context, bool bThumbs)
+{
+	OpenArena(Context, TEXT("Tutorial"), bThumbs);
 }
 
 void AFootballMatch::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -38,6 +57,14 @@ void AFootballMatch::InitGame(const FString& MapName, const FString& Options, FS
 	bOnline = UGameplayStatics::HasOption(Options, TEXT("Online"));
 	Mode = Football::ModeNamed(UGameplayStatics::ParseOption(Options, TEXT("Mode"))).Get(EMatchMode::OneVsOne);
 	FixedVenue = Venues::Named(UGameplayStatics::ParseOption(Options, TEXT("Venue")));
+	bTutorial = !bOnline && UGameplayStatics::HasOption(Options, TEXT("Tutorial"));
+	if (bTutorial)
+	{
+		// Always the same, and it does not use up a turn of the venues.
+		bNoPowerUps = true;
+		Mode = EMatchMode::OneVsOne;
+		FixedVenue = FixedVenue.Get(EVenue::Rooftop);
+	}
 	if (bOnline)
 	{
 		GameSession->MaxPlayers = 2;
@@ -58,6 +85,12 @@ void AFootballMatch::StartPlay()
 	State = GetGameState<AMatchState>();
 	Super::StartPlay();
 
+	if (bTutorial)
+	{
+		// Straight away, so that it does not start by itself again even if they leave in the middle of it.
+		UTutorialSave::NoteSeen();
+		State->Tutorial.Emplace();
+	}
 	State->OnArrival.AddUObject(this, &AFootballMatch::Meet);
 	FLobbySettings Settings;
 	Settings.SetMode(Mode);
@@ -76,6 +109,10 @@ void AFootballMatch::StartPlay()
 		if (bTouch)
 		{
 			Human->UseTouchscreen(true);
+		}
+		if (bTutorial)
+		{
+			Human->PutHelpAway();
 		}
 	}
 	if (Human)
@@ -129,6 +166,8 @@ void AFootballMatch::Meet(AFootballer* Player)
 	Player->OnSuperJump.AddUObject(this, &AFootballMatch::OnSuperJump);
 	Player->OnTrampled.AddUObject(this, &AFootballMatch::OnTrampled);
 	Player->OnFooled.AddUObject(this, &AFootballMatch::OnFooled);
+	Player->OnSkill.AddUObject(this, &AFootballMatch::OnSkill);
+	Player->OnPass.AddUObject(this, &AFootballMatch::OnPass);
 }
 
 void AFootballMatch::KickOff()
@@ -291,6 +330,44 @@ void AFootballMatch::Tick(float DeltaTime)
 	}
 	TickPowerUps(DeltaTime);
 	HelpThumbs();
+	if (bTutorial)
+	{
+		TickTutorial();
+	}
+}
+
+void AFootballMatch::TickTutorial()
+{
+	if (bBallAstray)
+	{
+		bBallAstray = false;
+		GetBall()->PlaceAt(FTutorial::BallSpot());
+	}
+	const AFootballer& Player = *GetPlayer(0);
+	if (Player.IsDribbling())
+	{
+		Teach(ELesson::Run);
+	}
+	if (Player.IsAirborne() && !Player.IsBusy())
+	{
+		// Off the ground, and not in a dive.
+		Teach(ELesson::Jump);
+	}
+}
+
+void AFootballMatch::Teach(ELesson Done)
+{
+	if (!bTutorial || GetRules().GetPhase() != EMatchPhase::Playing || !State->Tutorial->Learn(Done))
+	{
+		return;
+	}
+	AFootballer* Player = GetPlayer(0);
+	const ELesson Next = State->Tutorial->GetLesson();
+	Player->SetDrill(Next == ELesson::Tackle ? EDrill::Tackle : Next == ELesson::Jump ? EDrill::Jump : EDrill::None);
+	Player->SetPassSpot(Next == ELesson::Pass ? FTutorial::PassSpot(Player->GetFeet(), State->GetArena()) : TOptional<FVector>());
+	const double Pitch = 1.0 + 0.15 * static_cast<int32>(Done);
+	State->Show(FMatchCue::MakeSound(EMatchSound::Style, 1.0, Pitch));
+	State->Show(FMatchCue::MakePopup(LOCTEXT("LessonLearnt", "NICE!"), FootballLook::GoldColour, Player->GetActorLocation() + FVector(0.0, 0.0, 120.0), FMatchCue::BigPopup));
 }
 
 void AFootballMatch::EnterPhase()
@@ -515,9 +592,14 @@ void AFootballMatch::OnBallTouched(const FBallTouch& Touch)
 	{
 		return;
 	}
+	if (Touch.Kind == ETouchKind::Flick)
+	{
+		Teach(ELesson::Trick);
+	}
 
 	if (Touch.Kind == ETouchKind::Slide || Touch.Kind == ETouchKind::Save)
 	{
+		Teach(ELesson::Tackle);
 		State->Show(FMatchCue::MakePopup(Football::TouchName(Touch.Kind), FootballLook::TeamColour(Team), Ball.Position + FVector(0.0, 0.0, 60.0)));
 	}
 
@@ -590,6 +672,11 @@ void AFootballMatch::OnFooled(AFootballer* Attacker, AFootballer* Victim, ESkill
 
 void AFootballMatch::OnGoal(EFootballTeam Scorer)
 {
+	if (bTutorial && Scorer != EFootballTeam::Home)
+	{
+		bBallAstray = true;
+		return;
+	}
 	const double LiveTime = GetRules().GetPhaseTime();
 	if (!State->Rules.ScoreGoal(Scorer))
 	{
@@ -612,6 +699,16 @@ void AFootballMatch::OnSuperJump(AFootballer* Player)
 {
 	State->Show(FMatchCue::MakePopup(LOCTEXT("SuperJump", "SKY JUMP"), FootballLook::GoldColour, Player->GetActorLocation() + FVector(0.0, 0.0, 90.0), FMatchCue::BigPopup));
 	State->Show(FMatchCue::MakeSound(EMatchSound::SuperJump, 1.0, 1.0, Player->GetActorLocation()));
+}
+
+void AFootballMatch::OnPass(AFootballer* Player)
+{
+	Teach(ELesson::Pass);
+}
+
+void AFootballMatch::OnSkill(AFootballer* Player)
+{
+	Teach(ELesson::Trick);
 }
 
 #undef LOCTEXT_NAMESPACE

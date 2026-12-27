@@ -111,4 +111,14 @@ FCall Commentary::ForResult(const FStanding& Standing, uint32 Pick)
 	return bWon ? FCall{LOCTEXT("Win", "YOU WIN!"), Say(CloseWin, Thrashing, Win)} : FCall{LOCTEXT("Lose", "YOU LOSE!"), Say(CloseLoss, Thrashed, Loss)};
 }
 
+FCall Commentary::ForTutorial()
+{
+	return {LOCTEXT("WarmUp", "WARM-UP!"), LOCTEXT("WarmUpQuip", "Just you, a ball and a goal")};
+}
+
+FCall Commentary::ForTutorialOver()
+{
+	return {LOCTEXT("AllSet", "ALL SET!"), LOCTEXT("AllSetQuip", "Now try all that on a rival")};
+}
+
 #undef LOCTEXT_NAMESPACE

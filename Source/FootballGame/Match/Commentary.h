@@ -34,6 +34,10 @@ namespace Commentary
 	FOOTBALLGAME_API FCall ForGoal(const FStanding& Standing, bool bMine, int32 Tricks, uint32 Pick);
 	FOOTBALLGAME_API FCall ForResult(const FStanding& Standing, uint32 Pick);
 
+	/** The tutorial, before it starts and after the goal that ends it. The last word sends them off to a real match. */
+	FOOTBALLGAME_API FCall ForTutorial();
+	FOOTBALLGAME_API FCall ForTutorialOver();
+
 	/** How long a style chain has to be to make a goal a golazo. */
 	constexpr int32 GolazoTricks = 2;
 }

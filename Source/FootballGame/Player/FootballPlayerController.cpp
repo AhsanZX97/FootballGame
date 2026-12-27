@@ -190,6 +190,7 @@ void AFootballPlayerController::OpenFullTime()
 	SAssignNew(FullTime, SFullTime)
 		.Thumbs(bTouchscreen)
 		.Online(Match.IsOnline())
+		.Tutorial(Match.GetTutorial() != nullptr)
 		.Rival(FText::FromString(Match.GetOther().Name))
 		.Waiting_Lambda([HasAsked]() { return HasAsked(true); })
 		.RivalReady_Lambda([HasAsked]() { return HasAsked(false); })
@@ -219,14 +220,23 @@ void AFootballPlayerController::GoToMainMenu()
 		return;
 	}
 
-	// Not what T has switched on: a computer's menu stays laid out for the mouse.
-	const AGameModeBase* Match = GetWorld()->GetAuthGameMode();
-	const bool bThumbs = Match && UGameplayStatics::HasOption(Match->OptionsString, TEXT("Touch"));
-
 	RemovePauseMenu();
 	CloseFullTime();
-	const FString Menu = FString::Printf(TEXT("game=%s%s"), *AMainMenuMode::StaticClass()->GetPathName(), bThumbs ? TEXT("?Touch") : TEXT(""));
+	const FString Menu = FString::Printf(TEXT("game=%s%s"), *AMainMenuMode::StaticClass()->GetPathName(), HasPhoneMenus() ? TEXT("?Touch") : TEXT(""));
 	UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/Arena1v1"), true, Menu);
+}
+
+void AFootballPlayerController::GoToMatch()
+{
+	RemovePauseMenu();
+	CloseFullTime();
+	AFootballMatch::Open(this, EMatchMode::OneVsOne, HasPhoneMenus());
+}
+
+bool AFootballPlayerController::HasPhoneMenus() const
+{
+	const AGameModeBase* Match = GetWorld()->GetAuthGameMode();
+	return Match && UGameplayStatics::HasOption(Match->OptionsString, TEXT("Touch"));
 }
 
 bool AFootballPlayerController::HasTouchscreen()
@@ -574,7 +584,7 @@ void AFootballPlayerController::FitTouchscreen()
 		}
 		Touchscreen.SetSafeArea(Safe.Left / TouchscreenScale, Safe.Right / TouchscreenScale);
 	}
-	Touchscreen.SetPassing(Footballer->FindReceiver() != nullptr);
+	Touchscreen.SetPassing(Footballer->CanPass());
 }
 
 void AFootballPlayerController::UseTouchscreen(bool bUse)
@@ -692,6 +702,14 @@ void AFootballPlayerController::OnToggleHelp()
 
 void AFootballPlayerController::OnRematch()
 {
+	if (const AMatchState* State = AMatchState::In(this); State && State->GetTutorial())
+	{
+		if (State->GetRules().GetPhase() == EMatchPhase::Finished)
+		{
+			GoToMatch();
+		}
+		return;
+	}
 	if (AFootballMatch* Match = GetWorld()->GetAuthGameMode<AFootballMatch>())
 	{
 		Match->AskForRematch(true);

@@ -99,7 +99,7 @@ void AMatchState::SetUp()
 void AMatchState::Assemble()
 {
 	Ball->SetArena(GetArena());
-	const int32 Count = Football::SeatCount(GetMode());
+	const int32 Count = Tutorial ? 1 : Football::SeatCount(GetMode());
 	if (Players.Num() != Count)
 	{
 		while (Players.Num() > Count)
@@ -157,7 +157,7 @@ FMatchTuning AMatchState::GetTuning() const
 {
 	FMatchTuning Tuning = UJustFootballSettings::Get().Match;
 	Tuning.BestOf = IsOnline() ? Settings.BestOf : UJustFootballSettings::Get().GetBestOf(GetMode());
-	return Tuning;
+	return Tutorial ? FTutorial::Hurry(Tuning) : Tuning;
 }
 
 void AMatchState::Tick(float DeltaTime)
@@ -233,7 +233,7 @@ void AMatchState::EnterPhase()
 			Tricks = 0;
 		}
 		SetUpKickoff();
-		Call = Commentary::ForKickoff(GetStanding());
+		Call = Tutorial ? Commentary::ForTutorial() : Commentary::ForKickoff(GetStanding());
 		break;
 
 	case EMatchPhase::Playing:
@@ -246,7 +246,9 @@ void AMatchState::EnterPhase()
 	{
 		// Whoever has just let one in kicks off.
 		const EFootballTeam Scorer = Football::Opponent(Rules.GetKickoffTeam());
-		Call = Commentary::ForGoal(GetStanding(), Scorer == GetMyTeam(), Style.ValueFor(Scorer), FMath::Rand());
+
+		// The one in the tutorial has nobody to beat, so it is called like any other rather than as the winner.
+		Call = Commentary::ForGoal(Tutorial ? FStanding{1, 0, 2} : GetStanding(), Scorer == GetMyTeam(), Style.ValueFor(Scorer), FMath::Rand());
 		SlowTime(GoalSlowScale, GoalSlowTime);
 		Show(FMatchCue::MakeSound(Scorer == GetMyTeam() ? EMatchSound::Goal : EMatchSound::Conceded), bOnlyHere);
 		Freeze(true);
@@ -266,7 +268,8 @@ void AMatchState::EnterPhase()
 		PowerUps.Clear();
 		ApplyPowerUps();
 		const EFootballTeam Winner = Rules.GetWinner(GetTuning()).Get(EFootballTeam::Home);
-		Call = Commentary::ForResult(GetStanding(), FMath::Rand());
+		const AFootballPlayerController* Human = Cast<AFootballPlayerController>(GetWorld()->GetFirstPlayerController());
+		Call = Tutorial ? Commentary::ForTutorialOver() : Commentary::ForResult(GetStanding(), FMath::Rand());
 		Celebrate(Winner);
 		Show(FMatchCue::MakeSound(EMatchSound::FullTime), bOnlyHere);
 		Show(FMatchCue::MakeSound(Winner == GetMyTeam() ? EMatchSound::Won : EMatchSound::Lost), bOnlyHere);
@@ -284,7 +287,7 @@ void AMatchState::RivalLeft()
 void AMatchState::PayUp(EMatchEnd End)
 {
 	const AFootballPlayerController* Human = Cast<AFootballPlayerController>(GetWorld()->GetFirstPlayerController());
-	if (!Pay.IsEmpty() || !Human || !Human->GetFootballer())
+	if (!Pay.IsEmpty() || Tutorial || !Human || !Human->GetFootballer())
 	{
 		return;
 	}
@@ -323,7 +326,7 @@ void AMatchState::SetUpKickoff()
 	PowerUps.Clear();
 	Notice.Reset();
 	ApplyPowerUps();
-	Ball->PlaceAt(Formation::BallSpot(Taker));
+	Ball->PlaceAt(Tutorial ? FTutorial::BallSpot() : Formation::BallSpot(Taker));
 
 	for (AFootballer* Player : Players)
 	{

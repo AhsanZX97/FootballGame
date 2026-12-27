@@ -7,6 +7,7 @@
 #include "Locker/LockerSession.h"
 #include "Locker/Wardrobe.h"
 #include "Match/FootballMatch.h"
+#include "Match/Tutorial.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -695,6 +696,8 @@ bool FPlayLockerTest::RunTest(const FString&)
 	const FMoneyTuning& Money = UJustFootballSettings::Get().Money;
 	constexpr int32 Spare = 45;
 	StartWith(Money.Common + Money.Best + Money.Nice + Spare);
+	// Somebody new would get the tutorial from Play Now.
+	UTutorialSave::NoteSeen();
 	AutomationOpenMap(TEXT("/Game/Maps/Arena1v1"), true);
 	Until(TEXT("the menu"), []() { return FindController() && FindController()->GetMenu(); });
 	Do(2.f, []() { Click(FindController()->GetMenu()->GetButton(EMainMenuButton::Customize)); });
@@ -850,6 +853,7 @@ bool FPlayLockerThumbsTest::RunTest(const FString&)
 	const TSharedRef<double> Was = MakeShared<double>(0.0);
 
 	StartWith(UJustFootballSettings::Get().Money.Common);
+	UTutorialSave::NoteSeen();
 	AutomationOpenMap(TEXT("/Game/Maps/Arena1v1?Touch"), true);
 	Until(TEXT("the menu"), []() { return FindController() && FindController()->GetMenu(); });
 	Do(2.f, []() { Capture(TEXT("thumbs_01_menu")); });

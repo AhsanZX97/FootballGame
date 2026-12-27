@@ -18,6 +18,7 @@ public:
 	SLATE_BEGIN_ARGS(SFullTime)
 		: _Thumbs(false)
 		, _Online(false)
+		, _Tutorial(false)
 		, _Waiting(false)
 		, _RivalReady(false)
 	{
@@ -25,6 +26,9 @@ public:
 		/** Bigger, for fingers, and without mentioning the keys. */
 		SLATE_ARGUMENT(bool, Thumbs)
 		SLATE_ARGUMENT(bool, Online)
+
+		/** The end of the tutorial, where it is on to a real match instead of a rematch. */
+		SLATE_ARGUMENT(bool, Tutorial)
 
 		/** What whoever is at the other end is called. */
 		SLATE_ARGUMENT(FText, Rival)

@@ -9,6 +9,7 @@
 #include "Match/MatchRules.h"
 #include "Match/PowerUps.h"
 #include "Match/StyleChain.h"
+#include "Match/Tutorial.h"
 #include "Match/Venue.h"
 #include "Online/Lobby.h"
 #include "MatchState.generated.h"
@@ -111,6 +112,9 @@ public:
 	/** The project's settings, but for as many goals as the mode or the host calls for. */
 	FMatchTuning GetTuning() const;
 
+	/** How far they have got with the tutorial. Null in a real match. */
+	const FTutorial* GetTutorial() const { return Tutorial.GetPtrOrNull(); }
+
 	/** Against somebody else, rather than the computer. */
 	bool IsOnline() const { return GetNetMode() != NM_Standalone; }
 
@@ -208,6 +212,9 @@ private:
 
 	/** By the id of the power-up they show. */
 	UPROPERTY() TMap<int32, TObjectPtr<APowerUpPickup>> Pickups;
+
+	/** Set before anybody is on the pitch, as there is only one of them. */
+	TOptional<FTutorial> Tutorial;
 
 	FMatchRules Rules;
 	FStyleChain Style;

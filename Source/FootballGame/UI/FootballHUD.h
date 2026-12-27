@@ -32,6 +32,8 @@ private:
 	void DrawLanding(const AMatchState& Match);
 
 	/** Who is on which side, and who would get a pass. Only needed when there are teams. */
+	/** The ring to pass to in the tutorial. */
+	void DrawPassSpot(const AFootballer& Me);
 	void DrawTeams(const AMatchState& Match, const AFootballer& Me);
 	void DrawPlayerAids(const AMatchState& Match, const AFootballer& Player, bool bShowAim);
 

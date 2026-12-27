@@ -10,6 +10,7 @@
 #include "Locker/LockerSave.h"
 #include "Locker/LockerSession.h"
 #include "Match/FootballMatch.h"
+#include "Match/Tutorial.h"
 #include "MoviePlayer.h"
 #include "Online/EpicLogin.h"
 #include "Online/MatchLobbies.h"
@@ -46,6 +47,7 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 	SAssignNew(Menu, SMainMenu)
 		.Logo(Logo)
 		.Thumbs(bThumbs)
+		.Newcomer(UTutorialSave::IsNeeded())
 		.Coins_Lambda([this]() { return Coins; })
 		.Volumes_Lambda([this]() { return UGameAudio::In(this)->GetVolumes(); })
 		.OnVolumes_Lambda([this](const FVolumes& Volumes) { UGameAudio::In(this)->SetVolumes(Volumes); })
@@ -53,6 +55,7 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 		.OnVsHuman_UObject(this, &AMainMenuController::OpenVersus)
 		.OnCustomize_UObject(this, &AMainMenuController::OpenLocker)
 		.OnPrivacy_Lambda([]() { FPlatformProcess::LaunchURL(PrivacyPolicy, nullptr, nullptr); })
+		.OnTutorial_UObject(this, &AMainMenuController::PlayTutorial)
 		.OnExit_UObject(this, &AMainMenuController::ExitGame);
 	ShowOnScreen(Menu.ToSharedRef());
 
@@ -236,9 +239,13 @@ void AMainMenuController::PlayMatch(EMatchMode Mode)
 {
 	// Gives the keyboard back to the game. The match sets up the mouse for itself.
 	SetInputMode(FInputModeGameOnly());
+	AFootballMatch::Open(this, Mode, bThumbs);
+}
 
-	const FString Match = FString::Printf(TEXT("game=%s?Mode=%s%s"), *AFootballMatch::StaticClass()->GetPathName(), *Football::ModeName(Mode).ToString(), bThumbs ? TEXT("?Touch") : TEXT(""));
-	UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/Arena1v1"), true, Match);
+void AMainMenuController::PlayTutorial()
+{
+	SetInputMode(FInputModeGameOnly());
+	AFootballMatch::OpenTutorial(this, bThumbs);
 }
 
 void AMainMenuController::ExitGame()

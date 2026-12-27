@@ -62,7 +62,7 @@ void SFullTime::Construct(const FArguments& Args)
 		[
 			SNew(SBox).Visibility(Unless(EVisibility::Hidden, EVisibility::SelfHitTestInvisible))
 			[
-				Add(EFullTimeButton::Rematch, LOCTEXT("Rematch", "Rematch!"), HudLook::Gold, EMenuSound::Press, FSimpleDelegate::CreateSP(this, &SFullTime::AskAgain))
+				Add(EFullTimeButton::Rematch, Args._Tutorial ? LOCTEXT("PlayNow", "Play Now") : LOCTEXT("Rematch", "Rematch!"), HudLook::Gold, EMenuSound::Press, FSimpleDelegate::CreateSP(this, &SFullTime::AskAgain))
 			]
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
@@ -76,7 +76,7 @@ void SFullTime::Construct(const FArguments& Args)
 				]
 			]
 		];
-	if (!Args._Thumbs)
+	if (!Args._Thumbs && !Args._Tutorial)
 	{
 		Rematch->AddSlot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f, -8.f, -10.f, 0.f)
 		[

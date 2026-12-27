@@ -94,6 +94,12 @@ void FCommentarySpec::Define()
 		});
 	});
 
+	It("sends them from the tutorial to a real match", [this]()
+	{
+		TestFalse("something to start with", Commentary::ForTutorial().Headline.IsEmpty());
+		TestTrue("somebody to play", Quip(Commentary::ForTutorialOver()).Contains(TEXT("rival")));
+	});
+
 	Describe("at full time", [this]()
 	{
 		It("tells the winner from the loser", [this]()

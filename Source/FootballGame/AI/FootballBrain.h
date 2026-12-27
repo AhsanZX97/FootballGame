@@ -41,6 +41,10 @@ struct FBrainView
 	/** Everybody else. Nobody, in a 1v1. */
 	TArray<FBrainPlayer> OtherRivals;
 	TArray<FBrainPlayer> Mates;
+
+	/** There is a spot to pass to in place of a teammate, as in the tutorial. */
+	bool bPassSpot = false;
+	EDrill Drill = EDrill::None;
 	FBallState Ball;
 	FArenaTuning Arena;
 

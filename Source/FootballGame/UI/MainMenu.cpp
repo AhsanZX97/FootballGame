@@ -40,7 +40,7 @@ namespace
 		int32 RivalText;
 		int32 CoinsText;
 
-		/** The buttons in the corners: Sound across from the coins, and Privacy below it. */
+		/** The buttons in the corners: Sound across from the coins, and Privacy and Tutorial below them. */
 		float SoundWidth;
 		float SoundHeight;
 		int32 SoundText;
@@ -100,6 +100,13 @@ void SMainMenu::Construct(const FArguments& Args)
 						Add(EMainMenuButton::Privacy, LOCTEXT("Privacy", "Privacy"), Blue, Sizes.SoundText, Args._OnPrivacy)
 					]
 				]
+				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(CoinsMargin)
+				[
+					SNew(SBox).WidthOverride(Sizes.SoundWidth).HeightOverride(Sizes.SoundHeight)
+					[
+						Add(EMainMenuButton::Tutorial, LOCTEXT("Tutorial", "Tutorial"), Green, Sizes.SoundText, Args._OnTutorial)
+					]
+				]
 				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, ButtonsTop, 0.f, 0.f)
 				[
 					SNew(SBox)
@@ -153,7 +160,8 @@ TSharedRef<SWidget> SMainMenu::Add(EMainMenuButton Button, const FText& Label, c
 TSharedRef<SWidget> SMainMenu::MakeButtons(const FArguments& Args)
 {
 	const FButtonSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
-	const TSharedRef<SWidget> Play = Add(EMainMenuButton::Play, LOCTEXT("PlayNow", "Play Now"), Gold, Sizes.PlayText, FSimpleDelegate::CreateSP(this, &SMainMenu::Open, EPage::Rivals));
+	const FSimpleDelegate OnPlay = Args._Newcomer ? Args._OnTutorial : FSimpleDelegate::CreateSP(this, &SMainMenu::Open, EPage::Rivals);
+	const TSharedRef<SWidget> Play = Add(EMainMenuButton::Play, LOCTEXT("PlayNow", "Play Now"), Gold, Sizes.PlayText, OnPlay);
 	const TSharedRef<SWidget> Customize = Add(EMainMenuButton::Customize, LOCTEXT("Customize", "Customize"), Green, Sizes.SmallText, Args._OnCustomize);
 	const TSharedRef<SHorizontalBox> SmallButtons = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.45f)[Customize];

@@ -11,6 +11,7 @@
 #include "Match/FootballArena.h"
 #include "Match/FootballMatch.h"
 #include "Match/MatchState.h"
+#include "Match/Tutorial.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -319,6 +320,8 @@ namespace OnlineTest
 
 		void OpenVersus(bool bThumbs = false)
 		{
+			// Somebody new would get the tutorial instead.
+			UTutorialSave::NoteSeen();
 			GEngine->Exec(AutomationCommon::GetAnyGameWorld(), bThumbs ? TEXT("open /Game/Maps/Arena1v1?Touch") : TEXT("open /Game/Maps/Arena1v1"));
 			Until([]() { return FindMenu().IsValid(); }, TEXT("the menu never opened"));
 			Do([]() {}, 1.5f);

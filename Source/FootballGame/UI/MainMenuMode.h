@@ -40,6 +40,7 @@ protected:
 
 private:
 	void PlayMatch(EMatchMode Mode);
+	void PlayTutorial();
 	void OpenLocker();
 	void CloseLocker();
 	void OpenVersus();

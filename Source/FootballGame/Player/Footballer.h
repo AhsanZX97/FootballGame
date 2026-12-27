@@ -96,6 +96,16 @@ public:
 	/** Who a pass goes to: the teammate nearest the way they are aiming. Null for somebody on their own. */
 	AFootballer* FindReceiver() const;
 
+	/** Somewhere to pass to with no teammate about, for the tutorial. */
+	void SetPassSpot(const TOptional<FVector>& Spot) { PassSpot = Spot; }
+	const TOptional<FVector>& GetPassSpot() const { return PassSpot; }
+
+	void SetDrill(EDrill InDrill) { Drill = InDrill; }
+	EDrill GetDrill() const { return Drill; }
+
+	/** There is somebody, or somewhere, to pass to. */
+	bool CanPass() const { return PassSpot.IsSet() || FindReceiver(); }
+
 	/** The teammate who has the ball at their feet, if one of them does. */
 	AFootballer* GetMateOnBall() const;
 
@@ -142,6 +152,9 @@ public:
 
 	/** They have started a trick on the ground. Puppets say so as well. */
 	FOnSkill OnSkill;
+
+	/** They have played a pass, rather than a shot. */
+	FOnSkill OnPass;
 
 private:
 	enum class ELunge : uint8
@@ -333,4 +346,7 @@ private:
 	double LastMoveFoot = 1.0;
 	FVector LastLaunch = FVector::ZeroVector;
 	double LastStumble = 0.0;
+
+	TOptional<FVector> PassSpot;
+	EDrill Drill = EDrill::None;
 };

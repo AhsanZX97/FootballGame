@@ -12,6 +12,8 @@
 #include "GameFramework/Controller.h"
 #include "Match/FootballArena.h"
 #include "Match/FootballMatch.h"
+#include "Match/MatchState.h"
+#include "Match/Tutorial.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -151,6 +153,9 @@ namespace
 
 	/** Plain again, with the on-screen controls up. */
 	const TCHAR* TouchArena = TEXT("/Game/Maps/Arena1v1?game=Match?Venue=Rooftop?NoPowerUps?Touch");
+
+	/** With nobody else on the pitch. */
+	const TCHAR* TutorialArena = TEXT("/Game/Maps/Arena1v1?game=Match?Tutorial");
 
 	/** With a teammate, against two rivals. */
 	const TCHAR* TeamArena = TEXT("/Game/Maps/Arena1v1?game=Match?Mode=2v2?Venue=Rooftop?NoPowerUps");
@@ -1320,6 +1325,244 @@ bool FPlayFirstToThreeTest::RunTest(const FString&)
 		Capture(TEXT("team_4_won"));
 	})
 	.Then(0.2, [](AFootballMatch&, AFootballPlayerController&) { UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0); });
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+namespace
+{
+	bool IsOn(const AFootballMatch& Match, ELesson Lesson)
+	{
+		const FTutorial* Tutorial = AMatchState::In(&Match)->GetTutorial();
+		return Tutorial && Tutorial->GetLesson() == Lesson;
+	}
+
+	/** After the shot: the goal is the end of it, without any pay. */
+	void EndTutorial(FPlayScript& Script, FAutomationTestBase& Test, const FString& Prefix)
+	{
+		Script.When([](const AFootballMatch& Match) { return Match.GetRules().GetPhase() == EMatchPhase::GoalScored; }, 2.0, [&Test](AFootballMatch& Match, AFootballPlayerController&)
+		{
+			Test.TestEqual("it goes in", Match.GetRules().GetScore(EFootballTeam::Home), 1);
+		})
+		.Then(0.6, [Prefix](AFootballMatch&, AFootballPlayerController&) { Capture(Prefix + TEXT("_8_goal")); })
+		.When([](const AFootballMatch& Match) { return Match.GetRules().GetPhase() == EMatchPhase::Finished; }, 5.0, [&Test](AFootballMatch& Match, AFootballPlayerController&)
+		{
+			Test.TestTrue("one goal ends it", Match.GetRules().GetPhase() == EMatchPhase::Finished);
+			Test.TestEqual("nobody was beaten, so it does not pay", AMatchState::In(&Match)->GetCoins(), 0);
+		})
+		.Then(2.6, [&Test, Prefix](AFootballMatch&, AFootballPlayerController& Controller)
+		{
+			Test.TestTrue("there is a way on", Controller.GetFullTime().IsValid());
+			Capture(Prefix + TEXT("_9_over"));
+		})
+		.Then(0.2, [](AFootballMatch&, AFootballPlayerController&) {});
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTutorialTest, "JustFootball.PlayTutorial.teaches everything up to a goal with nobody else there", PlayFlags)
+bool FPlayTutorialTest::RunTest(const FString&)
+{
+	AutomationOpenMap(TutorialArena, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("the tutorial never went live")); return true; }, 30.f));
+
+	const TSharedRef<FVector> Spot = MakeShared<FVector>(FVector::ZeroVector);
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(0.1, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestEqual("players on the pitch", Match.GetPlayers().Num(), 1);
+		TestTrue("running comes first", IsOn(Match, ELesson::Run));
+		TestFalse("one thing to read at a time", Controller.IsHelpVisible());
+		Match.GetBall()->PlaceAt(FVector(-1560, 0, 0));
+	})
+	.Then(0.2, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("their own goal does not count", IsLive() && Match.GetRules().GetScore(EFootballTeam::Away) == 0);
+		TestTrue("the ball is back", FVector::Dist2D(Match.GetBall()->GetState().Position, FTutorial::BallSpot()) < 30.0);
+	})
+	.Then(0.4, [](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		Capture(TEXT("tutorial_1_run"));
+		Press(Controller, EKeys::W);
+		Press(Controller, EKeys::D);
+	})
+	.When([](const AFootballMatch& Match) { return Match.GetPlayer(0)->GetFeet().Y > FTutorial::BallSpot().Y - 40.0; }, 2.0,
+		[](AFootballMatch&, AFootballPlayerController& Controller) { Release(Controller, EKeys::D); })
+	.When([](const AFootballMatch& Match) { return Match.GetPlayer(0)->IsDribbling(); }, 3.0, [](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		Release(Controller, EKeys::W);
+	})
+	.Then(0.5, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("getting to the ball is enough", IsOn(Match, ELesson::Trick));
+		Capture(TEXT("tutorial_2_trick"));
+		Press(Controller, EKeys::W);
+	})
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Press(Controller, EKeys::E); })
+	.Then(0.1, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		Release(Controller, EKeys::E);
+		TestTrue("so is any trick", IsOn(Match, ELesson::Pass));
+	})
+	.Then(0.7, [](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		Release(Controller, EKeys::W);
+		PointAt(Controller, FVector(1500, 0, 150));
+	})
+	.Then(0.8, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("there is a ring to pass to", Match.GetPlayer(0)->GetPassSpot().IsSet());
+		TestTrue("with the ball", Match.GetPlayer(0)->IsDribbling());
+		Capture(TEXT("tutorial_3_pass"));
+	})
+	.Then(0.1, [Spot](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		*Spot = Match.GetPlayer(0)->GetPassSpot().Get(FVector::ZeroVector);
+		Press(Controller, EKeys::RightMouseButton);
+	})
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Release(Controller, EKeys::RightMouseButton); })
+	.When([Spot](const AFootballMatch& Match) { return FVector::Dist2D(Match.GetBall()->GetState().Position, *Spot) < 100.0; }, 2.0, [this, Spot](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("so is a pass", IsOn(Match, ELesson::Tackle));
+		TestTrue("which gets to the ring", FVector::Dist2D(Match.GetBall()->GetState().Position, *Spot) < 100.0);
+		TestFalse("without a tackle", Match.GetPlayer(0)->IsBusy());
+		TestFalse("then there is nothing to pass to", Match.GetPlayer(0)->CanPass());
+		Match.GetBall()->PlaceAt(Match.GetPlayer(0)->GetFeet() + FVector(60, 0, 0));
+	})
+	.Then(0.5, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestFalse("it will not stay at their feet", Match.GetPlayer(0)->IsDribbling());
+		Match.GetBall()->PlaceAt(Match.GetPlayer(0)->GetFeet() + FVector(230, 0, 0));
+		Capture(TEXT("tutorial_4_tackle"));
+	})
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Press(Controller, EKeys::RightMouseButton); })
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Release(Controller, EKeys::RightMouseButton); })
+	.When([](const AFootballMatch& Match) { return IsOn(Match, ELesson::Jump); }, 1.0, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("so is a tackle", IsOn(Match, ELesson::Jump));
+	})
+	.When([](const AFootballMatch& Match) { return !Match.GetPlayer(0)->IsBusy(); }, 2.0, [](AFootballMatch&, AFootballPlayerController&) {})
+	.Then(0.5, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("a slide is not a jump", IsOn(Match, ELesson::Jump));
+		Capture(TEXT("tutorial_5_jump"));
+	})
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Press(Controller, EKeys::SpaceBar); })
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Release(Controller, EKeys::SpaceBar); })
+	.Then(0.2, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("off the ground", Match.GetPlayer(0)->IsAirborne());
+		TestTrue("so is a jump", IsOn(Match, ELesson::Score));
+	})
+	.When([](const AFootballMatch& Match) { return !Match.GetPlayer(0)->IsAirborne(); }, 2.0, [](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		Match.GetBall()->PlaceAt(Match.GetPlayer(0)->GetFeet() + FVector(60, 0, 0));
+	})
+	.Then(0.6, [](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		Capture(TEXT("tutorial_6_score"));
+		PointAt(Controller, FVector(1500, 0, 150));
+		Press(Controller, EKeys::LeftMouseButton);
+	})
+	.When([](const AFootballMatch& Match) { return Match.GetPlayer(0)->GetStrikeCharge().Get(FChargeReading()).bPerfect; }, 1.0,
+		[](AFootballMatch&, AFootballPlayerController&) { Capture(TEXT("tutorial_7_charge")); })
+	.Then(0.03, [](AFootballMatch&, AFootballPlayerController& Controller) { Release(Controller, EKeys::LeftMouseButton); });
+	EndTutorial(*Script, *this, TEXT("tutorial"));
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTouchTutorialTest, "JustFootball.PlayTutorial.teaches the same with thumbs", PlayFlags)
+bool FPlayTouchTutorialTest::RunTest(const FString&)
+{
+	AutomationOpenMap(FString(TutorialArena) + TEXT("?Touch"), true);
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return IsLive(); }, [this]() { AddError(TEXT("the tutorial never went live")); return true; }, 30.f));
+
+	const TSharedRef<FVector> Spot = MakeShared<FVector>(FVector::ZeroVector);
+	FPlayScript* Script = new FPlayScript();
+	Script->Then(1.0, [](AFootballMatch&, AFootballPlayerController&) { Capture(TEXT("t_tutorial_1_run")); })
+	.Then(0.1, [](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		// Up the screen is up the pitch.
+		constexpr double Push = 125.0;
+		const FVector Way = (FTutorial::BallSpot() - Match.GetPlayer(0)->GetFeet()).GetSafeNormal2D();
+		Touch(Controller, LeftThumb, ETouchType::Began, StickSpot);
+		Touch(Controller, LeftThumb, ETouchType::Moved, StickSpot + FVector2D(Way.Y, -Way.X) * Push);
+	})
+	.When([](const AFootballMatch& Match) { return Match.GetPlayer(0)->IsDribbling(); }, 3.0, [](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		Touch(Controller, LeftThumb, ETouchType::Ended, StickSpot);
+	})
+	.Then(0.5, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("getting to the ball is enough", IsOn(Match, ELesson::Trick));
+		TestTrue("the small button does a trick", Controller.GetThumbPlay().GetSecond() == EThumbMove::Trick);
+		Capture(TEXT("t_tutorial_2_trick"));
+	})
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Touch(Controller, RightThumb, ETouchType::Began, ButtonSpot(Controller, EThumbButton::Second)); })
+	.Then(0.05, [](AFootballMatch&, AFootballPlayerController& Controller) { Touch(Controller, RightThumb, ETouchType::Ended, ButtonSpot(Controller, EThumbButton::Second)); })
+	.Then(0.6, [this](AFootballMatch& Match, AFootballPlayerController&) { TestTrue("so is a tap of it", IsOn(Match, ELesson::Pass)); })
+	.Then(0.8, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("there is a ring to pass to", Match.GetPlayer(0)->GetPassSpot().IsSet());
+		TestTrue("with the ball", Match.GetPlayer(0)->IsDribbling());
+		Capture(TEXT("t_tutorial_3_pass"));
+	})
+	.Then(0.1, [Spot](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		*Spot = Match.GetPlayer(0)->GetPassSpot().Get(FVector::ZeroVector);
+		Touch(Controller, RightThumb, ETouchType::Began, ButtonSpot(Controller, EThumbButton::Pass));
+	})
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Touch(Controller, RightThumb, ETouchType::Ended, ButtonSpot(Controller, EThumbButton::Pass)); })
+	.When([Spot](const AFootballMatch& Match) { return FVector::Dist2D(Match.GetBall()->GetState().Position, *Spot) < 100.0; }, 2.0, [this, Spot](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("so is a pass", IsOn(Match, ELesson::Tackle));
+		TestTrue("which gets to the ring", FVector::Dist2D(Match.GetBall()->GetState().Position, *Spot) < 100.0);
+		TestFalse("without a tackle", Match.GetPlayer(0)->IsBusy());
+		TestFalse("then there is nothing to pass to", Match.GetPlayer(0)->CanPass());
+		Match.GetBall()->PlaceAt(Match.GetPlayer(0)->GetFeet() + FVector(60, 0, 0));
+	})
+	.Then(0.5, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestFalse("it will not stay at their feet", Match.GetPlayer(0)->IsDribbling());
+		TestTrue("the big button tackles", Controller.GetThumbPlay().GetMain() == EThumbMove::Tackle);
+		Match.GetBall()->PlaceAt(Match.GetPlayer(0)->GetFeet() + FVector(230, 0, 0));
+		Capture(TEXT("t_tutorial_4_tackle"));
+	})
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Touch(Controller, RightThumb, ETouchType::Began, ButtonSpot(Controller, EThumbButton::Main)); })
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Touch(Controller, RightThumb, ETouchType::Ended, ButtonSpot(Controller, EThumbButton::Main)); })
+	.When([](const AFootballMatch& Match) { return IsOn(Match, ELesson::Jump); }, 1.0, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("so is a tackle", IsOn(Match, ELesson::Jump));
+	})
+	.When([](const AFootballMatch& Match) { return !Match.GetPlayer(0)->IsBusy(); }, 2.0, [](AFootballMatch&, AFootballPlayerController&) {})
+	.Then(0.5, [this](AFootballMatch& Match, AFootballPlayerController& Controller)
+	{
+		TestTrue("a slide is not a jump", IsOn(Match, ELesson::Jump));
+		TestTrue("the small button jumps", Controller.GetThumbPlay().GetSecond() == EThumbMove::Jump);
+		Capture(TEXT("t_tutorial_5_jump"));
+	})
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Touch(Controller, RightThumb, ETouchType::Began, ButtonSpot(Controller, EThumbButton::Second)); })
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Touch(Controller, RightThumb, ETouchType::Ended, ButtonSpot(Controller, EThumbButton::Second)); })
+	.Then(0.2, [this](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		TestTrue("off the ground", Match.GetPlayer(0)->IsAirborne());
+		TestTrue("so is a jump", IsOn(Match, ELesson::Score));
+	})
+	.When([](const AFootballMatch& Match) { return !Match.GetPlayer(0)->IsAirborne(); }, 2.0, [](AFootballMatch& Match, AFootballPlayerController&)
+	{
+		Match.GetBall()->PlaceAt(Match.GetPlayer(0)->GetFeet() + FVector(60, 0, 0));
+	})
+	.Then(0.6, [this](AFootballMatch&, AFootballPlayerController& Controller)
+	{
+		TestFalse("no button for it in a 1v1", Controller.GetTouchscreen().HasPassing());
+		TestTrue("the big button shoots, as there is nobody to tackle", Controller.GetThumbPlay().GetMain() == EThumbMove::Shoot);
+		Capture(TEXT("t_tutorial_6_score"));
+	})
+	.Then(0.1, [](AFootballMatch&, AFootballPlayerController& Controller) { Touch(Controller, RightThumb, ETouchType::Began, ButtonSpot(Controller, EThumbButton::Main)); })
+	.When([](const AFootballMatch& Match) { return Match.GetPlayer(0)->GetStrikeCharge().Get(FChargeReading()).bPerfect; }, 1.5,
+		[](AFootballMatch&, AFootballPlayerController&) { Capture(TEXT("t_tutorial_7_charge")); })
+	.Then(0.03, [](AFootballMatch&, AFootballPlayerController& Controller) { Touch(Controller, RightThumb, ETouchType::Ended, ButtonSpot(Controller, EThumbButton::Main)); });
+	EndTutorial(*Script, *this, TEXT("t_tutorial"));
 	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(Script));
 	return true;
 }

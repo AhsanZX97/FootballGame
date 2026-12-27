@@ -35,6 +35,16 @@ enum class ETouchKind : uint8
 	Save
 };
 
+/** Defending to practise in the tutorial, where there is no rival to call for it. */
+enum class EDrill : uint8
+{
+	None,
+
+	/** The ball will not stay at their feet, so it has to be slid into. */
+	Tackle,
+	Jump
+};
+
 /** Tricks that build the style chain. Each counts once per possession. */
 UENUM(BlueprintType)
 enum class EStyleMove : uint8

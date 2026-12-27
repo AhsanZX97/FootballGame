@@ -75,6 +75,19 @@ namespace
 		return {};
 	}
 
+	/** A key of the keyboard from the top, with a little of its front showing. Returns how wide it is. */
+	double PaintKey(FP& Paint, const FText& Key, const FVector2D& Left, double Tall, int32 TextSize)
+	{
+		const double Grow = TextSize / 11.0;
+		const FVector2D Size(FMath::Max(Tall, FP::WidthOfPrint(Key, TextSize) + 16.0 * Grow), Tall);
+		const FVector2D At = Left - FVector2D(0.0, Tall * 0.5);
+		Paint.Box(At, Size, StickerLook::Ink, 7.0 * Grow);
+		Paint.Box(At + FVector2D(2.0 * Grow), Size - FVector2D(4.0 * Grow), StickerLook::Hex(0xA9C6E4), 5.0 * Grow);
+		Paint.Box(At + FVector2D(2.0 * Grow), Size - FVector2D(4.0, 7.0) * Grow, FLinearColor::White, 5.0 * Grow);
+		Paint.Print(Key, At + FVector2D(Size.X * 0.5, Size.Y * 0.5 - 1.5 * Grow), TextSize, StickerLook::Ink, FP::EAlign::Centre);
+		return Size.X;
+	}
+
 	/** Letters that pop up one after another and then ride a gentle wave. */
 	FP::FLetter Popping(int32 Index, double T)
 	{
@@ -159,6 +172,10 @@ void SMatchHUD::Tick(const FGeometry& Geometry, const double CurrentTime, const 
 	Scores[1].Watch(Rules.GetScore(EFootballTeam::Away), Passed);
 	Style.Watch(Match->GetStyle().Value(), Passed);
 	Tired.Watch(Match->GetMe()->GetStamina() <= 1.0, Passed);
+	if (const FTutorial* Tutorial = Match->GetTutorial())
+	{
+		Lesson.Watch(Tutorial->GetLesson(), Passed);
+	}
 
 	Cheered += Passed;
 	const bool bOurs = Football::Opponent(Rules.GetKickoffTeam()) == Match->GetMyTeam();
@@ -198,7 +215,7 @@ int32 SMatchHUD::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, cons
 		PaintStyle(Scene);
 		Scene.bThumbs ? PaintThumbs(Scene) : PaintStamina(Scene);
 	}
-	PaintScore(Scene);
+	Match->GetTutorial() ? PaintTutorial(Scene) : PaintScore(Scene);
 	PaintPowerUps(Scene);
 	PaintNotice(Scene);
 	const bool bHelp = !bOver && !IsIntroducing(*Match);
@@ -790,17 +807,7 @@ void SMatchHUD::PaintKeys(const FScene& Scene) const
 	constexpr int32 TextSize = 11;
 
 	FStickerPainter& Paint = Scene.Paint;
-	const auto DrawKey = [&Paint](const FText& Key, const FVector2D& Left, double Tall)
-	{
-		// A key from the top, with a little of its front showing.
-		const FVector2D Size(FMath::Max(Tall, FStickerPainter::WidthOfPrint(Key, TextSize) + 16.0), Tall);
-		const FVector2D At = Left - FVector2D(0.0, Tall * 0.5);
-		Paint.Box(At, Size, StickerLook::Ink, 7.0);
-		Paint.Box(At + FVector2D(2.0), Size - FVector2D(4.0), StickerLook::Hex(0xA9C6E4), 5.0);
-		Paint.Box(At + FVector2D(2.0), Size - FVector2D(4.0, 7.0), FLinearColor::White, 5.0);
-		Paint.Print(Key, At + FVector2D(Size.X * 0.5, Size.Y * 0.5 - 1.5), TextSize, StickerLook::Ink, FStickerPainter::EAlign::Centre);
-		return Size.X;
-	};
+	const auto DrawKey = [&Paint](const FText& Key, const FVector2D& At, double Tall) { return PaintKey(Paint, Key, At, Tall, TextSize); };
 	const double Left = Scene.SafeLeft + Edge;
 	if (!Scene.Controller.IsHelpVisible())
 	{
@@ -910,10 +917,189 @@ void SMatchHUD::PaintThumbHelp(const FScene& Scene) const
 	}
 }
 
+void SMatchHUD::PaintTutorial(const FScene& Scene) const
+{
+	constexpr double Edge = 30.0;
+	constexpr double TitleY = 50.0;
+	constexpr double FirstRow = 118.0;
+	constexpr double RowHeight = 62.0;
+	constexpr double KeyHeight = 46.0;
+	constexpr double KeyGap = 18.0;
+	constexpr double Pip = 40.0;
+	constexpr int32 TitleSize = 32;
+	constexpr int32 KeySize = 20;
+	constexpr int32 TextSize = 22;
+
+	if (Scene.Match.GetRules().GetPhase() != EMatchPhase::Playing)
+	{
+		return;
+	}
+	struct FRow
+	{
+		/** A key, or a button on a touchscreen, and then how to use it. */
+		FThumbFace Face;
+		FText Action;
+	};
+	FText Title;
+	TArray<FRow> Rows;
+	const ELesson Now = Scene.Match.GetTutorial()->GetLesson();
+	switch (Now)
+	{
+	case ELesson::Run:
+		Title = LOCTEXT("LessonRun", "Run to the ball");
+		Rows = {Scene.bThumbs ? FRow{{LOCTEXT("HelpRun", "LEFT THUMB"), HudLook::Grey}, LOCTEXT("LearnRunThumb", "Push the way you want to go")}
+			: FRow{{LOCTEXT("KeyMove", "WASD")}, LOCTEXT("LearnRun", "Up, left, down and right")}};
+		break;
+
+	case ELesson::Trick:
+		Title = LOCTEXT("LessonTrick", "Do a trick");
+		if (Scene.bThumbs)
+		{
+			// What the button says changes, but it is always the orange one.
+			Rows = {{FaceOf(EThumbMove::Trick), LOCTEXT("LearnTrickThumb", "Tap the orange button")}};
+			break;
+		}
+		Rows = {{{LOCTEXT("KeyFlick", "E")}, LOCTEXT("LearnTrick", "Tap it as you run")}};
+		break;
+
+	case ELesson::Pass:
+		Title = LOCTEXT("LessonPass", "Pass to the ring");
+		Rows = {Scene.bThumbs ? FRow{{LOCTEXT("TouchPass", "PASS"), HudLook::Green}, LOCTEXT("LearnPass", "In a 2v2 it finds your teammate")}
+			: FRow{{LOCTEXT("KeyPass", "Right click")}, LOCTEXT("LearnPass", "In a 2v2 it finds your teammate")}};
+		break;
+
+	case ELesson::Tackle:
+		Title = LOCTEXT("LessonTackle", "Tackle the ball");
+		Rows = {{Scene.bThumbs ? FaceOf(EThumbMove::Tackle) : FThumbFace{LOCTEXT("KeyTackle", "Right click")}, LOCTEXT("LearnTackle", "Wins it back off a rival")}};
+		break;
+
+	case ELesson::Jump:
+		Title = LOCTEXT("LessonJump", "Jump!");
+		Rows = {{Scene.bThumbs ? FaceOf(EThumbMove::Jump) : FThumbFace{LOCTEXT("KeyJump", "Space")}, LOCTEXT("LearnJump", "Stops high shots. Hold to go higher")}};
+		break;
+
+	case ELesson::Score:
+		Title = LOCTEXT("LessonScore", "Score a goal");
+		if (Scene.bThumbs)
+		{
+			Rows = {{FaceOf(EThumbMove::Shoot), LOCTEXT("LearnShoot", "Hold, and let go on gold")}};
+			break;
+		}
+		Rows = {{{LOCTEXT("KeyMouse", "Mouse")}, LOCTEXT("LearnAim", "Aim at the goal")}, {{LOCTEXT("KeyStrike", "Left click")}, LOCTEXT("LearnShoot", "Hold, and let go on gold")}};
+		break;
+	}
+
+	FStickerPainter& Paint = Scene.Paint;
+	double KeyColumn = 0.0;
+	double Widest = 0.0;
+	for (const FRow& Row : Rows)
+	{
+		KeyColumn = FMath::Max(KeyColumn, FStickerPainter::WidthOfPrint(Row.Face.Label, KeySize) + 40.0);
+		Widest = FMath::Max(Widest, FStickerPainter::WidthOfPrint(Row.Action, TextSize));
+	}
+	const double Pips = FTutorial::LessonCount * Pip;
+	const double Inner = FMath::Max(KeyColumn + KeyGap + Widest, FStickerPainter::WidthOfPrint(Title, TitleSize) + 40.0 + Pips);
+	const FVector2D Size(Inner + Edge * 2.0, FirstRow + RowHeight * (Rows.Num() - 0.5) + 16.0);
+	const FVector2D At(Scene.SafeLeft + 26.0, 24.0);
+
+	// Pops up afresh for every lesson.
+	const double T = FMath::Min(Lesson.GetAge(), Phase.GetAge());
+	const FStickerPainter::FHold Hold(Paint, At + Size * 0.5, 3.0 * Bounce::Shake(T), FVector2D(Bounce::Pop(T)));
+	Paint.Card(At, Size, HudLook::Paper, 34.0, 6.0);
+	Paint.Print(Title, At + FVector2D(Edge, TitleY), TitleSize);
+
+	// A football for each lesson that is behind them.
+	for (int32 Index = 0; Index < FTutorial::LessonCount; ++Index)
+	{
+		const FVector2D Spot = At + FVector2D(Size.X - Edge - Pips + Pip * (Index + 0.5), TitleY);
+		Paint.Disc(Spot, Pip * 0.36, StickerLook::Ink.CopyWithNewOpacity(0.2f));
+		if (Index < static_cast<int32>(Now))
+		{
+			Paint.Icon(EHudIcon::Football, Spot, Pip);
+		}
+	}
+	double Y = At.Y + FirstRow;
+	for (const FRow& Row : Rows)
+	{
+		const FVector2D Key(At.X + Edge, Y);
+		if (Scene.bThumbs)
+		{
+			const FVector2D Plate(KeyColumn, KeyHeight);
+			Paint.Plate(Key - FVector2D(0.0, KeyHeight * 0.5), Plate, Row.Face.Paint, 16.0, 3.0);
+			Paint.Words(Row.Face.Label, Key + FVector2D(KeyColumn * 0.5, -2.0), FStickerPainter::SizeToFit(Row.Face.Label, KeySize, KeyColumn - 22.0), FLinearColor::White);
+		}
+		else
+		{
+			PaintKey(Paint, Row.Face.Label, Key, KeyHeight, KeySize);
+		}
+		Paint.Print(Row.Action, FVector2D(Key.X + KeyColumn + KeyGap, Y - 1.0), TextSize);
+		Y += RowHeight;
+	}
+	PaintPointers(Scene);
+}
+
+void SMatchHUD::PaintPointers(const FScene& Scene) const
+{
+	constexpr double ArrowSize = 34.0;
+	constexpr double OverBall = 55.0;
+	constexpr double OverButton = 34.0;
+
+	/** There is no need to point at a ball that is on its way to the goal. */
+	constexpr double SlowBall = 700.0;
+
+	FStickerPainter& Paint = Scene.Paint;
+	const ELesson Now = Scene.Match.GetTutorial()->GetLesson();
+	const FVector2D Down(0.0, 1.0);
+	const FVector2D Hop(0.0, 14.0 * FMath::Abs(FMath::Sin(Clock * 5.0)));
+
+	const FBallState& Ball = Scene.Match.GetBall()->GetState();
+	const bool bHasBall = Scene.Me.IsDribbling();
+	TOptional<FVector> Target;
+	if (!bHasBall && Now != ELesson::Jump && Ball.Velocity.Size() < SlowBall)
+	{
+		Target = Ball.Position + FVector(0.0, 0.0, OverBall);
+	}
+	else if (bHasBall && Scene.Me.GetPassSpot())
+	{
+		Target = *Scene.Me.GetPassSpot() + FVector(0.0, 0.0, OverBall);
+	}
+	else if (bHasBall && Now == ELesson::Score)
+	{
+		const FArenaTuning& Arena = Scene.Match.GetArena();
+		Target = FVector(Football::AttackSign(Scene.Me.GetTeam()) * Arena.HalfLength, 0.0, Arena.GoalHeight);
+	}
+	if (Target)
+	{
+		const FSpot Spot = Hold(Scene, *Target, FMargin(90.0, 90.0, 90.0, 90.0));
+		const FVector2D Way = Spot.bInView ? Down : Spot.Way;
+		Paint.Arrow(Spot.At - Way * Hop.Y, Way, ArrowSize, HudLook::Gold.Top);
+	}
+
+	if (!Scene.bThumbs)
+	{
+		return;
+	}
+	const FTouchscreen& Screen = Scene.Controller.GetTouchscreen();
+	const auto PointAt = [&](const FVector2D& Centre, double Radius) { Paint.Arrow(Centre - FVector2D(0.0, Radius + OverButton) - Hop, Down, ArrowSize, HudLook::Gold.Top); };
+	if (Now == ELesson::Run && !Screen.IsStickDown())
+	{
+		PointAt(Screen.GetStickCentre(), UJustFootballSettings::Get().Touchscreen.StickRadius);
+	}
+	else if (Now == ELesson::Tackle || Now == ELesson::Jump || (Now != ELesson::Run && bHasBall))
+	{
+		const EThumbButton Button = Now == ELesson::Trick || Now == ELesson::Jump ? EThumbButton::Second : Now == ELesson::Pass ? EThumbButton::Pass : EThumbButton::Main;
+		const FTouchscreen::FCircle Circle = Screen.GetButton(Button);
+		if (!Screen.IsDown(Button))
+		{
+			PointAt(Circle.Centre, Circle.Radius);
+		}
+	}
+}
+
 bool SMatchHUD::IsIntroducing(const AMatchState& Match) const
 {
 	const FMatchRules& Rules = Match.GetRules();
-	return Rules.GetPhase() == EMatchPhase::Kickoff && Rules.GetScore(EFootballTeam::Home) + Rules.GetScore(EFootballTeam::Away) == 0 && Phase.GetAge() < VersusTime;
+	return !Match.GetTutorial() && Rules.GetPhase() == EMatchPhase::Kickoff && Rules.GetScore(EFootballTeam::Home) + Rules.GetScore(EFootballTeam::Away) == 0 && Phase.GetAge() < VersusTime;
 }
 
 void SMatchHUD::PaintVersus(const FScene& Scene) const
@@ -1004,7 +1190,7 @@ void SMatchHUD::PaintQuip(const FScene& Scene, const FVector2D& Centre, double T
 void SMatchHUD::PaintKickoff(const FScene& Scene) const
 {
 	const FMatchRules& Rules = Scene.Match.GetRules();
-	const bool bFirst = Rules.GetScore(EFootballTeam::Home) + Rules.GetScore(EFootballTeam::Away) == 0;
+	const bool bFirst = !Scene.Match.GetTutorial() && Rules.GetScore(EFootballTeam::Home) + Rules.GetScore(EFootballTeam::Away) == 0;
 	const double T = Phase.GetAge() - (bFirst ? VersusTime + 0.1 : 0.1);
 	if (bFirst)
 	{

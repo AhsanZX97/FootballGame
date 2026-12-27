@@ -125,6 +125,7 @@ void AFootballHUD::DrawHUD()
 	{
 		DrawTeams(*Match, Me);
 	}
+	DrawPassSpot(Me);
 	DrawPlayerAids(*Match, Me, Main == EThumbMove::Shoot || Main == EThumbMove::Smash);
 }
 
@@ -164,6 +165,17 @@ void AFootballHUD::DrawLanding(const AMatchState& Match)
 	const double Mark = 26.0 + Ball.GetSwell();
 	InkedRing(Spot, Mark, FLinearColor::White, 3.0);
 	Ring(Spot, Mark + 90.0 * Closing, Fade(FLinearColor::White, 0.45), 2.0);
+}
+
+void AFootballHUD::DrawPassSpot(const AFootballer& Me)
+{
+	if (const TOptional<FVector>& Spot = Me.GetPassSpot())
+	{
+		const double Pulse = 0.5 + 0.5 * FMath::Sin(GetWorld()->GetRealTimeSeconds() * 6.0);
+		const FVector At(Spot->X, Spot->Y, 2.0);
+		InkedRing(At, 95.0 + 12.0 * Pulse, FootballLook::GoldColour, 9.0);
+		InkedRing(At, 45.0, FLinearColor::White, 6.0);
+	}
 }
 
 void AFootballHUD::DrawTeams(const AMatchState& Match, const AFootballer& Me)

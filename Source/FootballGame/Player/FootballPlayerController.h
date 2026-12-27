@@ -61,6 +61,7 @@ public:
 
 	AFootballCamera* GetFootballCamera() const { return FootballCamera; }
 	bool IsHelpVisible() const { return bHelpVisible; }
+	void PutHelpAway() { bHelpVisible = false; }
 
 	/** Stops the match and offers the way back to the main menu. */
 	void OpenPauseMenu();
@@ -88,6 +89,12 @@ private:
 	void RemovePauseMenu();
 	void Resume();
 	void GoToMainMenu();
+
+	/** On from the tutorial to a real match. */
+	void GoToMatch();
+
+	/** Whether the menus are a phone's. Not what T has switched on: a computer's stay laid out for the mouse. */
+	bool HasPhoneMenus() const;
 
 	/** Somebody joining has to find their player once the match has arrived, and again if the lobby moves them to the other team. */
 	void JoinIn(const AMatchState& Match);

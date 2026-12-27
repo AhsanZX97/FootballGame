@@ -40,6 +40,9 @@ public:
 	bool Store() const;
 	static void Forget();
 
+	/** Whether there has been a match yet. */
+	static bool Exists();
+
 	UPROPERTY() EVenue Last = EVenue::Rooftop;
 
 private:

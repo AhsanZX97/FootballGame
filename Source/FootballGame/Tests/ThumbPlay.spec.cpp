@@ -706,7 +706,25 @@ void FThumbPlaySpec::Define()
 		{
 			FThumbPlay Thumbs;
 			TestTrue("passes", Thumbs.Think(WithMate(), Holding(EThumbButton::Pass), FVector2D::ZeroVector, Settings()).bPassHeld);
+			FBrainView Tutorial = OnTheBall();
+			Tutorial.bPassSpot = true;
+			TestTrue("to a spot in the tutorial", Thumbs.Think(Tutorial, Holding(EThumbButton::Pass), FVector2D::ZeroVector, Settings()).bPassHeld);
 			TestFalse("nobody to pass to", Thumbs.Think(OnTheBall(), Holding(EThumbButton::Pass), FVector2D::ZeroVector, Settings()).bPassHeld);
+		});
+
+		It("offers what the tutorial is about, with no rival to call for it", [this]()
+		{
+			FBrainView Drill = OnTheBall();
+			Drill.Drill = EDrill::Tackle;
+			FThumbPlay Thumbs;
+			const FFootballerIntent Intent = Thumbs.Think(Drill, Holding(EThumbButton::Main), FVector2D::ZeroVector, Settings());
+			TestTrue("tackle", Thumbs.GetMain() == EThumbMove::Tackle);
+			TestTrue("goes in", Intent.bLungeHeld);
+
+			Drill.Drill = EDrill::Jump;
+			Thumbs.Reset();
+			TestTrue("jumps", Thumbs.Think(Drill, Holding(EThumbButton::Second), FVector2D::ZeroVector, Settings()).bJumpHeld);
+			TestTrue("jump", Thumbs.GetSecond() == EThumbMove::Jump);
 		});
 
 		It("pulls out of a shot that is being held", [this, WithMate]()

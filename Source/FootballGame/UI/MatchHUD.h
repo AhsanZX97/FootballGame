@@ -9,6 +9,7 @@ class AFootballPlayerController;
 class AMatchState;
 class FStickerPainter;
 class UTexture2D;
+enum class ELesson : uint8;
 struct FMatchPopup;
 
 /**
@@ -80,6 +81,10 @@ private:
 	void PaintKeys(const FScene& Scene) const;
 	void PaintThumbHelp(const FScene& Scene) const;
 
+	/** The lesson they are on, in place of the score, and arrows to what it is about. */
+	void PaintTutorial(const FScene& Scene) const;
+	void PaintPointers(const FScene& Scene) const;
+
 	/** The two sides slamming together before the first kickoff. */
 	bool IsIntroducing(const AMatchState& Match) const;
 	void PaintVersus(const FScene& Scene) const;
@@ -104,6 +109,7 @@ private:
 	TSinceChange<int32> Scores[2];
 	TSinceChange<int32> Style;
 	TSinceChange<bool> Tired;
+	TSinceChange<ELesson> Lesson;
 
 	/** Since the last thing worth throwing confetti for. */
 	double Cheered = 1000.0;

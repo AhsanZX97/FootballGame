@@ -32,13 +32,13 @@ namespace
 		return View.Possession == Football::Opponent(View.Team);
 	}
 
-	/** At the feet, and nobody else's. */
+	/** At the feet, and nobody else's. Never in a drill, which is about being without it. */
 	bool HasBall(const FBrainView& View)
 	{
 		constexpr double Near = 160.0;
 		constexpr double Low = 60.0;
 
-		return !IsTheirs(View) && !View.GetMateOnBall() && GapToBall(View) < Near * View.Self.Size && View.Ball.Position.Z < Low + View.BallTuning.Radius;
+		return View.Drill == EDrill::None && !IsTheirs(View) && !View.GetMateOnBall() && GapToBall(View) < Near * View.Self.Size && View.Ball.Position.Z < Low + View.BallTuning.Radius;
 	}
 
 	bool IsInReach(const FBrainView& View, const UJustFootballSettings& Settings)
@@ -108,7 +108,7 @@ FFootballerIntent FThumbPlay::Think(const FBrainView& View, const FThumbReading&
 	bMainWasHeld = bMainHeld;
 	bSecondWasHeld = bSecondHeld;
 
-	const bool bPassHeld = Thumbs.Holds(EThumbButton::Pass) && !View.Mates.IsEmpty();
+	const bool bPassHeld = Thumbs.Holds(EThumbButton::Pass) && (View.bPassSpot || !View.Mates.IsEmpty());
 	const bool bPassing = bPassHeld && !bPassWasHeld;
 	bPassWasHeld = bPassHeld;
 
@@ -185,7 +185,11 @@ void FThumbPlay::ReadMoment(const FBrainView& View, const FVector2D& Stick, cons
 	{
 		// With the ball at a teammate's feet, there is only a shot to get ready for.
 		const bool bRivalNearer = !View.GetMateOnBall() && View.RoomAt(View.Ball.Position) < GapToBall(View);
-		if (IsShotComing(View) || IsShotBrewing(View, Settings))
+		if (View.Drill == EDrill::Tackle)
+		{
+			Main = EThumbMove::Tackle;
+		}
+		else if (IsShotComing(View) || IsShotBrewing(View, Settings))
 		{
 			Main = EThumbMove::Save;
 		}

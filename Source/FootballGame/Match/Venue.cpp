@@ -61,4 +61,9 @@ void UVenueSave::Forget()
 	UGameplayStatics::DeleteGameInSlot(FileName(), 0);
 }
 
+bool UVenueSave::Exists()
+{
+	return UGameplayStatics::DoesSaveGameExist(FileName(), 0);
+}
+
 #undef LOCTEXT_NAMESPACE

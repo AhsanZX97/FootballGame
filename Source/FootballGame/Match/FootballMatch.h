@@ -16,6 +16,7 @@ struct FBallTouch;
  * Runs a match: listens to what happens on the pitch and drives the rules. Everything there is to see is in AMatchState.
  * Open the map with ?game=Match for a 1v1 or ?game=Match?Mode=2v2 for two on each side, and with
  * ?listen?game=Match?Online to host a lobby for somebody on another computer. The computer plays whoever nobody else does.
+ * With ?game=Match?Tutorial there is nobody else, and FTutorial shows them the way to their first goal.
  */
 UCLASS()
 class FOOTBALLGAME_API AFootballMatch : public AGameModeBase
@@ -24,6 +25,10 @@ class FOOTBALLGAME_API AFootballMatch : public AGameModeBase
 
 public:
 	AFootballMatch();
+
+	/** Leaves whatever is going on for a match against the computer, or for the tutorial. With bThumbs, the menus afterwards are a phone's. */
+	static void Open(const UObject* Context, EMatchMode Mode, bool bThumbs);
+	static void OpenTutorial(const UObject* Context, bool bThumbs);
 
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
@@ -92,6 +97,10 @@ private:
 	void TakePowerUps();
 	void AddStyle(EFootballTeam Team, TConstArrayView<EStyleMove> Moves);
 
+	/** They have just done what a lesson asks for, whether or not it is the one they are on. */
+	void Teach(ELesson Done);
+	void TickTutorial();
+
 	void OnBallTouched(const FBallTouch& Touch);
 	void OnNutmeg(AFootballer* Attacker, AFootballer* Victim);
 	void OnBlasted(AFootballer* Attacker, AFootballer* Victim);
@@ -99,6 +108,8 @@ private:
 	void OnFooled(AFootballer* Attacker, AFootballer* Victim, ESkill Skill);
 	void OnGoal(EFootballTeam Scorer);
 	void OnSuperJump(AFootballer* Player);
+	void OnSkill(AFootballer* Player);
+	void OnPass(AFootballer* Player);
 
 	UPROPERTY() TObjectPtr<AMatchState> State;
 	UPROPERTY() TArray<TObjectPtr<AFootballAIController>> Brains;
@@ -113,6 +124,10 @@ private:
 	bool bNoPowerUps = false;
 	bool bTouch = false;
 	bool bOnline = false;
+	bool bTutorial = false;
+
+	/** The ball has gone in the wrong goal in the tutorial, where that only means starting again from the middle. */
+	bool bBallAstray = false;
 
 	/** What the map was opened with. A lobby can change it. */
 	EMatchMode Mode = EMatchMode::OneVsOne;
