@@ -8,7 +8,10 @@ set "ADB=%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe"
 set "NDKROOT=%LOCALAPPDATA%\Android\Sdk\ndk\28.2.13676358"
 set "JAVA_HOME=C:\Program Files\Android\Android Studio\jbr"
 set "APK=%~dp0Binaries\Android\FootballGame-arm64.apk"
-set "GAME=com.justfootball.game"
+rem Google Play signs its own copy of the game, and Android never lets another build replace it.
+rem So this one is an app of its own, called JF-Test, and the two sit side by side. The name cannot have a space in it.
+set "GAME=com.justfootball.game.test"
+set "ANDROID=-ini:Engine:[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]"
 
 if not exist "%ADB%" (
     echo Android's phone tools were not found at "%ADB%"
@@ -35,7 +38,7 @@ if not exist "%UAT%" (
 )
 echo The game has changed, so the app has to be built again. This can take a while.
 echo.
-call "%UAT%" BuildCookRun "-project=%~dp0FootballGame.uproject" -platform=Android -cookflavor=ASTC -clientconfig=Development -build -cook -stage -pak -package -unattended -WaitForUATMutex
+call "%UAT%" BuildCookRun "-project=%~dp0FootballGame.uproject" -platform=Android -cookflavor=ASTC -clientconfig=Development -build -cook -stage -pak -package -unattended -WaitForUATMutex "%ANDROID%:PackageName=%GAME%" "%ANDROID%:ApplicationDisplayName=JF-Test" "%ANDROID%:bEnableBundle=False"
 if errorlevel 1 (
     echo.
     echo The app could not be built. The reason is in the lines above.
@@ -53,11 +56,11 @@ if errorlevel 1 (
 )
 "%ADB%" -d shell am start -n %GAME%/com.epicgames.unreal.SplashActivity
 if errorlevel 1 (
-    echo It is installed, but did not open. Open Just Football on the phone.
+    echo It is installed, but did not open. Open JF-Test on the phone.
     goto failed
 )
 echo.
-echo Have fun! You can unplug the phone now.
+echo Have fun! It is called JF-Test on the phone. You can unplug the phone now.
 timeout /t 5 >nul
 exit /b 0
 
