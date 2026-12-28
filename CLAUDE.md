@@ -4,6 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Just Football: 1v1 and 2v2 cage football in Unreal Engine 5.9, inspired by *Just Volleyball*, against the computer or somebody on another one. The cursor aims every touch (on a phone the game aims for you), matches are best of 3 goals (5 in a 2v2), nine power-ups drop onto the pitch during play, and each match is at the next of four venues: a rooftop, a park, a futuristic city and a desert. The game is one C++ module (`Source/FootballGame`), with a small one beside it for the loading screen (`Source/FootballLoading`). No Blueprints.
 
+## Mobile comes first
+
+The phone version is the priority.
+- Gameplay changes go into both versions, PC as well as phone, unless asked otherwise.
+- Investigations, testing and research are about the phone version first: how it plays with thumbs, looks on a small screen and runs on a phone, and what other mobile games do. When a report does not say which version it is about, assume the phone.
+- Testing for the phone is still done on the PC, with `?Touch`, `JustFootball.PlayTouch`, `-JFThumbs` and `-FeatureLevelES31`. Only install on or use a real phone when asked to.
+
 ## Commands
 
 PowerShell, from the repo root. The build fails with "Unable to build while Live Coding is active" if the editor is open: ask the user to close it rather than killing it. Tests run fine alongside it.
@@ -60,7 +67,7 @@ $android = '-ini:Engine:[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]'
 
 ## Architecture
 
-**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `ChargeMeter`, `CursorAim`, `FTouchscreen`, `FThumbPlay`, `FSkillKeys`, `Skills`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`, `FLockerSession`, `FWallet`, `MatchPay`, `FMusicMix`, `Commentary`, `Bounce`, and for playing online `Lobby`, `FControlSender`, `FControlReceiver` and `FPastMoments`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
+**Pure logic, thin actors.** The rules live in plain structs and namespaces with no world access: `BallPhysics`, `TouchSolver`, `Tackling`, `ChargeMeter`, `CursorAim`, `FTouchscreen`, `FThumbPlay`, `FSkillKeys`, `FBallClaim`, `Skills`, `DribbleFoot`, `Gait`, `FMatchRules`, `FStyleChain`, `FPowerUps`, `FFootballBrain`, `FLockerSession`, `FWallet`, `MatchPay`, `FMusicMix`, `Commentary`, `Bounce`, and for playing online `Lobby`, `FControlSender`, `FControlReceiver` and `FPastMoments`. They take their tuning as parameters and are what the logic specs cover. Actors gather state, call them and apply the result.
 
 **One frame of play:**
 1. `AFootballPlayerController` (human, through `FThumbPlay` on a touchscreen) or `AFootballAIController` → `FFootballBrain` (AI) fills an `FFootballerIntent`. This is the only way to control a player, so the AI gets no abilities a human lacks. Keep it that way.
@@ -76,9 +83,19 @@ $android = '-ini:Engine:[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]'
 - `Formation` says where they line up for a kickoff.
 - With a teammate `FFootballBrain` first picks a role: attack, defend, support (find space for whoever has the ball) or cover (watch whoever is free). Only one of a team goes for the ball at a time. `FBrainTuning::Teamwork` is how readily it passes.
 
-**Passing** is `FFootballerIntent::bPassHeld`: right click with the ball, or the PASS button. `AFootballer::FindReceiver` picks who to, and `TouchSolver::Pass` plays it ahead of them, along the ground or chipped over a rival in the way. While a teammate has the ball the same button calls for it, and a computer teammate passes as soon as it safely can. Without the ball right click tackles as ever, and which of the two it is gets decided as it goes down. A tap of left click still passes to the cursor.
+**Passing** is `FFootballerIntent::bPassHeld`: right click with the ball, or the PASS button. `AFootballer::FindReceiver` picks who to, and `TouchSolver::Pass` plays it ahead of them, along the ground or chipped over a rival in the way. While a teammate has the ball the same button calls for it, and a computer teammate passes as soon as it safely can. Otherwise right click tackles, and which of the two it is gets decided as it goes down, by `FBallClaim`. So a ball that is on its way to them can be passed on first time. A tap of left click still passes to the cursor.
 
-**Tackles win the ball, and do not shoot it.** `TouchSolver::Tackle` knocks it `FTouchTuning::TackleDistance` toward the cursor and no further, out from under the rival (`AMatchBall::SlipPast`), who is off balance for `FFootballerTuning::TackledTime`: about as long as the tackler takes to get back up. Any longer is a free run at goal, which shows in `JustFootball.Balance` before it does between two AIs. They used to send it 46 m on a 30 m pitch, and a fifth of all goals went straight in off one.
+**Whose ball it is about to be** is `FBallClaim`, which the touch buttons and right click go by. It runs the same race to the ball as the computer does (`BallRace::Run`), so they change before a loose ball arrives and not after the first touch. The numbers are in `FClaimTuning`.
+- It is ours with a clear head start, and theirs again as soon as a rival is favourite or has it at their feet. In between it stays as it was, so nothing flickers. Of two who can both be there before the ball, the nearer one is favourite (`Nearness`). Letting a rival be even 0.05 s ahead before giving it up doubled how often SHOOT was wrong.
+- `IsOurs` is for the big button. `IsMine` is for tricks: also soon, low, and slow enough to trap. `IsToPass` is for passing and calling.
+
+**Tackles** go by pace and angle, which `Tackling::Solve` works out as a slide gets to the ball. The numbers are in `FTackleTuning`.
+- From the side the ball is on it is clean: the tackler slides on until the ball is at their feet and gets up with it, and the cursor can only turn it `SteerAngle` away from the slide. Whoever had it is carried on by their own pace (`Stumble` with a momentum), 3 to 4 m from a sprint and hardly at all from a standstill. That is how much time the tackler gets.
+- Through the body of whoever has it (`Tackling::IsInTheWay`) it is a scramble: both are down for as long, and the ball spills out as far from one as from the other.
+- A slide that gets to nothing costs `MissRecovery`, longer than either.
+- The ball never goes further than a few metres. Tackles used to send it 46 m on a 30 m pitch, and a fifth of all goals went straight in off one.
+- `SlowStumble` has to stay a little above `MaxSlideOn` and `CleanRecovery` together, or a slow rival is up first and takes the ball back. Much above, and every tackle is a free run at goal, which shows in `JustFootball.Balance` before it does between two AIs.
+- The computer does not slide when the ball is shielded (`FBrainView::IsShielded`), and on a touchscreen neither does a thumb that stays down on TACKLE: it runs round to a clean side first. A tap goes in at once.
 
 **Tricks** are `ESkill`: the flick, which `TouchSolver` plays as a touch like any other, and six on the ground. `FFootballerIntent::Skill` says which one is wanted for as long as its button is down, and `Move` the way out of it.
 - On the PC they are all on E, and `FSkillKeys` goes by what else is held as it is pressed: nothing flicks, A or D is a step-over (E again makes it an elastico), W a roulette, S a drag-back, Shift with A or D a ball roll, and left click a fake shot. On a touchscreen the small button always does one on the ground, a different one each time, and says which (`FThumbPlay::PickTrick`). Only keeping hold of it past the end of the trick flicks the ball up, so the flick is never what the button says.
@@ -110,8 +127,11 @@ $android = '-ini:Engine:[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]'
 **Touch controls** are a game of their own, not the PC controls on glass: a stick, one big button and one small one, and in a 2v2 a third for passing, which turns into CALL while a teammate has the ball. Tests and code call them "thumbs", as "touch" means a touch of the ball here.
 - `FTouchscreen` turns fingers into an `FThumbReading`, in 1080p pixels like the HUD, which draws the same circles.
 - `FThumbPlay` turns that into an `FFootballerIntent`. It reads the moment to decide what each button means (`EThumbMove`: shoot, smash, tackle or save, and trick or jump), and which trick, then does the aiming, timing and running for it. It sees the same `FBrainView` as the AI, from `Football::See`, and goes through the intent like everybody else.
+- A button never changes while it is held, and for `FTouchscreenTuning::Grace` after it changes between attack and defence it still does what it said before, for a thumb that was already on its way. A shot at goal is the exception, as SAVE cannot wait. So a test has to wait that long after moving everybody about.
+- SAVE is only for a ball that is going in or just past the post. Any other hard one goes by whose ball it is about to be.
+- Shots and tricks can both be asked for early. A trick starts as they trap the ball, so they step into its way and let it come: running at it makes it too fast to trap.
 - `UJustFootballSettings::Easy` holds what is made easier: a stickier ball, no stamina, simpler charging and gentler computers (`Easy.Rival` for rivals and `Easy.Mate` for a teammate, in place of `Opponent`). `AFootballMatch::HelpThumbs` switches it on only while the touch controls are up, so keyboard and mouse play must not change with it.
-- Tackles and saves go out wide (`FBrainView::FindClearance`). Saves sent straight can roll the length of the pitch into an empty net.
+- Saves go out wide (`FBrainView::FindClearance`), and tackles are turned that way. Saves sent straight can roll the length of the pitch into an empty net.
 - Unreal moves the HUD clear of a phone's camera hole, but not the touches. So `AFootballHUD` takes the whole screen back (`FWholeScreen`), and `SMatchHUD` and `FTouchscreen` both keep clear by the same `GetSafeLeft` and `GetSafeRight`. Use those for anything near the sides.
 - They come up by themselves on Android and iOS. The mouse is made into a finger in the controller, not with Slate's `SetGameIsFakingTouchEvents`, which CommonInput switches off.
 

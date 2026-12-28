@@ -292,6 +292,38 @@ void FFootballBrainSpec::Define()
 		TestTrue("but not at once", Lunged >= View.Skill.ReactionTime);
 	});
 
+	It("slides in for a ball in the open, but not through whoever is shielding it", [this]()
+	{
+		const auto Lunges = [](const FFootballerIntent& Intent) { return Intent.bLungeHeld; };
+		FBrainView View = OpenPlay();
+		View.Self.Feet = FVector(230, 0, 0);
+		View.Rival.Feet = FVector(-60, 0, 0);
+		View.Possession = EFootballTeam::Home;
+		View.Skill.Aggression = 1.f;
+		TestFalse("in the open", View.IsShielded());
+		TestTrue("goes in", EverDoes(View, 5.0, Lunges));
+
+		View.Rival.Feet = FVector(60, 10, 0);
+		TestTrue("shielded", View.IsShielded());
+		TestFalse("stays up", EverDoes(View, 5.0, Lunges));
+	});
+
+	It("goes to ground from behind as a last resort, if it can still get there", [this]()
+	{
+		const auto Lunges = [](const FFootballerIntent& Intent) { return Intent.bLungeHeld; };
+		FBrainView View = OpenPlay();
+		View.Self.Feet = FVector(300, -10, 0);
+		View.Rival.Feet = FVector(442, 54, 0);
+		View.Ball.Position = FVector(500, 0, 18);
+		View.Possession = EFootballTeam::Home;
+		View.Skill.Aggression = 1.f;
+
+		View.Rival.Velocity = View.Ball.Velocity = FVector(430, 0, 0);
+		TestTrue("somebody slowing down to shoot", EverDoes(View, 5.0, Lunges));
+		View.Rival.Velocity = View.Ball.Velocity = FVector(900, 0, 0);
+		TestFalse("nobody at a sprint", EverDoes(View, 5.0, Lunges));
+	});
+
 	It("runs the wrong way when it goes dizzy, until it gets the hang of it", [this]()
 	{
 		FFootballBrain Brain(1);

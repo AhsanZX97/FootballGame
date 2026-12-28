@@ -600,7 +600,9 @@ void AFootballMatch::OnBallTouched(const FBallTouch& Touch)
 	if (Touch.Kind == ETouchKind::Slide || Touch.Kind == ETouchKind::Save)
 	{
 		Teach(ELesson::Tackle);
-		State->Show(FMatchCue::MakePopup(Football::TouchName(Touch.Kind), FootballLook::TeamColour(Team), Ball.Position + FVector(0.0, 0.0, 60.0)));
+		const FVector Above = Ball.Position + FVector(0.0, 0.0, 60.0);
+		State->Show(Touch.bScramble ? FMatchCue::MakePopup(LOCTEXT("Scramble", "Loose ball!"), FLinearColor::White, Above)
+			: FMatchCue::MakePopup(Football::TouchName(Touch.Kind), FootballLook::TeamColour(Team), Above));
 	}
 
 	// The joiner has already heard their own.

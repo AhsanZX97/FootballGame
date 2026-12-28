@@ -116,9 +116,6 @@ struct FTouchTuning
 	/** A rival this close to the line of a pass would cut it out, so it is chipped over them. */
 	UPROPERTY(EditAnywhere, Category = "Passing") float LaneWidth = 95.f;
 
-	/** A tackle knocks the ball loose this far and no further, so that it cannot roll all the way into the goal. */
-	UPROPERTY(EditAnywhere, Category = "Touch") float TackleDistance = 250.f;
-
 	/** Ball centre above this height (from the player's feet) is volleyed, not kicked. */
 	UPROPERTY(EditAnywhere, Category = "Touch") float VolleyHeight = 48.f;
 	UPROPERTY(EditAnywhere, Category = "Touch") float HeaderHeight = 105.f;
@@ -216,13 +213,70 @@ struct FFootballerTuning
 	UPROPERTY(EditAnywhere, Category = "Lunge") float ExhaustedRecovery = 1.3f;
 	UPROPERTY(EditAnywhere, Category = "Lunge") float StumbleTime = 0.45f;
 
-	/** The same for somebody who has been tackled. Whoever did it is back up at about the same time. Much longer, and every tackle is a free run at goal. */
-	UPROPERTY(EditAnywhere, Category = "Lunge") float TackledTime = 0.75f;
-
 	UPROPERTY(EditAnywhere, Category = "Stamina") float MaxStamina = 100.f;
 	UPROPERTY(EditAnywhere, Category = "Stamina") float SprintDrain = 20.f;
 	UPROPERTY(EditAnywhere, Category = "Stamina") float StaminaRegen = 16.f;
 	UPROPERTY(EditAnywhere, Category = "Stamina") float LungeCost = 35.f;
+};
+
+/** Slide tackles, from the moment one gets to the ball. How far and how fast they slide is with the footballers. */
+USTRUCT(BlueprintType)
+struct FTackleTuning
+{
+	GENERATED_BODY()
+
+	/** Seconds the tackler slides on for with the ball, which is until it is at their feet, within these. */
+	UPROPERTY(EditAnywhere, Category = "Clean") float MinSlideOn = 0.06f;
+	UPROPERTY(EditAnywhere, Category = "Clean") float MaxSlideOn = 0.16f;
+
+	/** Seconds to get up again with the ball won, and for somebody who had no stamina left for it. */
+	UPROPERTY(EditAnywhere, Category = "Clean") float CleanRecovery = 0.35f;
+	UPROPERTY(EditAnywhere, Category = "Clean") float TiredRecovery = 0.5f;
+
+	/** The ball rolls this much further ahead of them than it is carried. */
+	UPROPERTY(EditAnywhere, Category = "Clean") float RollOn = 8.f;
+
+	/** Degrees the cursor can turn the ball away from the slide. */
+	UPROPERTY(EditAnywhere, Category = "Clean") float SteerAngle = 45.f;
+
+	/** Seconds whoever had the ball is off balance for, at close control or less and at a sprint. Much longer, and every tackle is a free run at goal. */
+	UPROPERTY(EditAnywhere, Category = "Clean") float SlowStumble = 0.54f;
+	UPROPERTY(EditAnywhere, Category = "Clean") float FastStumble = 0.85f;
+
+	/** The share of their pace that carries them on past, and the most it can be. */
+	UPROPERTY(EditAnywhere, Category = "Clean") float Carry = 0.9f;
+	UPROPERTY(EditAnywhere, Category = "Clean") float MaxCarrySpeed = 950.f;
+
+	/** Through somebody to get to the ball: seconds they are both down for, and how much of that the tackler slides. */
+	UPROPERTY(EditAnywhere, Category = "Scramble") float ScrambleTime = 0.6f;
+	UPROPERTY(EditAnywhere, Category = "Scramble") float ScrambleSlide = 0.08f;
+
+	/** How far from both of them the ball ends up, and the share of their pace that whoever had it keeps. */
+	UPROPERTY(EditAnywhere, Category = "Scramble") float ScrambleSpill = 230.f;
+	UPROPERTY(EditAnywhere, Category = "Scramble") float ScrambleCarry = 0.4f;
+
+	/** Seconds to get up from a slide that never got to the ball. */
+	UPROPERTY(EditAnywhere, Category = "Miss") float MissRecovery = 0.65f;
+};
+
+/** When a ball counts as somebody's before they have touched it. */
+USTRUCT(BlueprintType)
+struct FClaimTuning
+{
+	GENERATED_BODY()
+
+	/**
+	 * They have to get there this many seconds before any rival. Less than that is a near thing, which changes nothing.
+	 * The closer they are to it the less can go wrong, so it need be no more than the time they still take, down to LeastLead.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Claim") float Lead = 0.15f;
+	UPROPERTY(EditAnywhere, Category = "Claim") float LeastLead = 0.05f;
+
+	/** How much the time it takes to run there counts for on top, as two who can both be there before the ball are not even: the nearer one is waiting for it. */
+	UPROPERTY(EditAnywhere, Category = "Claim") float Nearness = 0.5f;
+
+	/** It is as good as at their feet with this many seconds to go. */
+	UPROPERTY(EditAnywhere, Category = "Claim") float Soon = 0.5f;
 };
 
 USTRUCT(BlueprintType)
@@ -402,7 +456,7 @@ struct FBrainTuning
 	/** Drops back to its goal when somebody shapes to shoot from a distance. */
 	UPROPERTY(EditAnywhere, Category = "AI") bool bGuardsGoal = false;
 
-	/** Knocks tackles and saves out to the side. Down the pitch, a save can roll all the way in. */
+	/** Knocks saves out to the side, and turns tackles that way. Down the pitch, a save can roll all the way in. */
 	UPROPERTY(EditAnywhere, Category = "AI") bool bClearsWide = false;
 
 	/** Seconds it runs the wrong way for before it gets the hang of being dizzy. */
@@ -432,6 +486,9 @@ struct FTouchscreenTuning
 
 	/** How far it slides to aim right at a post. */
 	UPROPERTY(EditAnywhere, Category = "Aim") float AimReach = 170.f;
+
+	/** Seconds a button still does what it said before it changed, for a thumb that was already on its way. */
+	UPROPERTY(EditAnywhere, Category = "Buttons") float Grace = 0.15f;
 };
 
 /** What makes the game kinder to somebody playing with their thumbs. None of it applies to keyboard and mouse. */
@@ -449,15 +506,15 @@ struct FEasyTuning
 		StrikeCharge.OverchargedPower = 0.9f;
 		StrikeCharge.MinPower = 0.45f;
 
-		Rival.ReactionTime = 0.25f;
+		Rival.ReactionTime = 0.22f;
 		Rival.AimError = 230.f;
 		Rival.ShootingRange = 850.f;
 
 		// Tricks are most of what a thumb has to get past it with, so they should come off.
 		Rival.Composure = 0.f;
 		Rival.Aggression = 0.6f;
-		Rival.WindUp = 1.8f;
-		Rival.CarryPace = 0.75f;
+		Rival.WindUp = 1.4f;
+		Rival.CarryPace = 0.82f;
 		Rival.StandOff = 0.5f;
 		Rival.bGuardsGoal = true;
 		Rival.bClearsWide = true;
@@ -597,6 +654,8 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FBallTuning Ball;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FTouchTuning Touch;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FSkillTuning Skills;
+	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FTackleTuning Tackle;
+	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FClaimTuning Claim;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FChargeTuning StrikeCharge;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FChargeTuning JumpCharge;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FFootballerTuning Footballer;

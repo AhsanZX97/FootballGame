@@ -35,7 +35,20 @@ BEGIN_DEFINE_SPEC(FThumbPlaySpec, "JustFootball.ThumbPlay",
 		View.Rival.Feet = FVector(1300, 700, 0);
 		View.Ball.Position = FVector(58, 0, 18);
 		View.Possession = EFootballTeam::Home;
+		View.Self.bDribbling = true;
 		View.Now = 10.0;
+		return View;
+	}
+
+	/** The rival has given it away, and it is rolling to the player. */
+	FBrainView GivenAway() const
+	{
+		FBrainView View = OnTheBall();
+		View.Self.bDribbling = false;
+		View.Rival.Feet = FVector(900, 300, 0);
+		View.Ball.Position = FVector(350, 0, 18);
+		View.Ball.Velocity = FVector(-700, 0, 0);
+		View.Possession = EFootballTeam::Away;
 		return View;
 	}
 
@@ -50,6 +63,8 @@ BEGIN_DEFINE_SPEC(FThumbPlaySpec, "JustFootball.ThumbPlay",
 	FBrainView RivalOnTheBall(double Gap) const
 	{
 		FBrainView View = OnTheBall();
+		View.Self.bDribbling = false;
+		View.Rival.bDribbling = true;
 		View.Rival.Feet = FVector(Gap + 58.0, 0, 0);
 		View.Ball.Position = FVector(Gap, 0, 18);
 		View.Possession = EFootballTeam::Away;
@@ -59,6 +74,7 @@ BEGIN_DEFINE_SPEC(FThumbPlaySpec, "JustFootball.ThumbPlay",
 	FBrainView ShotComing(double Across) const
 	{
 		FBrainView View = OnTheBall();
+		View.Self.bDribbling = false;
 		View.Self.Feet = FVector(-1350, 0, 0);
 		View.Rival.Feet = FVector(-200, 0, 0);
 		View.Ball.Position = FVector(-300, 0, 40);
@@ -71,7 +87,9 @@ BEGIN_DEFINE_SPEC(FThumbPlaySpec, "JustFootball.ThumbPlay",
 	FBrainView AboutToShoot() const
 	{
 		FBrainView View = OnTheBall();
+		View.Self.bDribbling = false;
 		View.Self.Feet = FVector(-1100, 300, 0);
+		View.Rival.bDribbling = true;
 		View.Rival.Feet = FVector(-542, 0, 0);
 		View.Rival.bWindingUp = true;
 		View.Ball.Position = FVector(-600, 0, 18);
@@ -213,6 +231,77 @@ void FThumbPlaySpec::Define()
 			TestTrue("mine to hit", MainFor(View) == EThumbMove::Shoot);
 			View.Rival.Feet = FVector(420, 0, 0);
 			TestTrue("theirs to lose", MainFor(View) == EThumbMove::Tackle);
+		});
+
+		It("get ready to attack before a ball that is sure to come arrives", [this]()
+		{
+			TestTrue("shoot", MainFor(GivenAway()) == EThumbMove::Shoot);
+			TestTrue("trick", SecondFor(GivenAway()) == EThumbMove::Trick);
+		});
+
+		It("leave the jump on until the ball is nearly there, and low enough", [this]()
+		{
+			FBrainView Far = GivenAway();
+			Far.Rival.Feet = FVector(1400, 800, 0);
+			Far.Ball.Position = FVector(-900, -300, 18);
+			Far.Ball.Velocity = FVector::ZeroVector;
+			TestTrue("theirs to go and hit", MainFor(Far) == EThumbMove::Shoot);
+			TestTrue("a long run away", SecondFor(Far) == EThumbMove::Jump);
+		});
+
+		It("do not flicker over a ball that either could get to", [this]()
+		{
+			FBrainView Even = GivenAway();
+			Even.Ball.Velocity = FVector::ZeroVector;
+			Even.Rival.Feet = FVector(760, 0, 0);
+			for (const FBrainView& Before : {OnTheBall(), RivalOnTheBall(300.0)})
+			{
+				FThumbPlay Thumbs;
+				Thumbs.Think(Before, FThumbReading(), FVector2D::ZeroVector, Settings());
+				const EThumbMove Was = Thumbs.GetMain();
+				for (const double Nudge : {-30.0, 30.0, -20.0, 20.0})
+				{
+					FBrainView View = Even;
+					View.Rival.Feet.X += Nudge;
+					Thumbs.Think(View, FThumbReading(), FVector2D::ZeroVector, Settings());
+					TestTrue("as it was", Thumbs.GetMain() == Was);
+				}
+			}
+		});
+
+		It("still save a shot that is coming straight at them", [this]()
+		{
+			TestTrue("save", MainFor(ShotComing(0.0)) == EThumbMove::Save);
+		});
+
+		It("do not mistake a hard ball going wide for a shot", [this]()
+		{
+			FBrainView Wide = ShotComing(0.0);
+			Wide.Self.Feet = FVector(-1200, 600, 0);
+			Wide.Ball.Velocity = FVector(-1300, 900, 0);
+			TestTrue("no save", MainFor(Wide) != EThumbMove::Save);
+		});
+
+		It("do what they said a moment ago when pressed just as they change", [this]()
+		{
+			const auto Press = [this](const FBrainView& Before, const FBrainView& After, EThumbButton Button, double Late)
+			{
+				FThumbPlay Thumbs;
+				FBrainView View = Before;
+				Thumbs.Think(View, FThumbReading(), FVector2D::ZeroVector, Settings());
+				View = After;
+				View.Now += 1.0;
+				Thumbs.Think(View, FThumbReading(), FVector2D::ZeroVector, Settings());
+				View.Now += Late;
+				Thumbs.Think(View, Holding(Button), FVector2D::ZeroVector, Settings());
+				return Thumbs;
+			};
+			const double Grace = Settings().Touchscreen.Grace;
+			TestTrue("no shot from somebody going in for a tackle", Press(RivalOnTheBall(300.0), GivenAway(), EThumbButton::Main, Grace * 0.5).GetMain() == EThumbMove::Tackle);
+			TestTrue("a shot after that", Press(RivalOnTheBall(300.0), GivenAway(), EThumbButton::Main, Grace * 1.5).GetMain() == EThumbMove::Shoot);
+			TestTrue("a jump", Press(RivalOnTheBall(300.0), GivenAway(), EThumbButton::Second, Grace * 0.5).GetSecond() == EThumbMove::Jump);
+			TestTrue("a trick after that", Press(RivalOnTheBall(300.0), GivenAway(), EThumbButton::Second, Grace * 1.5).GetSecond() == EThumbMove::Trick);
+			TestTrue("a shot at goal cannot wait", Press(RivalOnTheBall(300.0), ShotComing(120.0), EThumbButton::Main, Grace * 0.5).GetMain() == EThumbMove::Save);
 		});
 
 		It("do not change their minds while held", [this]()
@@ -381,6 +470,39 @@ void FThumbPlaySpec::Define()
 		It("slides straight in from close range", [this]()
 		{
 			const FOutcome Tackle = Play(RivalOnTheBall(220.0), EThumbButton::Main, Frame, 0.5);
+			TestTrue("at once", Tackle.Lunged >= 0.0 && Tackle.Lunged < 0.05);
+		});
+
+		It("goes round to the side the ball is on for as long as the button is held", [this]()
+		{
+			// Running away with it at half pace, right in the way.
+			FBrainView View = RivalOnTheBall(200.0);
+			View.Rival.Feet = FVector(130, 0, 0);
+			View.Rival.Velocity = View.Ball.Velocity = FVector(465, 0, 0);
+			TestTrue("shielded", View.IsShielded());
+
+			FThumbPlay Thumbs;
+			double Lunged = -1.0;
+			for (double Time = 0.0; Time < 2.0 && Lunged < 0.0; Time += Frame, View.Now += Frame)
+			{
+				const FFootballerIntent Intent = Thumbs.Think(View, Holding(EThumbButton::Main), FVector2D::ZeroVector, Settings());
+				if (Intent.bLungeHeld)
+				{
+					Lunged = Time;
+					TestFalse("a clean way in", View.IsShielded());
+				}
+				View.Self.Feet += FVector(Intent.Move, 0.0) * Settings().Footballer.SprintSpeed * Frame;
+				View.Rival.Feet += View.Rival.Velocity * Frame;
+				View.Ball.Position += View.Ball.Velocity * Frame;
+			}
+			TestTrue("before long", Lunged > 0.0 && Lunged < 1.0);
+		});
+
+		It("goes straight through them on a tap", [this]()
+		{
+			FBrainView View = RivalOnTheBall(200.0);
+			View.Rival.Feet = FVector(130, 0, 0);
+			const FOutcome Tackle = Play(View, EThumbButton::Main, Frame, 0.5);
 			TestTrue("at once", Tackle.Lunged >= 0.0 && Tackle.Lunged < 0.05);
 		});
 
@@ -558,6 +680,63 @@ void FThumbPlaySpec::Define()
 					TestTrue("on the button", Skills::IsGroundMove(Thumbs.GetTrick()));
 					TestTrue("and when it is tapped", Skills::IsGroundMove(Tap(Thumbs, View, Forward).Skill));
 				}
+			}
+		});
+
+		It("waits for a ball that is on its way", [this, Back]()
+		{
+			FThumbPlay Thumbs;
+			FBrainView View = GivenAway();
+			Thumbs.Think(View, FThumbReading(), Back, Settings());
+			const ESkill Promised = Thumbs.GetTrick();
+			for (int32 Frames = 0; Frames < 12; ++Frames)
+			{
+				View.Now += Frame;
+				BallPhysics::Advance(View.Ball, Frame, View.BallTuning, View.Arena);
+				const FFootballerIntent Intent = Thumbs.Think(View, Frames < 3 ? Holding(EThumbButton::Second) : FThumbReading(), Back, Settings());
+				TestEqual("not yet", Intent.Skill, ESkill::None);
+				TestTrue("lets it come, as it would be too fast to trap at a run", Intent.Move.Size() < 0.1);
+				TestTrue("the button says so", Thumbs.GetSecond() == EThumbMove::Trick);
+			}
+			View.Self.bDribbling = true;
+			View.Possession = EFootballTeam::Home;
+			View.Ball.Position = FVector(58, 0, 18);
+			const FFootballerIntent Intent = Thumbs.Think(View, FThumbReading(), Back, Settings());
+			TestEqual("now", Intent.Skill, Promised);
+			TestTrue("the way the stick points by then", Intent.Move.X < -0.9);
+			View.Now += Frame;
+			TestEqual("once", Thumbs.Think(View, FThumbReading(), Back, Settings()).Skill, ESkill::None);
+		});
+
+		It("goes to a ball that will not get to them by itself", [this, Back]()
+		{
+			const auto Way = [this, Back](const FVector& Ball, const FVector& Velocity)
+			{
+				FThumbPlay Thumbs;
+				FBrainView View = GivenAway();
+				View.Ball.Position = Ball;
+				View.Ball.Velocity = Velocity;
+				Thumbs.Think(View, FThumbReading(), Back, Settings());
+				View.Now += 1.0;
+				return Thumbs.Think(View, Holding(EThumbButton::Second), Back, Settings()).Move;
+			};
+			TestTrue("one lying still", Way(FVector(250, 0, 18), FVector::ZeroVector).X > 0.9);
+			TestTrue("one going past", Way(FVector(250, 150, 18), FVector(-700, 0, 0)).Y > 0.9);
+		});
+
+		It("forgets about it if a rival gets there after all", [this, Forward]()
+		{
+			FThumbPlay Thumbs;
+			FBrainView View = GivenAway();
+			Thumbs.Think(View, FThumbReading(), Forward, Settings());
+			View.Now += 1.0;
+			Thumbs.Think(View, Holding(EThumbButton::Second), Forward, Settings());
+			for (const FBrainView& Later : {RivalOnTheBall(200.0), OnTheBall()})
+			{
+				const double Now = View.Now + Frame;
+				View = Later;
+				View.Now = Now;
+				TestEqual("no trick", Thumbs.Think(View, FThumbReading(), Forward, Settings()).Skill, ESkill::None);
 			}
 		});
 

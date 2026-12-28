@@ -166,6 +166,7 @@ private:
 	FSkillKeys SkillKeys;
 
 	/** The right mouse button passes or tackles, whichever made sense when it was pressed. */
+	FBallClaim Claim;
 	bool bRightWasHeld = false;
 	bool bRightPasses = false;
 
