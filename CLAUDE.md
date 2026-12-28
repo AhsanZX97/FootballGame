@@ -167,6 +167,11 @@ $android = '-ini:Engine:[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]'
 - `Feedback::Send` posts to a Google Form, and keeps what did not arrive for the next time the menu opens. The answers are in the Responses tab of "Just Football: feedback from the game", in the Google account for the game. `PRIVACY.md` and the Data safety form in the Play Console say what is sent, so change those along with it.
 - New saves should take their file's name from `SaveFile::NameOf`, which keeps tests and `-JFSave=` apart from the player's own.
 
+**Updates.** `Updates` asks Google Play whether there is a newer version than this one, each time the main menu opens or comes back to the front. If there is, `SUpdateScreen` covers the menu until they have updated, and its button opens the game's page there. It never comes up during a match.
+- No answer means nobody is kept out: offline, on a computer, or in a copy that did not come from Google Play, which JF-Test never does. `-JFUpdate` shows the screen on a computer.
+- Everybody on an older version has to update as soon as a release reaches them, so only release what everybody should have.
+- The Java half is in `Updates_UPL.xml`, which adds Google's `app-update` library to the Android build.
+
 **The tutorial** is a match with nobody else on the pitch (`?Tutorial`): run to the ball, do a trick, pass, tackle, jump, score. The first goal ends it, and it pays nothing.
 - `FTutorial` is the lesson they are on. `AFootballMatch::Teach` moves it on the moment they have done what it asks, and `SMatchHUD::PaintTutorial` shows it in place of the score, with arrows to what it is about. Keep it that short: it should take well under a minute.
 - With no teammate to pass to, `AFootballer::SetPassSpot` puts a ring on the pitch in place of one, only for that lesson. The pass goes there as it would to a teammate, and the PASS button is there for as long as the ring is. With no rival either, `SetDrill` is what brings up the TACKLE and JUMP buttons, and keeps the ball from their feet until they have tackled it.

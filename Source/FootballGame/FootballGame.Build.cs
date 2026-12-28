@@ -29,6 +29,9 @@ public class FootballGame : ModuleRules
 		{
 			// Asks whether the game may send notifications.
 			PrivateDependencyModuleNames.Add("AndroidPermission");
+
+			// Asks Google Play for a newer version.
+			AdditionalPropertiesForReceipt.Add("AndroidPlugin", Path.Combine(ModuleDirectory, "Updates_UPL.xml"));
 		}
 
 		// Finds lobbies on the local network.

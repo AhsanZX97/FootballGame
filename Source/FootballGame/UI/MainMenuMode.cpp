@@ -2,6 +2,7 @@
 #include "Audio/GameAudio.h"
 #include "Community/Feedback.h"
 #include "Community/Reminders.h"
+#include "Community/Updates.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -13,6 +14,7 @@
 #include "Locker/LockerSession.h"
 #include "Match/FootballMatch.h"
 #include "Match/Tutorial.h"
+#include "Misc/CoreDelegates.h"
 #include "MoviePlayer.h"
 #include "Online/EpicLogin.h"
 #include "Online/MatchLobbies.h"
@@ -24,6 +26,7 @@
 #include "UI/MainMenu.h"
 #include "UI/MainMenuStage.h"
 #include "UI/PictureBooth.h"
+#include "UI/UpdateScreen.h"
 #include "UI/Versus.h"
 
 namespace
@@ -81,6 +84,10 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 	GetWorldTimerManager().SetTimer(Asking, FTimerDelegate::CreateWeakLambda(this, [this]() { UReminders::In(this)->AskOnce(); }), BeforeAsking, false);
 	Feedback::SendWaiting();
 
+	// And again whenever they come back, which may be from Google Play.
+	Updates::Check();
+	BackInFront = FCoreDelegates::ApplicationHasEnteredForegroundDelegate.AddStatic(&Updates::Check);
+
 	// Whoever has just left a lobby, or not got into one, is likely to want another.
 	if (UMatchLobbies::Get(this).TakeWasOnline())
 	{
@@ -104,6 +111,28 @@ void AMainMenuController::TakeKeyboard()
 	{
 		FSlateApplication::Get().SetAllUserFocus(Widget);
 	}
+}
+
+void AMainMenuController::TickUpdate()
+{
+	if (Updates::IsNeeded() == Update.IsValid())
+	{
+		return;
+	}
+	if (Update)
+	{
+		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Update.ToSharedRef());
+		Update.Reset();
+		Shown = Covered;
+		TakeKeyboard();
+		return;
+	}
+	Covered = Shown;
+	SAssignNew(Update, SUpdateScreen)
+		.Thumbs(bThumbs)
+		.OnUpdate_Static(&Updates::OpenStore)
+		.OnExit_UObject(this, &AMainMenuController::ExitGame);
+	ShowOnScreen(Update.ToSharedRef());
 }
 
 void AMainMenuController::OpenLocker()
@@ -219,8 +248,9 @@ void AMainMenuController::TickVersus()
 
 void AMainMenuController::EndPlay(const EEndPlayReason::Type Reason)
 {
+	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(BackInFront);
 	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-	for (const TSharedPtr<SWidget>& Widget : {TSharedPtr<SWidget>(Menu), TSharedPtr<SWidget>(Locker), TSharedPtr<SWidget>(Versus)})
+	for (const TSharedPtr<SWidget>& Widget : {TSharedPtr<SWidget>(Menu), TSharedPtr<SWidget>(Locker), TSharedPtr<SWidget>(Versus), TSharedPtr<SWidget>(Update)})
 	{
 		if (Widget && Viewport)
 		{
@@ -230,12 +260,14 @@ void AMainMenuController::EndPlay(const EEndPlayReason::Type Reason)
 	Menu.Reset();
 	Locker.Reset();
 	Versus.Reset();
+	Update.Reset();
 	Super::EndPlay(Reason);
 }
 
 void AMainMenuController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	TickUpdate();
 	if (Versus)
 	{
 		TickVersus();

@@ -11,6 +11,7 @@ class APictureBooth;
 class FLockerSession;
 class SLocker;
 class SMainMenu;
+class SUpdateScreen;
 class SVersus;
 class ULockerSave;
 class UTexture2D;
@@ -31,6 +32,7 @@ public:
 	/** Null unless it is open. */
 	TSharedPtr<SLocker> GetLocker() const { return Locker; }
 	TSharedPtr<SVersus> GetVersus() const { return Versus; }
+	TSharedPtr<SUpdateScreen> GetUpdate() const { return Update; }
 	AMainMenuStage* GetStage() const { return Stage; }
 
 	virtual void PlayerTick(float DeltaTime) override;
@@ -50,6 +52,9 @@ private:
 
 	/** Keeps the list of lobbies fresh, and notices when nothing has come of joining one. */
 	void TickVersus();
+
+	/** Covers whatever is up for as long as there is a newer version to get. */
+	void TickUpdate();
 	void ShowOnScreen(const TSharedRef<SWidget>& Widget);
 	void TakeKeyboard();
 	void ExitGame();
@@ -61,6 +66,12 @@ private:
 
 	/** Whichever of the screens is up. */
 	TWeakPtr<SWidget> Shown;
+
+	TSharedPtr<SUpdateScreen> Update;
+
+	/** What that is over. */
+	TWeakPtr<SWidget> Covered;
+	FDelegateHandle BackInFront;
 
 	TSharedPtr<SLocker> Locker;
 	TSharedPtr<FLockerSession> Session;
