@@ -111,7 +111,9 @@ private:
 	/** Kinds still to come before any is repeated. */
 	TArray<EPowerUp> Bag;
 	double SinceDrop = 0.0;
-	bool bDroppedAny = false;
+
+	/** How long after the last one the next is due. Not set until there has been one since the kickoff. */
+	TOptional<double> Gap;
 	int32 LastId = 0;
 };
 

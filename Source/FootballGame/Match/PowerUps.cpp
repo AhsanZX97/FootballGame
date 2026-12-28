@@ -73,7 +73,7 @@ void FPowerUps::Clear()
 	Drops.Reset();
 	Active.Reset();
 	SinceDrop = 0.0;
-	bDroppedAny = false;
+	Gap.Reset();
 }
 
 void FPowerUps::WearOff(double DeltaTime, const FPowerUpTuning& Tuning)
@@ -96,11 +96,11 @@ void FPowerUps::Tick(double DeltaTime, const FPowerUpTuning& Tuning, const FAren
 	WearOff(DeltaTime, Tuning);
 
 	SinceDrop += DeltaTime;
-	if (SinceDrop >= (bDroppedAny ? Tuning.Interval : Tuning.FirstDelay) && Drops.Num() < Tuning.MaxWaiting)
+	if (SinceDrop >= Gap.Get(Tuning.FirstDelay) && Drops.Num() < Tuning.MaxWaiting)
 	{
 		Drop(NextKind(), PickSpot(Tuning, Arena, Players));
 		SinceDrop = 0.0;
-		bDroppedAny = true;
+		Gap = Random.FRandRange(Tuning.MinInterval, Tuning.MaxInterval);
 	}
 }
 

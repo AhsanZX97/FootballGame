@@ -48,16 +48,54 @@ void FPowerUpsSpec::Define()
 			TestEqual("one", PowerUps.GetDrops().Num(), 1);
 		});
 
-		It("keeps them coming, but never more than the limit", [this]()
+		It("leaves a different gap before each one, within the limits", [this]()
 		{
+			constexpr double Frame = 1.0 / 60.0;
+			constexpr int32 Gaps = 200;
 			FPowerUps PowerUps(1);
-			Wait(PowerUps, Tuning.FirstDelay + Tuning.Interval + 0.5);
-			TestEqual("two", PowerUps.GetDrops().Num(), 2);
-			for (int32 Round = 0; Round < 10; ++Round)
+			Wait(PowerUps, Tuning.FirstDelay + 0.1);
+
+			int32 LastId = PowerUps.GetDrops().Last().Id;
+			double Gap = 0.0;
+			double Shortest = TNumericLimits<double>::Max();
+			double Longest = 0.0;
+			for (int32 Seen = 0; Seen < Gaps && Gap <= Tuning.MaxInterval + 1.0;)
 			{
-				Wait(PowerUps, Tuning.Interval);
-				TestTrue("within the limit", PowerUps.GetDrops().Num() <= Tuning.MaxWaiting);
+				PowerUps.Tick(Frame, Tuning, Arena, Players);
+				Gap += Frame;
+				if (!PowerUps.GetDrops().IsEmpty() && PowerUps.GetDrops().Last().Id != LastId)
+				{
+					LastId = PowerUps.GetDrops().Last().Id;
+					Shortest = FMath::Min(Shortest, Gap);
+					Longest = FMath::Max(Longest, Gap);
+					Gap = 0.0;
+					++Seen;
+				}
 			}
+			const double Spread = Tuning.MaxInterval - Tuning.MinInterval;
+			TestTrue("never too soon", Shortest >= Tuning.MinInterval - 0.2);
+			TestTrue("never too late", Longest <= Tuning.MaxInterval + 0.2 && Gap <= Tuning.MaxInterval + 0.2);
+			TestTrue("sometimes soon", Shortest < Tuning.MinInterval + Spread * 0.2);
+			TestTrue("sometimes late", Longest > Tuning.MaxInterval - Spread * 0.2);
+		});
+
+		It("rarely has two waiting at once, even when nobody takes any", [this]()
+		{
+			constexpr double Frame = 1.0 / 60.0;
+			constexpr int32 Frames = 60 * 60 * 30;
+			FPowerUps PowerUps(1);
+			int32 WithTwo = 0;
+			for (int32 Index = 0; Index < Frames; ++Index)
+			{
+				PowerUps.Tick(Frame, Tuning, Arena, Players);
+				WithTwo += PowerUps.GetDrops().Num() == 2 ? 1 : 0;
+				if (!TestTrue("within the limit", PowerUps.GetDrops().Num() <= Tuning.MaxWaiting))
+				{
+					return;
+				}
+			}
+			TestTrue("it happens", WithTwo > 0);
+			TestTrue("but rarely", WithTwo < Frames / 20);
 		});
 
 		It("takes away one that nobody wants", [this]()
@@ -95,7 +133,7 @@ void FPowerUpsSpec::Define()
 			TSet<EPowerUp> Seen;
 			for (int32 Index = 0; Index < Football::PowerUpCount; ++Index)
 			{
-				Wait(PowerUps, Tuning.FirstDelay + Tuning.Interval);
+				Wait(PowerUps, Tuning.FirstDelay + 0.1);
 				if (!TestTrue("dropped", PowerUps.GetDrops().Num() > 0))
 				{
 					return;

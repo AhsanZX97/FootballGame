@@ -287,10 +287,14 @@ struct FPowerUpTuning
 	GENERATED_BODY()
 
 	/** Seconds of play before the first power-up after a kickoff. */
-	UPROPERTY(EditAnywhere, Category = "Appearing") float FirstDelay = 1.5f;
+	UPROPERTY(EditAnywhere, Category = "Appearing") float FirstDelay = 5.f;
 
-	/** Seconds of play between one and the next. */
-	UPROPERTY(EditAnywhere, Category = "Appearing") float Interval = 5.f;
+	/**
+	 * Seconds of play between one and the next, different every time. Two only wait at once when nobody takes the first
+	 * and the gap is shorter than its Lifetime, so keep MinInterval just below that for it to stay rare.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Appearing") float MinInterval = 10.f;
+	UPROPERTY(EditAnywhere, Category = "Appearing") float MaxInterval = 20.f;
 	UPROPERTY(EditAnywhere, Category = "Appearing") int32 MaxWaiting = 2;
 
 	/** One that nobody takes goes away after this long. */
