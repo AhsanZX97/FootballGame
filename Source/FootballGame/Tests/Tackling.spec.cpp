@@ -121,12 +121,24 @@ void FTacklingSpec::Define()
 				const FTackleContext Context = RunningAt(Pace, 0.0);
 				return CarriedTo(Context, Solve(Context)).X;
 			};
-			TestTrue("nowhere from standing", Past(0.0) == 0.0);
 			TestTrue("a step from close control", Past(Settings().Footballer.CloseControlSpeed) < 130.0);
 			const double Jogging = Past(Settings().Footballer.JogSpeed);
 			TestTrue("a metre or two from a jog", Jogging > 130.0 && Jogging < 230.0);
 			const double Sprinting = Past(Settings().Footballer.SprintSpeed);
 			TestTrue("three or four from a sprint", Sprinting > 290.0 && Sprinting < 420.0);
+		});
+
+		It("knocks them the way of the slide and off the ball, even from standing", [this]()
+		{
+			for (const double Angle : {0.0, 45.0, 90.0, 135.0})
+			{
+				const FTackleContext Context = RunningAt(0.0, Angle);
+				const FTackleResult Result = Solve(Context);
+				const FVector Knocked = CarriedTo(Context, Result);
+				TestTrue(FString::Printf(TEXT("a good step from %.0f degrees: %.0f"), Angle, Knocked.Size2D()), Knocked.Size2D() > 110.0 && Knocked.Size2D() < 220.0);
+				TestTrue("along with it", FVector::DotProduct(Knocked, Context.Slide) > -1.0);
+				TestTrue("away from the ball", FVector::DotProduct(Knocked, Context.Ball.Position) < 1.0);
+			}
 		});
 
 		It("gives the tackler longer the faster they were going, and always gets them up first", [this]()

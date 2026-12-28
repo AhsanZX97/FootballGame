@@ -421,8 +421,19 @@ void UFootballerAvatar::Tumble(bool bForwards)
 	TumbleSign = bForwards ? -1.0 : 1.0;
 }
 
+void UFootballerAvatar::Sway(const FVector& Way, double Seconds)
+{
+	SinceSway = 0.0;
+	SwayTime = FMath::Max(0.1, Seconds);
+	SwayWay = Way.GetSafeNormal2D();
+}
+
 void UFootballerAvatar::Contort(double DeltaTime)
 {
+	/** Degrees, and how often they tip one way or the other. Far more than real people, as it has to show on a phone. */
+	constexpr double SwayAngle = 38.0;
+	constexpr double Sways = 3.0;
+
 	constexpr double JiggleSize = 0.3;
 	constexpr double JiggleRate = 26.0;
 	constexpr double JiggleFade = 4.5;
@@ -430,6 +441,7 @@ void UFootballerAvatar::Contort(double DeltaTime)
 
 	SinceJiggle += DeltaTime;
 	SinceTumble += DeltaTime;
+	SinceSway += DeltaTime;
 
 	const double Stretch = JiggleSize * FMath::Sin(SinceJiggle * JiggleRate) * FMath::Exp(-SinceJiggle * JiggleFade);
 	SetRelativeScale3D(FVector(1.0 - Stretch * 0.5, 1.0 - Stretch * 0.5, 1.0 + Stretch));
@@ -438,7 +450,13 @@ void UFootballerAvatar::Contort(double DeltaTime)
 	const double Turned = 360.0 * TumbleSign * FMath::SmoothStep(0.0, TumbleTime, SinceTumble);
 	const FQuat Spin = FRotator(Turned, 0.0, 0.0).Quaternion();
 	const FVector Feet(0.0, 0.0, -UJustFootballSettings::Get().Footballer.BodyHeight * 0.5);
-	SetRelativeLocationAndRotation(Spin.RotateVector(Feet), Spin * Upright.Quaternion());
+
+	// Swaying is about the feet, which stay on the ground.
+	const double Swayed = FMath::Min(1.0, SinceSway / SwayTime);
+	const double Tipped = SwayAngle * FMath::Sin(Swayed * UE_DOUBLE_PI * Sways) * (1.0 - Swayed);
+	const FVector Way = GetOwner() ? GetOwner()->GetActorRotation().UnrotateVector(SwayWay) : SwayWay;
+	const FQuat Lean(FVector::CrossProduct(FVector::UpVector, Way), FMath::DegreesToRadians(Tipped));
+	SetRelativeLocationAndRotation(Feet + Lean.RotateVector(Spin.RotateVector(Feet) - Feet), Lean * Spin * Upright.Quaternion());
 }
 
 const UAnimSequence* UFootballerAvatar::Find(FName Clip) const

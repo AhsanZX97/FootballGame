@@ -54,6 +54,10 @@ public:
 	ESkill GetTrick() const { return NextTrick; }
 
 	bool IsSmashing() const { return Doing == EThumbMove::Smash; }
+	bool IsShooting() const { return Doing == EThumbMove::Shoot; }
+
+	/** Where the ball is meant to go, which is not always where they face on the way. */
+	const FVector& GetAim() const { return AimAt; }
 
 	/** The best moment to leap at a ball in the air. Unset if it cannot be reached. */
 	static TOptional<FSmashPlan> FindSmash(const FBrainView& View, const UJustFootballSettings& Settings);
@@ -82,9 +86,13 @@ private:
 	void Start(EThumbMove Move, const FBrainView& View, const FVector2D& Stick, const UJustFootballSettings& Settings);
 	void Stop();
 
-	/** Lets go of the button, which is what plays the ball, and holds the aim while the foot swings. */
-	void LetFly(const FBrainView& View, const FVector& At);
+	/** Lets go of the button, which is what plays the ball, and holds the aim and the bend while the foot swings. */
+	void LetFly(const FBrainView& View);
 
+	/**
+	 * Stands still over the ball for as long as it takes to wind up, while the stick aims. Anywhere else it first goes to
+	 * the ball, or waits for one that is coming.
+	 */
 	void Shoot(const FBrainView& View, bool bHeld, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
 	void Smash(const FBrainView& View, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
 	void Tackle(const FBrainView& View, bool bHeld, const UJustFootballSettings& Settings, FFootballerIntent& Intent);
@@ -95,8 +103,11 @@ private:
 	/** The rival most in the way of a shot. */
 	static const FBrainPlayer& FindKeeper(const FBrainView& View);
 
-	/** The corner away from the rival, or wherever in the goal the thumb is pointing. */
-	void Aim(const FBrainView& View, const FThumbReading& Thumbs, const UJustFootballSettings& Settings);
+	/** Where the stick points during a shot, or the corner it picks for a smash. Otherwise the corner away from the rival. */
+	void Aim(const FBrainView& View, const FThumbReading& Thumbs, const FVector2D& Stick, const UJustFootballSettings& Settings);
+
+	/** Where on the walls a shot goes with the stick held there: spread across the goal, and exactly that way if it is far from it. */
+	static FVector FollowStick(const FBrainView& View, const FVector2D& Stick, const UJustFootballSettings& Settings);
 
 	/** The trick for the moment, which is always one on the ground. Stick is where they are running, in world space. */
 	ESkill PickTrick(const FBrainView& View, const FVector2D& Stick, const UJustFootballSettings& Settings) const;
@@ -121,17 +132,29 @@ private:
 
 	FVector AimAt = FVector::ZeroVector;
 	double Side = 1.0;
-	bool bOwnAim = false;
+
+	/** The bend and the height the thumb has asked for by sliding on the button. Stays as it lifts. */
+	FVector2D Swipe = FVector2D::ZeroVector;
 
 	/** When the thumb last had hold of the button. */
 	double HeldAt = 0.0;
 
+	/** Since when they have been standing ready for the shot they are taking. */
+	double PlantedAt = 0.0;
+
 	/** The touch just played keeps its aim until then, while the foot swings. */
 	double FollowThroughEnds = -1.0;
 	FVector FollowThroughAim = FVector::ZeroVector;
+	float FollowThroughCurl = 0.f;
+	bool bFollowThroughPlanted = false;
+	double RootedUntil = 0.0;
 
 	FSmashPlan Plan;
 	bool bLeapt = false;
+
+	/** Where they were running as they went for a smash, and whether the stick has moved since. Only then is it aiming. */
+	FVector2D RunningWay = FVector2D::ZeroVector;
+	bool bPointing = false;
 
 	ESkill NextTrick = ESkill::StepOver;
 

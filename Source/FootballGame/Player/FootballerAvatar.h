@@ -72,6 +72,9 @@ public:
 	/** Turns head over heels once, forwards or backwards. */
 	void Tumble(bool bForwards);
 
+	/** Knocked that way in the world: tips over that way, then back the other, until they have their balance again. */
+	void Sway(const FVector& Way, double Seconds);
+
 	EAvatarAction GetAction() const { return Current.Action; }
 
 private:
@@ -132,6 +135,9 @@ private:
 	double SinceJiggle = 10.0;
 	double SinceTumble = 10.0;
 	double TumbleSign = 1.0;
+	double SinceSway = 10.0;
+	double SwayTime = 1.0;
+	FVector SwayWay = FVector::ForwardVector;
 
 	/** 1 standing still, 0 on the move. */
 	double Standing = 1.0;

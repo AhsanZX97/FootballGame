@@ -1,7 +1,9 @@
 #include "Ball/BallPhysics.h"
 #include "Misc/AutomationTest.h"
+#include "Player/ChargeMeter.h"
 #include "Player/SkillMoves.h"
 #include "Player/ThumbPlay.h"
+#include "Player/TouchSolver.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -105,7 +107,7 @@ BEGIN_DEFINE_SPEC(FThumbPlaySpec, "JustFootball.ThumbPlay",
 	}
 
 	/** Runs the ball and a rough player forward, holding the button for the first HoldTime seconds. */
-	FOutcome Play(FBrainView View, EThumbButton Button, double HoldTime, double Seconds, const FVector2D& Stick = FVector2D::ZeroVector, TOptional<FVector2D> Aim = {})
+	FOutcome Play(FBrainView View, EThumbButton Button, double HoldTime, double Seconds, const FVector2D& Stick = FVector2D::ZeroVector, const FVector2D& Swipe = FVector2D::ZeroVector)
 	{
 		constexpr double Gravity = 1470.0;
 		constexpr double TurnRate = 14.0;
@@ -118,10 +120,7 @@ BEGIN_DEFINE_SPEC(FThumbPlaySpec, "JustFootball.ThumbPlay",
 		for (double Time = 0.0; Time < Seconds; Time += Frame)
 		{
 			FThumbReading Reading = Time < HoldTime ? Holding(Button) : FThumbReading();
-			if (Time < HoldTime)
-			{
-				Reading.Aim = Aim;
-			}
+			Reading.Swipe = Time < HoldTime ? Swipe : FVector2D::ZeroVector;
 			const FFootballerIntent Intent = Thumbs.Think(View, Reading, Stick, Settings());
 			if (Last.bStrikeHeld && !Intent.bStrikeHeld && Outcome.Struck < 0.0)
 			{
@@ -153,7 +152,7 @@ BEGIN_DEFINE_SPEC(FThumbPlaySpec, "JustFootball.ThumbPlay",
 				const FVector Wanted = Intent.bCloseControl ? (Intent.AimPoint - View.Self.Feet).GetSafeNormal2D() : FVector(Intent.Move, 0.0);
 				if (!Wanted.IsNearlyZero())
 				{
-					Facing = FMath::RInterpTo(Facing.Rotation(), Wanted.Rotation(), Frame, TurnRate).Vector();
+					Facing = FMath::RInterpTo(Facing.Rotation(), Wanted.Rotation(), static_cast<float>(Frame), TurnRate).Vector();
 				}
 			}
 			BallPhysics::Advance(View.Ball, Frame, View.BallTuning, Settings().Arena);
@@ -174,6 +173,24 @@ BEGIN_DEFINE_SPEC(FThumbPlaySpec, "JustFootball.ThumbPlay",
 		FThumbPlay Thumbs;
 		Thumbs.Think(View, FThumbReading(), FVector2D::ZeroVector, Settings());
 		return Thumbs.GetSecond();
+	}
+
+	/** In front of goal with the ball, with the rival off to one side. */
+	FBrainView InFrontOfGoal() const
+	{
+		FBrainView View = OnTheBall();
+		View.Self.Feet.X = 600.0;
+		View.Ball.Position.X = 658.0;
+		return View;
+	}
+
+	/** The stick pushed this far round from straight up the pitch, for Home. Positive is to the right. */
+	static FVector2D Pointing(double Degrees) { return FVector2D(1.0, 0.0).GetRotated(Degrees); }
+
+	/** Where a tap sends the ball with the stick held there. */
+	FVector AimWith(const FBrainView& View, const FVector2D& Stick)
+	{
+		return Play(View, EThumbButton::Main, Frame, 1.0, Stick).Strike.AimPoint;
 	}
 
 	bool IsInTheGoal(const FVector& Aim, double Attack) const
@@ -315,29 +332,35 @@ void FThumbPlaySpec::Define()
 
 	Describe("shooting", [this]()
 	{
-		It("puts a tap in the goal, away from the rival", [this]()
+		It("stands over the ball for a moment first, however quick the tap", [this]()
 		{
-			for (const double RivalSide : {1.0, -1.0})
-			{
-				FBrainView View = OnTheBall();
-				View.Self.Feet.X = 700.0;
-				View.Ball.Position.X = 758.0;
-				View.Rival.Feet = FVector(1300, 90.0 * RivalSide, 0);
-				const FOutcome Shot = Play(View, EThumbButton::Main, Frame, 0.3);
-				TestTrue("at once", Shot.Struck >= 0.0 && Shot.Struck < 0.05);
-				TestTrue("on target", IsInTheGoal(Shot.Strike.AimPoint, 1.0));
-				TestTrue("the open side", Shot.Strike.AimPoint.Y * RivalSide < -120.0);
-			}
+			const FOutcome Shot = Play(InFrontOfGoal(), EThumbButton::Main, Frame, 1.0, Pointing(30.0));
+			TestEqual("long enough for a rival to do something about it", Shot.Struck, static_cast<double>(Settings().Easy.PlantTime), 0.03);
+			TestEqual("without taking a step", FVector::Dist2D(Shot.Feet, InFrontOfGoal().Self.Feet), 0.0, 0.1);
+			TestTrue("nor leaning into it", Shot.Strike.Move.IsNearlyZero());
+			TestTrue("facing the way it goes", FVector::DotProduct(Shot.Facing, (Shot.Strike.AimPoint - Shot.Feet).GetSafeNormal2D()) > 0.95);
 		});
 
-		It("attacks the other end for the other team", [this]()
+		It("follows through for a moment, so nobody can run on to their own tap", [this]()
 		{
-			FBrainView View = OnTheBall();
-			View.Team = EFootballTeam::Away;
-			View.Possession = EFootballTeam::Away;
-			View.Ball.Position.X = -58.0;
-			View.Rival.Feet.X = -1300.0;
-			TestTrue("on target", IsInTheGoal(Play(View, EThumbButton::Main, Frame, 0.3).Strike.AimPoint, -1.0));
+			FBrainView View = InFrontOfGoal();
+			FThumbPlay Thumbs;
+			const FVector2D Ahead(1.0, 0.0);
+			Thumbs.Think(View, Holding(EThumbButton::Main), Ahead, Settings());
+			double StruckAt = -1.0;
+			for (const double End = View.Now + 1.0; View.Now < End && StruckAt < 0.0;)
+			{
+				View.Now += Frame;
+				StruckAt = Thumbs.Think(View, FThumbReading(), Ahead, Settings()).bStrikeHeld ? -1.0 : View.Now;
+			}
+			View.Ball.Position.X += 400.0;
+			const double Rest = Settings().Easy.FollowThrough;
+			for (; View.Now < StruckAt + Rest - Frame * 2.0; View.Now += Frame)
+			{
+				TestTrue("stays put", Thumbs.Think(View, FThumbReading(), Ahead, Settings()).Move.IsNearlyZero());
+			}
+			View.Now = StruckAt + Rest + Frame;
+			TestFalse("then runs again", Thumbs.Think(View, FThumbReading(), Ahead, Settings()).Move.IsNearlyZero());
 		});
 
 		It("charges for as long as it is held", [this]()
@@ -345,43 +368,210 @@ void FThumbPlaySpec::Define()
 			TestEqual("let go with the thumb", Play(OnTheBall(), EThumbButton::Main, 0.6, 1.0).Struck, 0.6, 0.05);
 		});
 
-		It("goes where the thumb slides, and stays there as it lifts", [this]()
+		It("gets no power out of the rest of the wind-up once the thumb is up", [this]()
 		{
-			const FVector Left = Play(OnTheBall(), EThumbButton::Main, 0.4, 1.0, FVector2D::ZeroVector, FVector2D(-1, 0)).Strike.AimPoint;
-			const FVector RightAndUp = Play(OnTheBall(), EThumbButton::Main, 0.4, 1.0, FVector2D::ZeroVector, FVector2D(1, 1)).Strike.AimPoint;
-			TestTrue("left", IsInTheGoal(Left, 1.0) && Left.Y < -140.0);
-			TestTrue("right", IsInTheGoal(RightAndUp, 1.0) && RightAndUp.Y > 140.0);
-			TestTrue("higher", RightAndUp.Z > Left.Z + 50.0);
+			FBrainView View = InFrontOfGoal();
+			const double Start = View.Now;
+			const double Up = Settings().Easy.PlantTime * 0.4;
+			FThumbPlay Thumbs;
+			for (; View.Now < Start + Settings().Easy.PlantTime - Frame * 2.0; View.Now += Frame)
+			{
+				const bool bDown = View.Now < Start + Up;
+				const FFootballerIntent Intent = Thumbs.Think(View, bDown ? Holding(EThumbButton::Main) : FThumbReading(), FVector2D::ZeroVector, Settings());
+				TestTrue("still winding up", Intent.bStrikeHeld);
+				TestEqual("no more power", Intent.bStrikeWaits, !bDown);
+			}
 		});
 
-		It("is easier to save from a long way out", [this]()
+		It("calls it off if the ball is knocked away, and has to wind up all over again", [this]()
 		{
-			FBrainView Near = OnTheBall();
-			Near.Self.Feet.X = 700.0;
-			Near.Ball.Position.X = 758.0;
-			FBrainView Far = OnTheBall();
-			Far.Self.Feet.X = -900.0;
-			Far.Ball.Position.X = -842.0;
-			const double NearWidth = FMath::Abs(Play(Near, EThumbButton::Main, Frame, 0.3).Strike.AimPoint.Y);
-			const double FarWidth = FMath::Abs(Play(Far, EThumbButton::Main, Frame, 0.3).Strike.AimPoint.Y);
-			TestTrue("nearer the middle", FarWidth < NearWidth * 0.7);
+			FBrainView View = InFrontOfGoal();
+			const FVector Spot = View.Ball.Position;
+			const auto Think = [this, &View](FThumbPlay& Thumbs, bool bDown)
+			{
+				View.Now += Frame;
+				return Thumbs.Think(View, bDown ? Holding(EThumbButton::Main) : FThumbReading(), FVector2D::ZeroVector, Settings());
+			};
+			FThumbPlay Thumbs;
+			for (double Time = 0.0; Time < Settings().Easy.PlantTime * 0.8; Time += Frame)
+			{
+				TestTrue("winding up", Think(Thumbs, true).bStrikeHeld);
+			}
+			View.Ball.Position = Spot + FVector(0, 300, 0);
+			View.Ball.Velocity = FVector(0, 600, 0);
+			const FFootballerIntent Away = Think(Thumbs, false);
+			TestFalse("let go of", Away.bStrikeHeld);
+			TestTrue("without swinging at it", Away.bCallOff);
+
+			View.Ball.Position = Spot;
+			View.Ball.Velocity = FVector::ZeroVector;
+			const double BackAt = View.Now;
+			FFootballerIntent Back = Think(Thumbs, false);
+			while (Back.bStrikeHeld && View.Now < BackAt + 1.0)
+			{
+				TestFalse("on again", Back.bCallOff);
+				Back = Think(Thumbs, false);
+			}
+			TestEqual("a whole wind-up", View.Now - BackAt, static_cast<double>(Settings().Easy.PlantTime), 0.04);
 		});
 
-		It("goes over a rival standing in front", [this]()
+		It("goes on winding up for somebody who hammers the button, but no faster", [this]()
+		{
+			constexpr double Beat = 0.05;
+
+			FBrainView View = InFrontOfGoal();
+			const double Start = View.Now;
+			FThumbPlay Thumbs;
+			bool bWasHeld = false;
+			double Struck = -1.0;
+			for (; Struck < 0.0 && View.Now < Start + 1.5; View.Now += Frame)
+			{
+				const bool bDown = FMath::Fmod(View.Now - Start, Beat * 2.0) < Beat;
+				const bool bHeld = Thumbs.Think(View, bDown ? Holding(EThumbButton::Main) : FThumbReading(), FVector2D::ZeroVector, Settings()).bStrikeHeld;
+				Struck = bWasHeld && !bHeld ? View.Now - Start : -1.0;
+				bWasHeld = bHeld;
+			}
+			TestTrue("not before the wind-up is over", Struck >= Settings().Easy.PlantTime - Frame);
+			TestTrue("but as soon as the thumb is up after it", Struck < Settings().Easy.PlantTime + Beat + Frame * 2.0);
+		});
+
+		It("starts from nothing after a tackle, even if the button was down all along", [this]()
+		{
+			constexpr double UpAt = 0.25;
+
+			FBrainView View = InFrontOfGoal();
+			const double Start = View.Now;
+			FThumbPlay Thumbs;
+			bool bWasHeld = false;
+			double Struck = -1.0;
+			for (; Struck < 0.0 && View.Now < Start + 1.5; View.Now += Frame)
+			{
+				View.Self.bBusy = View.Now < Start + UpAt;
+				const bool bDown = View.Now < Start + UpAt + Frame * 1.5;
+				const bool bHeld = Thumbs.Think(View, bDown ? Holding(EThumbButton::Main) : FThumbReading(), FVector2D::ZeroVector, Settings()).bStrikeHeld;
+				Struck = bWasHeld && !bHeld ? View.Now - Start : -1.0;
+				bWasHeld = bHeld;
+			}
+			TestEqual("a whole wind-up after they are up", Struck, UpAt + Settings().Easy.PlantTime, 0.04);
+		});
+
+		It("goes across the goal with the stick, and into the corners at a comfortable angle", [this]()
+		{
+			for (const double Side : {1.0, -1.0})
+			{
+				const FVector Corner = AimWith(InFrontOfGoal(), Pointing(Settings().Touchscreen.CornerAngle * Side));
+				const FVector Between = AimWith(InFrontOfGoal(), Pointing(Settings().Touchscreen.CornerAngle * 0.5 * Side));
+				TestTrue("in", IsInTheGoal(Corner, 1.0) && IsInTheGoal(Between, 1.0));
+				TestTrue("the corner", Corner.Y * Side > 140.0);
+				TestEqual("half as far across", Between.Y, Corner.Y * 0.5, 5.0);
+			}
+			TestEqual("the middle, straight ahead", AimWith(InFrontOfGoal(), Pointing(0.0)).Y, 0.0, 1.0);
+		});
+
+		It("goes wide for somebody who overdoes it", [this]()
+		{
+			const FArenaTuning& Arena = Settings().Arena;
+			for (const double Side : {1.0, -1.0})
+			{
+				const FVector Wide = AimWith(InFrontOfGoal(), Pointing(Settings().Touchscreen.CornerAngle * 1.5 * Side));
+				TestTrue("past the post", Wide.Y * Side > Arena.GoalHalfWidth + 5.0);
+				TestTrue("but not by miles", Wide.Y * Side < Arena.GoalHalfWidth + 90.0);
+			}
+		});
+
+		It("goes exactly where they point if that is nowhere near the goal", [this]()
+		{
+			const FBrainView View = InFrontOfGoal();
+			for (const double Degrees : {120.0, -120.0, 180.0})
+			{
+				const FVector2D Stick = Pointing(Degrees);
+				const FVector2D Went = FVector2D(AimWith(View, Stick) - View.Ball.Position).GetSafeNormal();
+				TestTrue(FString::Printf(TEXT("at %.0f degrees"), Degrees), FVector2D::DotProduct(Went, Stick) > 0.999);
+			}
+		});
+
+		It("swings round evenly in between, without a jump anywhere", [this]()
+		{
+			const FBrainView View = InFrontOfGoal();
+			double Before = 0.0;
+			for (double Degrees = 0.0; Degrees < 180.0; Degrees += 3.0)
+			{
+				const FVector2D Went = FVector2D(AimWith(View, Pointing(Degrees)) - View.Ball.Position).GetSafeNormal();
+				const double Angle = FMath::RadiansToDegrees(FMath::Atan2(Went.Y, Went.X));
+				TestTrue(FString::Printf(TEXT("a little further round at %.0f"), Degrees), Angle > Before - 0.01 && Angle < Before + 9.0);
+				Before = Angle;
+			}
+		});
+
+		It("goes down the middle for somebody who does not aim", [this]()
+		{
+			for (const double RivalSide : {1.0, -1.0})
+			{
+				FBrainView View = InFrontOfGoal();
+				View.Rival.Feet = FVector(1300, 90.0 * RivalSide, 0);
+				const FVector Aim = AimWith(View, FVector2D::ZeroVector);
+				TestTrue("on target", IsInTheGoal(Aim, 1.0));
+				TestEqual("no help finding the open side", Aim.Y, 0.0, 1.0);
+			}
+		});
+
+		It("attacks the other end for the other team, whose right is the other way", [this]()
+		{
+			FBrainView View = InFrontOfGoal();
+			View.Team = EFootballTeam::Away;
+			View.Possession = EFootballTeam::Away;
+			View.Self.Feet.X *= -1.0;
+			View.Ball.Position.X *= -1.0;
+			View.Rival.Feet.X *= -1.0;
+			const FVector Right = AimWith(View, -Pointing(Settings().Touchscreen.CornerAngle));
+			TestTrue("on target", IsInTheGoal(Right, -1.0));
+			TestTrue("their right", Right.Y < -140.0);
+		});
+
+		It("bends and climbs with a swipe on the button, and keeps that as the thumb lifts", [this]()
+		{
+			const auto Swiped = [this](const FVector2D& Swipe)
+			{
+				return Play(InFrontOfGoal(), EThumbButton::Main, 0.4, 1.0, FVector2D::ZeroVector, Swipe).Strike;
+			};
+			const FFootballerIntent Plain = Swiped(FVector2D::ZeroVector);
+			TestEqual("straight without one", Plain.Curl, 0.f);
+			TestEqual("all the way right", Swiped(FVector2D(1, 0)).Curl, 1.f);
+			TestEqual("half left", Swiped(FVector2D(-0.5, 0)).Curl, -0.5f);
+			TestTrue("aimed at the same spot", Swiped(FVector2D(1, 0)).AimPoint.Equals(Plain.AimPoint, 0.1));
+			TestTrue("higher", Swiped(FVector2D(0, 1)).AimPoint.Z > Plain.AimPoint.Z + 80.0);
+			TestTrue("lower", Swiped(FVector2D(0, -1)).AimPoint.Z < Plain.AimPoint.Z - 30.0);
+			TestTrue("still in", IsInTheGoal(Swiped(FVector2D(0, 1)).AimPoint, 1.0));
+		});
+
+		It("does not lift itself over a rival standing in front, as that is theirs to do", [this]()
 		{
 			FBrainView View = OnTheBall();
+			const double Low = AimWith(View, FVector2D::ZeroVector).Z;
 			View.Rival.Feet = FVector(200, 0, 0);
-			TestTrue("high", Play(View, EThumbButton::Main, Frame, 0.3).Strike.AimPoint.Z > 150.0);
+			TestEqual("as low as ever", AimWith(View, FVector2D::ZeroVector).Z, Low, 0.1);
+			TestTrue("over with a swipe up", Play(View, EThumbButton::Main, 0.4, 1.0, FVector2D::ZeroVector, FVector2D(0, 1)).Strike.AimPoint.Z > 150.0);
 		});
 
-		It("waits for a ball that is on its way", [this]()
+		It("waits for a ball that is on its way, and hits it first time", [this]()
 		{
 			FBrainView View = OnTheBall();
 			View.Ball.Position = FVector(450, 0, 18);
-			View.Ball.Velocity = FVector(-500, 0, 0);
+			View.Ball.Velocity = FVector(-700, 0, 0);
 			const FOutcome Shot = Play(View, EThumbButton::Main, Frame, 1.0);
 			TestTrue("struck", Shot.Struck > 0.1);
-			TestTrue("when it arrived", FVector::Dist2D(Shot.Ball, Shot.Feet) < Settings().Footballer.StrikeReach * 1.2);
+			TestTrue("as soon as it arrived", FVector::Dist2D(Shot.Ball, Shot.Feet) > Settings().Footballer.StrikeReach * 0.8 && FVector::Dist2D(Shot.Ball, Shot.Feet) < Settings().Footballer.StrikeReach * 1.2);
+			TestEqual("without going to it", FVector::Dist2D(Shot.Feet, View.Self.Feet), 0.0, 5.0);
+		});
+
+		It("runs to a ball that is not coming, and only then sets for it", [this]()
+		{
+			FBrainView View = OnTheBall();
+			View.Ball.Position = FVector(450, 0, 18);
+			const FOutcome Shot = Play(View, EThumbButton::Main, Frame, 1.5);
+			const double Run = (450.0 - Settings().Footballer.StrikeReach) / Settings().Footballer.JogSpeed;
+			TestTrue("no running shot", Shot.Struck > Run + Settings().Easy.PlantTime - 0.05);
+			TestTrue("within reach", FVector::Dist2D(Shot.Ball, Shot.Feet) < Settings().Footballer.StrikeReach);
 		});
 
 		It("does not wait for ever", [this]()
@@ -389,13 +579,41 @@ void FThumbPlaySpec::Define()
 			FBrainView View = OnTheBall();
 			View.Ball.Position = FVector(1400, 800, 18);
 			View.Rival.Feet = FVector(-1300, -700, 0);
-			TestTrue("gave up", Play(View, EThumbButton::Main, Frame, 2.0).Struck > 0.0);
+			FThumbPlay Thumbs;
+			Thumbs.Think(View, Holding(EThumbButton::Main), FVector2D::ZeroVector, Settings());
+			TestTrue("on its way", Thumbs.IsShooting());
+			View.Now += 1.5;
+			Thumbs.Think(View, FThumbReading(), FVector2D::ZeroVector, Settings());
+			TestFalse("gave up", Thumbs.IsShooting());
 		});
 
-		It("never wobbles off target because the thumb was pulling back", [this]()
+		It("gives the stick back if somebody else takes the ball away", [this]()
 		{
-			const FOutcome Shot = Play(OnTheBall(), EThumbButton::Main, 0.3, 1.0, FVector2D(-1, 0));
-			TestTrue("not away from goal", Shot.Struck > 0.0 && Shot.Strike.Move.X > -0.3);
+			FThumbPlay Thumbs;
+			Thumbs.Think(OnTheBall(), Holding(EThumbButton::Main), Pointing(-90.0), Settings());
+			TestTrue("standing", Thumbs.Think(OnTheBall(), Holding(EThumbButton::Main), Pointing(-90.0), Settings()).Move.IsNearlyZero());
+			const FFootballerIntent After = Thumbs.Think(RivalOnTheBall(500.0), Holding(EThumbButton::Main), Pointing(-90.0), Settings());
+			TestTrue("running again", After.Move.Equals(Pointing(-90.0), 0.01));
+			TestFalse("with no shot to wind up", After.bStrikeHeld);
+		});
+
+		It("does not stand by a frozen ball", [this]()
+		{
+			FBrainView Frozen = OnTheBall();
+			Frozen.Ball.bIced = true;
+			FThumbPlay Thumbs;
+			TestFalse("still running", Thumbs.Think(Frozen, Holding(EThumbButton::Main), Pointing(0.0), Settings()).Move.IsNearlyZero());
+		});
+
+		It("lets a ball that is met in the air go at once", [this]()
+		{
+			FBrainView View = OnTheBall();
+			View.Self.Feet.Z = 60.0;
+			View.Self.bAirborne = true;
+			FThumbPlay Thumbs;
+			TestTrue("down", Thumbs.Think(View, Holding(EThumbButton::Main), FVector2D::ZeroVector, Settings()).bStrikeHeld);
+			View.Now += Frame;
+			TestFalse("and gone", Thumbs.Think(View, FThumbReading(), FVector2D::ZeroVector, Settings()).bStrikeHeld);
 		});
 	});
 
@@ -416,6 +634,51 @@ void FThumbPlaySpec::Define()
 		{
 			const FOutcome Smash = Play(Popped(), EThumbButton::Main, Frame, 2.0);
 			TestTrue("back to goal", Smash.Struck > 0.0 && Smash.Facing.X < -0.5);
+		});
+
+		It("finds the open corner by itself, whichever way they were running", [this]()
+		{
+			for (const double RivalSide : {1.0, -1.0})
+			{
+				for (const double Running : {-90.0, 0.0, 90.0})
+				{
+					FBrainView View = Popped();
+					View.Self.Feet.X += 700.0;
+					View.Ball.Position.X += 700.0;
+					View.Rival.Feet = FVector(1300, 90.0 * RivalSide, 0);
+					const FVector Aim = Play(View, EThumbButton::Main, Frame, 2.0, Pointing(Running)).Strike.AimPoint;
+					TestTrue("on target", IsInTheGoal(Aim, 1.0));
+					TestTrue("the open side", Aim.Y * RivalSide < -120.0);
+				}
+			}
+		});
+
+		It("goes to the corner they point at once they are off, and never wide", [this]()
+		{
+			const auto PointAt = [this](double Degrees)
+			{
+				FBrainView View = Popped();
+				FThumbPlay Thumbs;
+				Thumbs.Think(View, Holding(EThumbButton::Main), Pointing(0.0), Settings());
+				View.Now += Frame;
+				return Thumbs.Think(View, FThumbReading(), Pointing(Degrees), Settings());
+			};
+			for (const double Degrees : {40.0, 90.0})
+			{
+				for (const double Side : {1.0, -1.0})
+				{
+					// The rival is already on one side or the other, so it cannot be that.
+					FBrainView View = Popped();
+					FThumbPlay Thumbs;
+					Thumbs.Think(View, Holding(EThumbButton::Main), Pointing(0.0), Settings());
+					View.Now += Frame;
+					Thumbs.Think(View, FThumbReading(), Pointing(Degrees * Side), Settings());
+					const FVector Corner = Thumbs.GetAim();
+					TestTrue("in", IsInTheGoal(Corner, 1.0));
+					TestTrue("the corner", Corner.Y * Side > 140.0);
+				}
+			}
+			TestTrue("the run is still the game's to make", PointAt(90.0).Move.Y < 0.5);
 		});
 
 		It("runs on to one that is dropping further away", [this]()
@@ -949,6 +1212,55 @@ void FThumbPlaySpec::Define()
 		TestEqual("no faster than the rival", Easy.SprintSpeed, Settings().Footballer.SprintSpeed);
 		TestTrue("shots that can be saved", Settings().Easy.Apply(Settings().Touch).MaxShotSpeed < Settings().Touch.MaxShotSpeed);
 		TestTrue("a slower rival", Settings().Easy.Rival.ReactionTime > Settings().Opponent.ReactionTime);
+	});
+
+	It("only gets a hard shot along the ground out of a proper wind-up", [this]()
+	{
+		const FTouchTuning Easy = Settings().Easy.Apply(Settings().Touch);
+		const FArenaTuning& Arena = Settings().Arena;
+
+		/** Seconds until it is in, from this far out and wound up for this long, or a negative number if it is not within three. */
+		const auto TimeToScore = [this, &Easy, &Arena](double Range, double Held)
+		{
+			FTouchContext Context;
+			Context.Ball.Position = FVector(Arena.HalfLength - Range, 0, Settings().Ball.Radius);
+			Context.BallHeight = Settings().Ball.Radius;
+			Context.AimPoint = FVector(Arena.HalfLength, 0, 70);
+			Context.Charge = ChargeMeter::Read(Held, Settings().Easy.StrikeCharge);
+			const FTouchResult Touch = TouchSolver::Strike(Context, Easy, Settings().Ball);
+			FBallState Shot = Context.Ball;
+			Shot.Velocity = Touch.Velocity;
+			Shot.Spin = Touch.Spin;
+			for (double Time = 0.0; Time < 3.0; Time += Frame)
+			{
+				BallPhysics::Advance(Shot, Frame, Settings().Ball, Arena);
+				if (Shot.Position.X > Arena.HalfLength)
+				{
+					return Time;
+				}
+			}
+			return -1.0;
+		};
+		constexpr double Tap = 0.2;
+		const double Full = Settings().Easy.StrikeCharge.FillTime + 0.1;
+		const double Sprint = 1700.0 / Settings().Footballer.SprintSpeed;
+		TestTrue("a tap from close in is a proper shot", TimeToScore(400.0, Tap) > 0.0 && TimeToScore(400.0, Tap) < 0.35);
+		TestTrue("and from a bit further", TimeToScore(900.0, Tap) > 0.0 && TimeToScore(900.0, Tap) < 0.8);
+		TestTrue(FString::Printf(TEXT("a tap from the other half gives a rival time: %.2f s"), TimeToScore(1700.0, Tap)), TimeToScore(1700.0, Tap) < 0.0 || TimeToScore(1700.0, Tap) > Sprint * 0.75);
+		TestTrue("wound up, it cannot", TimeToScore(1700.0, Full) > 0.0 && TimeToScore(1700.0, Full) < Sprint * 0.6);
+		TestTrue("nor held a bit too long", TimeToScore(1700.0, 1.5) > 0.0 && TimeToScore(1700.0, 1.5) < Sprint * 0.7);
+	});
+
+	It("smashes as hard as ever, however late it was asked for", [this]()
+	{
+		FTouchContext Context;
+		Context.bAirborne = true;
+		Context.Ball.Position = FVector(600, 0, 200);
+		Context.BallHeight = 80.0;
+		Context.AimPoint = FVector(1500, 0, 70);
+		Context.Charge = ChargeMeter::Read(0.1, Settings().Easy.StrikeCharge);
+		const double Speed = TouchSolver::Strike(Context, Settings().Easy.Apply(Settings().Touch), Settings().Ball).Velocity.Size();
+		TestTrue("hard", Speed > Settings().Touch.MinShotSpeed);
 	});
 }
 

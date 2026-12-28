@@ -97,6 +97,26 @@ void FFootballBrainSpec::Define()
 		TestTrue("took the shot", bReleased);
 	});
 
+	It("can be told to stand over the ball for the whole of its swing, as thumbs have to", [this]()
+	{
+		FBrainView View = OpenPlay();
+		View.Self.Feet = FVector(-800, 0, 0);
+		View.Self.bDribbling = true;
+		View.Ball.Position = FVector(-860, 0, 18);
+		View.Possession = EFootballTeam::Away;
+		const auto RunsAndSwings = [](const FFootballerIntent& Intent) { return Intent.bStrikeHeld && !Intent.Move.IsNearlyZero(); };
+		TestTrue("on the run usually", EverDoes(View, 3.0, RunsAndSwings));
+		View.Skill.bPlants = true;
+		TestFalse("not any more", EverDoes(View, 3.0, RunsAndSwings));
+		TestTrue("but it still shoots", EverDoes(View, 3.0, [](const FFootballerIntent& Intent) { return Intent.bStrikeHeld; }));
+
+		// One that is still dropping has to be run to.
+		View.Self.bDribbling = false;
+		View.Ball.Position = FVector(-960, 0, 170);
+		View.Ball.Velocity = FVector(0, 0, -100);
+		TestTrue("a volley is hit on the move", EverDoes(View, 1.0, RunsAndSwings));
+	});
+
 	It("lunges to stop a shot it cannot reach on foot", [this]()
 	{
 		FBrainView View = OpenPlay();
@@ -170,6 +190,19 @@ void FFootballBrainSpec::Define()
 			TestTrue("sliding", EverDoes(Sliding, 0.5, GoesWide));
 			TestTrue("poking", EverDoes(Poking, 1.0, PokesWide));
 		}
+	});
+
+	It("runs after a slow ball rolling at its goal from far out, rather than waiting to save it", [this]()
+	{
+		// It will be past by the time they get across.
+		FBrainView View = OpenPlay();
+		View.Self.Feet = FVector(300, 500, 0);
+		View.Rival.Feet = FVector(-500, 0, 0);
+		View.Ball.Position = FVector(150, 0, 18);
+		View.Ball.Velocity = FVector(1050, 0, 0);
+		View.Possession = EFootballTeam::Home;
+		TestTrue("goes with it", EverDoes(View, 0.6, [](const FFootballerIntent& Intent) { return Intent.Move.X > 0.5; }));
+		TestFalse("does not only step across", EverDoes(View, 0.6, [](const FFootballerIntent& Intent) { return Intent.Move.X == 0.0 && Intent.Move.Y != 0.0; }));
 	});
 
 	It("is quicker to a shot it was set for", [this]()

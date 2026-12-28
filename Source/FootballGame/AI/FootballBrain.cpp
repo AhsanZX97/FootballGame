@@ -752,6 +752,11 @@ void FFootballBrain::TrySave(const FBrainView& View, const UJustFootballSettings
 	constexpr double Horizon = 1.0;
 	constexpr double Slice = 1.0 / 60.0;
 	constexpr double ShotSpeed = 900.0;
+
+	/** Slower than this and still so many seconds from going in, it can be run down like any other loose ball. */
+	constexpr double SlowShot = 1300.0;
+	constexpr double FarOff = 0.6;
+
 	constexpr double BodyCover = 55.0;
 	constexpr double LungeCover = 480.0;
 
@@ -767,7 +772,8 @@ void FFootballBrain::TrySave(const FBrainView& View, const UJustFootballSettings
 	TOptional<FVector> PassesMe;
 	double PassTime = 0.0;
 	bool bOnTarget = false;
-	for (double Time = 0.0; Time < Horizon && !bOnTarget; Time += Slice)
+	const double Watched = View.Ball.Velocity.Size2D() < SlowShot ? FarOff : Horizon;
+	for (double Time = 0.0; Time < Watched && !bOnTarget; Time += Slice)
 	{
 		if (!PassesMe.IsSet() && (Ball.Position.X - View.Self.Feet.X) * GoalSide >= 0.0)
 		{
@@ -858,6 +864,11 @@ void FFootballBrain::ContinuePlay(const FBrainView& View, const UJustFootballSet
 	}
 
 	Intent.bStrikeHeld = Play == EPlay::Shoot || Play == EPlay::Poke;
+	if (Play == EPlay::Shoot && View.Skill.bPlants && View.Self.bDribbling)
+	{
+		Intent.Move = FVector2D::ZeroVector;
+		Intent.bCloseControl = true;
+	}
 	if (Play == EPlay::Trick)
 	{
 		Intent.Skill = PlaySkill;

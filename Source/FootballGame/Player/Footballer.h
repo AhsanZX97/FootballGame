@@ -135,6 +135,9 @@ public:
 	/** Unset when nothing is charging. */
 	TOptional<FChargeReading> GetStrikeCharge() const;
 	TOptional<FChargeReading> GetJumpCharge() const;
+
+	/** Where the ball would go if the strike they are holding were let go now, a point every Gap of the way, up to the first thing it hits. */
+	TArray<FVector> ForeseeStrike(double Gap) const;
 	double GetStamina() const { return Stamina; }
 	UFootballerAvatar* GetAvatar() const { return Avatar; }
 
@@ -185,6 +188,9 @@ private:
 		FVector Velocity = FVector::ZeroVector;
 		double Length = 0.0;
 		double Time = 0.0;
+
+		/** How fast they reel to one side and back again on the way. */
+		double Reel = 0.0;
 	};
 
 	/** A trick on the ground, and how far they have got with it. */
@@ -226,6 +232,7 @@ private:
 	void TickJump(double DeltaTime);
 	void TickSkill(double DeltaTime);
 	void TickPass(double DeltaTime);
+	void TickRobbed();
 	void TickSwing(double DeltaTime);
 	void TickLunge(double DeltaTime);
 	void TickMagnet(double DeltaTime);
@@ -255,6 +262,9 @@ private:
 	bool IsRunningThrough() const;
 	bool IsBallShielded() const;
 	void PlayBall(const FSwing& Swing);
+
+	/** How things stand as a foot gets to the ball. */
+	FTouchContext Describe(const FSwing& Swing) const;
 	FTouchResult SolveKick(const FSwing& Swing, const FTouchContext& Context) const;
 
 	bool CanStart(ESkill Skill) const;
@@ -348,6 +358,9 @@ private:
 	TOptional<FCoast> Coast;
 	TWeakObjectPtr<AFootballer> Brushing;
 	bool bDribbling = false;
+
+	/** A rival has just kicked it away from under them as they wound up. */
+	bool bRobbed = false;
 
 	/** Taking the pace off a pass. */
 	bool bReceiving = false;

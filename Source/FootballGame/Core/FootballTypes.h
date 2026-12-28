@@ -241,6 +241,15 @@ struct FFootballerIntent
 	/** World-space point the cursor is over. Every touch goes here. */
 	UPROPERTY() FVector AimPoint = FVector::ZeroVector;
 
+	/** -1..1. Bends a strike out to the right of the aim, or the left, and back. For thumbs, as with keys that is what Move does. */
+	UPROPERTY() float Curl = 0.f;
+
+	/** Drops a strike that was winding up. Only letting go of it swings. */
+	UPROPERTY() bool bCallOff = false;
+
+	/** Keeps a strike ready without any more power going into it. */
+	UPROPERTY() bool bStrikeWaits = false;
+
 	UPROPERTY() bool bStrikeHeld = false;
 
 	/** The trick they are asking for, for as long as its button is down. Move is the way they want to come out of it. */

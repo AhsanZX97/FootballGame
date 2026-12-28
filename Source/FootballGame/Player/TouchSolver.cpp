@@ -8,6 +8,9 @@ namespace
 	/** Softer strikes than this do not bend, so a touch on the run is not a trick. */
 	constexpr double MinCurlPower = 0.4;
 
+	/** Less of a bend than this is not a trick either. */
+	constexpr double ShowyCurl = 0.5;
+
 	FVector AimDirection(const FTouchContext& Context)
 	{
 		const FVector Direction = (Context.AimPoint - Context.Ball.Position).GetSafeNormal2D();
@@ -86,8 +89,8 @@ FTouchResult TouchSolver::Strike(const FTouchContext& Context, const FTouchTunin
 
 	const FVector Direction = AimDirection(Context);
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Direction);
-	const FVector Target = ResolveTarget(Context, Direction, BallTuning);
-	const double Distance = FVector::Dist(Target, Context.Ball.Position);
+	FVector Target = ResolveTarget(Context, Direction, BallTuning);
+	double Distance = FVector::Dist(Target, Context.Ball.Position);
 
 	if (IsRollingPass(Result.Kind, Context, BallTuning))
 	{
@@ -101,7 +104,15 @@ FTouchResult TouchSolver::Strike(const FTouchContext& Context, const FTouchTunin
 	{
 		Result.bPerfect = Context.Charge.bPerfect;
 		Result.bOnFire = Context.bFire;
-		Speed = FMath::Lerp(static_cast<double>(Tuning.MinShotSpeed), static_cast<double>(Tuning.MaxShotSpeed), Context.Charge.Power);
+		Speed = Context.bAirborne
+			? FMath::Lerp(static_cast<double>(Tuning.MinShotSpeed), static_cast<double>(Tuning.MaxShotSpeed), Context.Charge.Power)
+			: FMath::Lerp(static_cast<double>(Tuning.SoftShotSpeed), static_cast<double>(Tuning.MaxShotSpeed), FMath::Pow(Context.Charge.Power, static_cast<double>(Tuning.ShotCurve)));
+		if (!Context.bAirborne)
+		{
+			const double Near = 1.0 - FMath::Clamp(Distance / Tuning.NearShotRange - 1.0, 0.0, 1.0);
+			Speed = FMath::Max(Speed, Tuning.NearShotSpeed * Near);
+		}
+		Result.bRushed = !Context.bAirborne && Context.Charge.Power < Tuning.NutmegPower;
 		Speed *= KindMultiplier(Result.Kind, Tuning);
 		Speed *= 1.0 + Tuning.StylePowerPerLink * Context.StyleChain;
 		Speed *= Result.bPerfect ? Tuning.PerfectMultiplier : 1.0;
@@ -123,15 +134,28 @@ FTouchResult TouchSolver::Strike(const FTouchContext& Context, const FTouchTunin
 		if (FMath::Abs(Sideways) > TiltThreshold && Context.Charge.Power >= MinCurlPower)
 		{
 			CurlSide = FMath::Sign(Sideways);
+		}
+		if (Context.Curl != 0.0)
+		{
+			CurlSide = FMath::Clamp(Context.Curl, -1.0, 1.0);
+		}
+		if (FMath::Abs(CurlSide) >= ShowyCurl)
+		{
 			Result.Moves.Add(EStyleMove::Curl);
 		}
 	}
 	Speed = FMath::Min(Speed, static_cast<double>(Tuning.SpeedCap));
 
+	if (!Context.bAirborne && Result.Kind != ETouchKind::Pass && Tuning.LongestFlight > 0.f && Distance > Speed * Tuning.LongestFlight)
+	{
+		Target = Context.Ball.Position + Direction * Speed * Tuning.LongestFlight;
+		Target.Z = BallTuning.Radius;
+		Distance = FVector::Dist(Target, Context.Ball.Position);
+	}
 	const double FlightTime = Distance / Speed;
 	if (CurlSide != 0.0)
 	{
-		// The ball swings out to the held side, then bends back onto the cursor.
+		// The ball swings out to that side, then bends back onto the cursor.
 		const double Amount = FMath::Min(1.0, Tuning.MaxCurlTurn / (BallTuning.SpinTurnRate * FlightTime));
 		Result.Spin += FVector::DownVector * (CurlSide * Amount);
 	}

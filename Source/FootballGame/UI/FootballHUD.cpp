@@ -114,7 +114,6 @@ void AFootballHUD::DrawHUD()
 	const AFootballer& Me = *Match->GetMe();
 	const AFootballPlayerController* Controller = Cast<AFootballPlayerController>(PlayerOwner);
 	const bool bThumbs = Controller && Controller->IsUsingTouchscreen() && Controller->GetFootballer();
-	const EThumbMove Main = bThumbs ? Controller->GetThumbPlay().GetMain() : EThumbMove::Shoot;
 	DrawLanding(*Match);
 	DrawPickups(*Match);
 	for (const AFootballer* Each : Match->GetPlayers())
@@ -126,7 +125,11 @@ void AFootballHUD::DrawHUD()
 		DrawTeams(*Match, Me);
 	}
 	DrawPassSpot(Me);
-	DrawPlayerAids(*Match, Me, Main == EThumbMove::Shoot || Main == EThumbMove::Smash);
+
+	// The stick only aims while they stand over a shot. Before that it would show where they are running.
+	const FThumbPlay* Thumbs = bThumbs ? &Controller->GetThumbPlay() : nullptr;
+	const bool bAiming = !Thumbs || Thumbs->IsShooting() || Thumbs->GetMain() == EThumbMove::Smash;
+	DrawPlayerAids(*Match, Me, Thumbs ? Thumbs->GetAim() : Me.GetIntent().AimPoint, bAiming);
 }
 
 void AFootballHUD::DrawTrail(const AMatchState& Match)
@@ -196,14 +199,13 @@ void AFootballHUD::DrawTeams(const AMatchState& Match, const AFootballer& Me)
 	}
 }
 
-void AFootballHUD::DrawPlayerAids(const AMatchState& Match, const AFootballer& Player, bool bShowAim)
+void AFootballHUD::DrawPlayerAids(const AMatchState& Match, const AFootballer& Player, const FVector& Aim, bool bShowAim)
 {
 	const FVector Feet(Player.GetFeet().X, Player.GetFeet().Y, 2.0);
 	const FLinearColor Colour = Bright(FootballLook::TeamColour(Player.GetTeam()));
 	Ring(Feet, 48.0 * Player.GetSize(), Fade(Colour, 0.55), 2.5);
 
 	// Aim reticle, lying on whatever surface the cursor is over.
-	const FVector Aim = Player.GetIntent().AimPoint;
 	FVector Normal = FVector::UpVector;
 	if (Aim.Z > 1.0)
 	{
