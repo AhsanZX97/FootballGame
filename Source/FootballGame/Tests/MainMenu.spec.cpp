@@ -3,6 +3,7 @@
 #include "Ball/MatchBall.h"
 #include "Community/Feedback.h"
 #include "Community/Reminders.h"
+#include "Community/Updates.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Core/JustFootballSettings.h"
@@ -25,6 +26,7 @@
 #include "UI/MainMenuStage.h"
 #include "UI/MoodFace.h"
 #include "UI/PauseMenu.h"
+#include "UI/UpdateScreen.h"
 #include "UnrealClient.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/Text/STextBlock.h"
@@ -541,6 +543,48 @@ bool FPlayMenuTest::RunTest(const FString&)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	return true;
+}
+
+/** Pretends that Google Play has a newer version, and then that it has not after all. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayUpdateTest, "JustFootball.PlayTouch.has to be updated before playing on",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FPlayUpdateTest::RunTest(const FString&)
+{
+	using namespace MainMenuTest;
+	const auto FindUpdate = []() { return Cast<AMainMenuController>(AutomationCommon::GetAnyGameWorld()->GetFirstPlayerController())->GetUpdate(); };
+
+	UTutorialSave::NoteSeen();
+	GEngine->Exec(AutomationCommon::GetAnyGameWorld(), TEXT("open /Game/Maps/Arena1v1?Touch"));
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return FindMenu().IsValid(); }, [this]() { AddError(TEXT("the menu never opened")); return true; }, 30.f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(2.f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, FindUpdate]()
+	{
+		TestFalse("nothing in the way", FindUpdate().IsValid());
+		Updates::Hear(Updates::Newer);
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, FindUpdate]()
+	{
+		if (TestTrue("it asks them to update", FindUpdate().IsValid()))
+		{
+			TestTrue("with the button picked", FindUpdate()->GetButton()->HasKeyboardFocus());
+			Click(*FindMenu()->GetButton(EMainMenuButton::Settings));
+			TestFalse("and nothing behind it can be pressed", FindMenu()->IsShowingSettings());
+			Capture(TEXT("update_phone"));
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]() { Updates::Hear(Updates::UpToDate); return true; }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, FindUpdate]()
+	{
+		TestFalse("it goes once there is nothing to get", FindUpdate().IsValid());
+		TestTrue("and the menu has the keyboard back", FindMenu()->HasFocusedDescendants());
+		return true;
+	}));
 	return true;
 }
 

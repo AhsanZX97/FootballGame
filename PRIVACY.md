@@ -16,6 +16,10 @@ The game saves your settings, your footballer's look, your coins and what you bo
 
 On a phone the game can remind you to play once a day, if you let it send notifications. Your phone plans these by itself from when you last played. Nothing is sent to us or anybody else for it. You can turn them off under Settings in the game, or in your phone's own settings.
 
+## Updates
+
+On a phone the game asks the Google Play Store app whether there is a newer version of it. Google handles this under [its privacy policy](https://policies.google.com/privacy), and nothing about it is sent to us.
+
 ## Feedback
 
 Now and then the game asks what you think of it after a match, and there is a Feedback button on the main menu. Nothing is sent unless you press Send. Then we receive:

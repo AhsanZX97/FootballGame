@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Java half of Community/Updates.cpp: asks Google Play whether there is a newer version of the game. -->
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+	<buildGradleAdditions>
+		<insert>
+	dependencies {
+		implementation 'com.google.android.play:app-update:2.1.0'
+	}
+		</insert>
+	</buildGradleAdditions>
+
+	<gameActivityClassAdditions>
+		<insert>
+<![CDATA[
+	public native void nativeHearAboutUpdate(int Answer);
+
+	public void AndroidThunkJava_CheckForUpdate()
+	{
+		try
+		{
+			com.google.android.play.core.appupdate.AppUpdateManagerFactory.create(getApplicationContext()).getAppUpdateInfo()
+				.addOnSuccessListener(Info -> nativeHearAboutUpdate(Info.updateAvailability()))
+				.addOnFailureListener(Problem -> Log.debug("Google Play has nothing to say about updates: " + Problem.getMessage()));
+		}
+		catch (Exception Problem)
+		{
+			Log.debug("Could not ask Google Play about updates: " + Problem.getMessage());
+		}
+	}
+]]>
+		</insert>
+	</gameActivityClassAdditions>
+</root>
