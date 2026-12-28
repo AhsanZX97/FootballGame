@@ -23,8 +23,8 @@ struct FThumbReading
 	FVector2D Move = FVector2D::ZeroVector;
 	bool bSprint = false;
 
-	/** Where the thumb on the big button has slid to, -1..1 each way. Y is up. Unset until it slides. */
-	TOptional<FVector2D> Aim;
+	/** How far the thumb on the big button has slid, -1..1 each way. Y is up. Zero until it really has. */
+	FVector2D Swipe = FVector2D::ZeroVector;
 
 	bool Holds(EThumbButton Button) const { return bHeld[static_cast<int32>(Button)]; }
 	void Hold(EThumbButton Button) { bHeld[static_cast<int32>(Button)] = true; }

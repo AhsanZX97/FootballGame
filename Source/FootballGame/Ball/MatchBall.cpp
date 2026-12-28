@@ -213,6 +213,7 @@ void AMatchBall::Strike(AFootballer* Player, const FTouchResult& Touch)
 
 	LastToucher = Player;
 	TimeSinceKick = 0.0;
+	bRushedKick = Touch.bRushed;
 	bWallSinceKick = false;
 	OnTouched.Broadcast(Event);
 }
@@ -325,7 +326,7 @@ void AMatchBall::CollideWithPlayers()
 		}
 
 		// Only a kicked ball can go through the legs. Running it into someone is a challenge, not a trick.
-		const bool bKicked = TimeSinceKick < NutmegWindow && !(LastToucher.IsValid() && LastToucher->IsDribbling());
+		const bool bKicked = TimeSinceKick < NutmegWindow && !bRushedKick && !(LastToucher.IsValid() && LastToucher->IsDribbling());
 		const bool bFromMate = LastToucher.IsValid() && LastToucher != Player && LastToucher->GetTeam() == Player->GetTeam();
 		FBallBody Body = Player->GetBallBody();
 		Body.bLegsClosed |= !bKicked || bFromMate;

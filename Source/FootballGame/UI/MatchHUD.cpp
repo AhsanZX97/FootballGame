@@ -787,8 +787,29 @@ void SMatchHUD::PaintThumbs(const FScene& Scene) const
 		}
 	}
 
+	if (Play.IsShooting())
+	{
+		// The way it will go, bend and all, getting smaller toward the goal.
+		constexpr double Gap = 75.0;
+		constexpr double Nearest = 11.0;
+		constexpr double Furthest = 6.0;
+		constexpr double Rim = 4.0;
+		const TOptional<FChargeReading> Charge = Scene.Me.GetStrikeCharge();
+		const FLinearColor Colour = Charge && Charge->bPerfect ? HudLook::Gold.Top : FLinearColor::White;
+		const TArray<FVector> Way = Scene.Me.ForeseeStrike(Gap);
+		for (int32 Index = 0; Index < Way.Num(); ++Index)
+		{
+			if (const TOptional<FVector2D> Dot = Project(Way[Index]))
+			{
+				const double Radius = FMath::Lerp(Nearest, Furthest, static_cast<double>(Index) / Way.Num());
+				Paint.Disc(*Dot, Radius + Rim, StickerLook::Ink);
+				Paint.Disc(*Dot, Radius, Colour);
+			}
+		}
+	}
+
 	constexpr double MarkSize = 34.0;
-	const TOptional<FVector2D> Aim = IsAimed(Main) ? Project(Scene.Me.GetIntent().AimPoint) : TOptional<FVector2D>();
+	const TOptional<FVector2D> Aim = Play.IsShooting() || bSmash ? Project(Play.GetAim()) : TOptional<FVector2D>();
 	if (Aim)
 	{
 		Paint.Hoop(*Aim, MarkSize, StickerLook::Ink, 12.0);
@@ -881,7 +902,7 @@ void SMatchHUD::PaintThumbHelp(const FScene& Scene) const
 	};
 	TArray<FRow> Rows = {
 		{{LOCTEXT("HelpRun", "LEFT THUMB"), HudLook::Grey}, LOCTEXT("DoRun", "Run. Grab the power-ups")},
-		{FaceOf(EThumbMove::Shoot), LOCTEXT("DoShoot", "Tap. Hold for power, slide to aim")},
+		{FaceOf(EThumbMove::Shoot), LOCTEXT("DoShoot", "Aim with the stick, slide to bend it")},
 		{FaceOf(EThumbMove::Trick), LOCTEXT("DoTrick", "Tap for a trick. Hold to lift the ball...")},
 		{FaceOf(EThumbMove::Smash), LOCTEXT("DoSmash", "...and tap to volley it in")},
 		{FaceOf(EThumbMove::Tackle), LOCTEXT("DoTackle", "Win it back. Hold to chase")},
@@ -982,7 +1003,7 @@ void SMatchHUD::PaintTutorial(const FScene& Scene) const
 		Title = LOCTEXT("LessonScore", "Score a goal");
 		if (Scene.bThumbs)
 		{
-			Rows = {{FaceOf(EThumbMove::Shoot), LOCTEXT("LearnShoot", "Hold, and let go on gold")}};
+			Rows = {{{LOCTEXT("HelpRun", "LEFT THUMB"), HudLook::Grey}, LOCTEXT("LearnAim", "Aim at the goal")}, {FaceOf(EThumbMove::Shoot), LOCTEXT("LearnShoot", "Hold, and let go on gold")}};
 			break;
 		}
 		Rows = {{{LOCTEXT("KeyMouse", "Mouse")}, LOCTEXT("LearnAim", "Aim at the goal")}, {{LOCTEXT("KeyStrike", "Left click")}, LOCTEXT("LearnShoot", "Hold, and let go on gold")}};

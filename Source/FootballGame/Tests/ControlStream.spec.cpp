@@ -47,7 +47,9 @@ void FControlStreamSpec::Define()
 			Broken.Intent.AimPoint.X = std::numeric_limits<double>::quiet_NaN();
 			FControlFrame Endless = Make(2);
 			Endless.StrikeHeld = std::numeric_limits<float>::infinity();
-			Receiver.Receive({Broken, Endless});
+			FControlFrame Bent = Make(2);
+			Bent.Intent.Curl = std::numeric_limits<float>::quiet_NaN();
+			Receiver.Receive({Broken, Endless, Bent});
 			TestFalse("nothing worth playing", Receiver.Next(Frame));
 
 			FControlFrame Fast = Make(3);
@@ -173,6 +175,21 @@ void FControlStreamSpec::Define()
 			Sender.Take(Frame);
 			Sender.Add(Make(2, true));
 			TestEqual("no waiting", Sender.Take(0.001).Num(), 1);
+		});
+
+		It("says at once when the thumb is up and the shot is only waiting, or is called off", [this]()
+		{
+			Sender.Add(Make(1, true));
+			Sender.Take(Frame);
+			FControlFrame Waits = Make(2, true);
+			Waits.Intent.bStrikeWaits = true;
+			Sender.Add(Waits);
+			TestTrue("waiting", !Sender.Take(0.001).IsEmpty());
+			FControlFrame Off = Make(3, true);
+			Off.Intent.bStrikeWaits = true;
+			Off.Intent.bCallOff = true;
+			Sender.Add(Off);
+			TestTrue("called off", !Sender.Take(0.001).IsEmpty());
 		});
 
 		It("gets every kick through a bad connection, just as it was played", [this]()

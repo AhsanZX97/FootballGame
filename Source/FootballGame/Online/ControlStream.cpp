@@ -15,7 +15,7 @@ namespace
 	/** Whether it is made of real numbers. It has come from another computer, so it could hold anything. */
 	bool IsSound(const FControlFrame& Frame)
 	{
-		return !Frame.Intent.Move.ContainsNaN() && !Frame.Intent.AimPoint.ContainsNaN()
+		return !Frame.Intent.Move.ContainsNaN() && !Frame.Intent.AimPoint.ContainsNaN() && FMath::IsFinite(Frame.Intent.Curl)
 			&& FMath::IsFinite(Frame.Duration) && FMath::IsFinite(Frame.StrikeHeld) && FMath::IsFinite(Frame.FlickHeld) && FMath::IsFinite(Frame.JumpHeld);
 	}
 }
@@ -23,6 +23,8 @@ namespace
 bool FControlFrame::HasSameButtons(const FControlFrame& Other) const
 {
 	return Intent.bStrikeHeld == Other.Intent.bStrikeHeld
+		&& Intent.bStrikeWaits == Other.Intent.bStrikeWaits
+		&& Intent.bCallOff == Other.Intent.bCallOff
 		&& Intent.Skill == Other.Intent.Skill
 		&& Intent.bJumpHeld == Other.Intent.bJumpHeld
 		&& Intent.bLungeHeld == Other.Intent.bLungeHeld

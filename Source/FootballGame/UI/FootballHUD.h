@@ -35,7 +35,7 @@ private:
 	/** The ring to pass to in the tutorial. */
 	void DrawPassSpot(const AFootballer& Me);
 	void DrawTeams(const AMatchState& Match, const AFootballer& Me);
-	void DrawPlayerAids(const AMatchState& Match, const AFootballer& Player, bool bShowAim);
+	void DrawPlayerAids(const AMatchState& Match, const AFootballer& Player, const FVector& Aim, bool bShowAim);
 
 	/** Under the power-ups waiting. */
 	void DrawPickups(const AMatchState& Match);

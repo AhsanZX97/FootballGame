@@ -189,28 +189,35 @@ void FTouchscreenSpec::Define()
 		});
 	});
 
-	Describe("aiming", [this]()
+	Describe("swiping on the big button", [this]()
 	{
-		It("is left to the game until the thumb slides", [this]()
+		It("only counts once the thumb has really moved", [this]()
 		{
 			Screen.Press(RightThumb, Middle(EThumbButton::Main));
-			TestFalse("just pressed", Screen.Read(Tuning).Aim.IsSet());
-			Screen.Drag(RightThumb, Middle(EThumbButton::Main) + FVector2D(Tuning.AimSlip * 0.8, 0), Tuning);
-			TestFalse("a slip", Screen.Read(Tuning).Aim.IsSet());
+			TestTrue("just pressed", Screen.Read(Tuning).Swipe.IsZero());
+			Screen.Drag(RightThumb, Middle(EThumbButton::Main) + FVector2D(Tuning.SwipeSlip * 0.8, 0), Tuning);
+			TestTrue("a slip", Screen.Read(Tuning).Swipe.IsZero());
 		});
 
 		It("follows a slide from wherever the thumb landed", [this]()
 		{
 			Screen.Press(RightThumb, OnGrass);
-			Screen.Drag(RightThumb, OnGrass + FVector2D(-Tuning.AimReach, -Tuning.AimReach * 0.5), Tuning);
-			TestTrue("left and up", Screen.Read(Tuning).Aim.Get(FVector2D::ZeroVector).Equals(FVector2D(-1.0, 0.5), 0.01));
+			Screen.Drag(RightThumb, OnGrass + FVector2D(-Tuning.SwipeReach, -(Tuning.SwipeSlip + Tuning.SwipeReach) * 0.5), Tuning);
+			TestTrue("left and up", Screen.Read(Tuning).Swipe.Equals(FVector2D(-1.0, 0.5), 0.01));
 		});
 
-		It("goes no further than the post", [this]()
+		It("does not let a swipe one way wander off the other", [this]()
+		{
+			Screen.Press(RightThumb, OnGrass);
+			Screen.Drag(RightThumb, OnGrass + FVector2D(Tuning.SwipeReach, Tuning.SwipeSlip * 0.8), Tuning);
+			TestTrue("only across", Screen.Read(Tuning).Swipe.Equals(FVector2D(1.0, 0.0), 0.01));
+		});
+
+		It("goes no further than all the way", [this]()
 		{
 			Screen.Press(RightThumb, OnGrass);
 			Screen.Drag(RightThumb, OnGrass + FVector2D(900, 900), Tuning);
-			TestTrue("held in", Screen.Read(Tuning).Aim.Get(FVector2D::ZeroVector).Equals(FVector2D(1.0, -1.0), 0.01));
+			TestTrue("held in", Screen.Read(Tuning).Swipe.Equals(FVector2D(1.0, -1.0), 0.01));
 		});
 	});
 

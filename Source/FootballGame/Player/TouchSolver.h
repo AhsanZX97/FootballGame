@@ -15,6 +15,9 @@ struct FTouchContext
 	/** Move keys held at contact, in world space. They shape the ball's flight. */
 	FVector2D Move = FVector2D::ZeroVector;
 
+	/** -1..1. How far the ball swings out on its way, to the right of the aim if it is positive. Takes over from Move if it is not 0. */
+	double Curl = 0.0;
+
 	/** Ball centre above the player's feet. */
 	double BallHeight = 0.0;
 	bool bAirborne = false;
@@ -47,6 +50,9 @@ struct FTouchResult
 
 	/** A tackle that left the ball for either of them. */
 	bool bScramble = false;
+
+	/** Too rushed to go through anybody's legs. */
+	bool bRushed = false;
 	FStyleMoves Moves;
 };
 

@@ -147,6 +147,7 @@ private:
 	FBallState State;
 	FGlide Glide;
 	double TimeSinceKick = 10.0;
+	bool bRushedKick = false;
 	bool bWallSinceKick = false;
 	bool bInGoal = false;
 

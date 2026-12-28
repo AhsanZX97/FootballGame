@@ -154,6 +154,22 @@ void FTouchSolverSpec::Define()
 			TestTrue("counts as a curl", TouchSolver::Strike(Right, Tuning, Ball).Moves.Contains(EStyleMove::Curl));
 		});
 
+		It("bends as far as it is told to without anybody leaning that way, and still arrives on target", [this]()
+		{
+			const auto Bent = [this](double Curl)
+			{
+				FTouchContext Context = GroundShot();
+				Context.Curl = Curl;
+				return Context;
+			};
+			TestTrue("right", SidewaysBulge(Bent(1.0)) > 40.0);
+			TestTrue("left", SidewaysBulge(Bent(-1.0)) < -40.0);
+			TestEqual("half as much, half as far", SidewaysBulge(Bent(0.5)), SidewaysBulge(Bent(1.0)) * 0.5, 8.0);
+			TestEqual("no more than all of it", SidewaysBulge(Bent(5.0)), SidewaysBulge(Bent(1.0)), 0.1);
+			TestTrue("counts as a curl", TouchSolver::Strike(Bent(-1.0), Tuning, Ball).Moves.Contains(EStyleMove::Curl));
+			TestFalse("a hint of it does not", TouchSolver::Strike(Bent(0.2), Tuning, Ball).Moves.Contains(EStyleMove::Curl));
+		});
+
 		It("goes straight when no side is held", [this]()
 		{
 			TestTrue("straight", FMath::Abs(SidewaysBulge(GroundShot())) < 5.0);
@@ -166,6 +182,18 @@ void FTouchSolverSpec::Define()
 			const FTouchResult Touch = TouchSolver::Strike(Context, Tuning, Ball);
 			TestTrue("wobbles", Touch.Knuckle > 0.0);
 			TestTrue("counts as a knuckleball", Touch.Moves.Contains(EStyleMove::Knuckle));
+		});
+
+		It("is too rushed for a nutmeg only when it is told so, and was hardly wound up", [this]()
+		{
+			FTouchContext Tap = GroundShot();
+			Tap.Charge.Power = 0.5;
+			TestFalse("not with keyboard and mouse", TouchSolver::Strike(Tap, Tuning, Ball).bRushed);
+			Tuning.NutmegPower = 0.7f;
+			TestTrue("a tap", TouchSolver::Strike(Tap, Tuning, Ball).bRushed);
+			TestFalse("a proper shot", TouchSolver::Strike(GroundShot(), Tuning, Ball).bRushed);
+			TestFalse("one in the air", TouchSolver::Strike(AirStrike(180.0), Tuning, Ball).bRushed);
+			Tuning = FTouchTuning();
 		});
 
 		It("does not count a soft touch hit on the run as a curl", [this]()

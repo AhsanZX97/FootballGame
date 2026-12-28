@@ -116,6 +116,23 @@ struct FTouchTuning
 	/** A rival this close to the line of a pass would cut it out, so it is chipped over them. */
 	UPROPERTY(EditAnywhere, Category = "Passing") float LaneWidth = 95.f;
 
+	/**
+	 * For strikes with a foot on the ground, which these can make much softer than MinShotSpeed when they are rushed. The
+	 * curve is how much of the power comes at the end of the charge, with 1 for evenly.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Touch") float SoftShotSpeed = 1400.f;
+	UPROPERTY(EditAnywhere, Category = "Touch") float ShotCurve = 1.f;
+
+	/** They are never softer than NearShotSpeed at something within NearShotRange, which fades away by twice as far. */
+	UPROPERTY(EditAnywhere, Category = "Touch") float NearShotSpeed = 0.f;
+	UPROPERTY(EditAnywhere, Category = "Touch") float NearShotRange = 900.f;
+
+	/** A shot along the ground with less power than this never goes through anybody's legs. */
+	UPROPERTY(EditAnywhere, Category = "Touch") float NutmegPower = 0.f;
+
+	/** Seconds before one of those has to come down. A soft one drops short of a target that is further off, and rolls. 0 for no limit. */
+	UPROPERTY(EditAnywhere, Category = "Touch") float LongestFlight = 0.f;
+
 	/** Ball centre above this height (from the player's feet) is volleyed, not kicked. */
 	UPROPERTY(EditAnywhere, Category = "Touch") float VolleyHeight = 48.f;
 	UPROPERTY(EditAnywhere, Category = "Touch") float HeaderHeight = 105.f;
@@ -240,8 +257,15 @@ struct FTackleTuning
 	UPROPERTY(EditAnywhere, Category = "Clean") float SteerAngle = 45.f;
 
 	/** Seconds whoever had the ball is off balance for, at close control or less and at a sprint. Much longer, and every tackle is a free run at goal. */
-	UPROPERTY(EditAnywhere, Category = "Clean") float SlowStumble = 0.54f;
-	UPROPERTY(EditAnywhere, Category = "Clean") float FastStumble = 0.85f;
+	UPROPERTY(EditAnywhere, Category = "Clean") float SlowStumble = 0.7f;
+	UPROPERTY(EditAnywhere, Category = "Clean") float FastStumble = 0.95f;
+
+	/** Pace the slide knocks them away with, along it and off the ball, on top of their own, and the share of it in a scramble. */
+	UPROPERTY(EditAnywhere, Category = "Clean") float Shove = 450.f;
+	UPROPERTY(EditAnywhere, Category = "Scramble") float ScrambleShove = 0.4f;
+
+	/** How fast they reel from side to side on the way. */
+	UPROPERTY(EditAnywhere, Category = "Clean") float Reel = 200.f;
 
 	/** The share of their pace that carries them on past, and the most it can be. */
 	UPROPERTY(EditAnywhere, Category = "Clean") float Carry = 0.9f;
@@ -459,6 +483,9 @@ struct FBrainTuning
 	/** Knocks saves out to the side, and turns tackles that way. Down the pitch, a save can roll all the way in. */
 	UPROPERTY(EditAnywhere, Category = "AI") bool bClearsWide = false;
 
+	/** Stands still over the ball while it swings back for a shot, as somebody playing with their thumbs has to. */
+	UPROPERTY(EditAnywhere, Category = "AI") bool bPlants = false;
+
 	/** Seconds it runs the wrong way for before it gets the hang of being dizzy. */
 	UPROPERTY(EditAnywhere, Category = "AI") float DizzyLag = 1.f;
 
@@ -481,11 +508,17 @@ struct FTouchscreenTuning
 	/** Fraction of the radius past which a jog becomes a sprint. */
 	UPROPERTY(EditAnywhere, Category = "Stick") float SprintPush = 0.9f;
 
-	/** A thumb that slides less than this on the big button leaves the aiming to the game. */
-	UPROPERTY(EditAnywhere, Category = "Aim") float AimSlip = 40.f;
+	/**
+	 * Degrees to turn the stick away from the goal to shoot right into a corner. From ten metres out the whole goal is only
+	 * 25 degrees wide, which is a few millimetres of thumb, so the stick is spread out. Much further round than this goes wide.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Aim") float CornerAngle = 45.f;
 
-	/** How far it slides to aim right at a post. */
-	UPROPERTY(EditAnywhere, Category = "Aim") float AimReach = 170.f;
+	/** A thumb that slides less than this on the big button is only a slip. Any further bends the shot, or lifts it. */
+	UPROPERTY(EditAnywhere, Category = "Aim") float SwipeSlip = 40.f;
+
+	/** How far it slides to bend a shot as much as it goes, or lift it to the bar. */
+	UPROPERTY(EditAnywhere, Category = "Aim") float SwipeReach = 170.f;
 
 	/** Seconds a button still does what it said before it changed, for a thumb that was already on its way. */
 	UPROPERTY(EditAnywhere, Category = "Buttons") float Grace = 0.15f;
@@ -503,21 +536,22 @@ struct FEasyTuning
 		StrikeCharge.TapTime = 0.f;
 		StrikeCharge.FillTime = 0.5f;
 		StrikeCharge.PerfectWindow = 0.28f;
-		StrikeCharge.OverchargedPower = 0.9f;
+		StrikeCharge.OverchargedPower = 0.95f;
 		StrikeCharge.MinPower = 0.45f;
 
-		Rival.ReactionTime = 0.22f;
-		Rival.AimError = 230.f;
-		Rival.ShootingRange = 850.f;
+		Rival.ReactionTime = 0.19f;
+		Rival.AimError = 160.f;
+		Rival.ShootingRange = 950.f;
 
 		// Tricks are most of what a thumb has to get past it with, so they should come off.
 		Rival.Composure = 0.f;
-		Rival.Aggression = 0.6f;
-		Rival.WindUp = 1.4f;
-		Rival.CarryPace = 0.82f;
+		Rival.Aggression = 0.8f;
+		Rival.WindUp = 1.15f;
+		Rival.CarryPace = 0.9f;
 		Rival.StandOff = 0.5f;
 		Rival.bGuardsGoal = true;
 		Rival.bClearsWide = true;
+		Rival.bPlants = true;
 		Rival.DizzyLag = 1.6f;
 
 		// Good enough to be some use, but it should be the player who wins the match.
@@ -525,6 +559,7 @@ struct FEasyTuning
 		Mate.AimError = 230.f;
 		Mate.WindUp = 1.6f;
 		Mate.CarryPace = 0.75f;
+		Mate.bPlants = true;
 	}
 
 	UPROPERTY(EditAnywhere, Category = "Easy") FChargeTuning StrikeCharge;
@@ -539,10 +574,36 @@ struct FEasyTuning
 	UPROPERTY(EditAnywhere, Category = "Easy") float Grip = 1.6f;
 	UPROPERTY(EditAnywhere, Category = "Easy") float Reach = 1.2f;
 
+	/** How much faster a ball anybody can stop. Without it a firm tap rolls through a rival who has run to meet it. */
+	UPROPERTY(EditAnywhere, Category = "Easy") float Trap = 1.4f;
+
 	/** Multiplies the speed of shots, which would otherwise nearly all be perfect and too fast to save. */
 	UPROPERTY(EditAnywhere, Category = "Easy") float ShotPower = 0.85f;
 
-	/** Shots the game aims go right in the corner from this close, and nearer the middle from further out. */
+	/**
+	 * Seconds to stand over the ball before a shot along the ground can leave, however short the tap. It is what a rival has
+	 * to get back up or get a foot in. Without it, a tackle and a tap is a goal.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Easy") float PlantTime = 0.3f;
+
+	/** Seconds they stay where they are once it has left. Otherwise they could tap it ahead and be first to it again. */
+	UPROPERTY(EditAnywhere, Category = "Easy") float FollowThrough = 0.35f;
+
+	/**
+	 * How fast the most rushed shot along the ground is, how late in the charge the power comes, and the seconds before it has
+	 * to come down. So a tap is for tapping in, and from further out a rival can run it down. Smashes are as hard as ever.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Easy") float SoftShotSpeed = 750.f;
+	UPROPERTY(EditAnywhere, Category = "Easy") float ShotCurve = 3.f;
+	UPROPERTY(EditAnywhere, Category = "Easy") float LongestFlight = 0.7f;
+
+	/** Near the goal even a tap is a proper shot. Any softer and it looks like a pass, on a small screen most of all. */
+	UPROPERTY(EditAnywhere, Category = "Easy") float NearShotSpeed = 1350.f;
+
+	/** A rushed shot straight at somebody hits them. Through the legs of a rival running in, every tap would be past them. */
+	UPROPERTY(EditAnywhere, Category = "Easy") float NutmegPower = 0.7f;
+
+	/** Smashes the game aims go right in the corner from this close, and nearer the middle from further out. */
 	UPROPERTY(EditAnywhere, Category = "Easy") float SharpRange = 500.f;
 	UPROPERTY(EditAnywhere, Category = "Easy") float BluntRange = 1400.f;
 
@@ -557,6 +618,11 @@ struct FEasyTuning
 		FTouchTuning Tuning = Base;
 		Tuning.MinShotSpeed *= ShotPower;
 		Tuning.MaxShotSpeed *= ShotPower;
+		Tuning.SoftShotSpeed = SoftShotSpeed;
+		Tuning.ShotCurve = ShotCurve;
+		Tuning.LongestFlight = LongestFlight;
+		Tuning.NearShotSpeed = NearShotSpeed;
+		Tuning.NutmegPower = NutmegPower;
 		return Tuning;
 	}
 
@@ -564,6 +630,7 @@ struct FEasyTuning
 	{
 		FFootballerTuning Tuning = Base;
 		Tuning.SprintDrain = 0.f;
+		Tuning.ControlMaxRelativeSpeed *= Trap;
 		for (float* Hold : {&Tuning.DribbleGrip, &Tuning.SprintDribbleGrip})
 		{
 			*Hold *= Grip;

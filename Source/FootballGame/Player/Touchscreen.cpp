@@ -101,11 +101,13 @@ FThumbReading FTouchscreen::Read(const FTouchscreenTuning& Tuning)
 	}
 	if (const FFinger* Thumb = FindButton(EThumbButton::Main))
 	{
-		const FVector2D Slide = Thumb->At - Thumb->Start;
-		if (Slide.Size() > Tuning.AimSlip)
+		// Each way by itself, so that a thumb going across can drift up or down a little.
+		const auto Slid = [&Tuning](double By)
 		{
-			Reading.Aim = FVector2D(FMath::Clamp(Slide.X / Tuning.AimReach, -1.0, 1.0), FMath::Clamp(-Slide.Y / Tuning.AimReach, -1.0, 1.0));
-		}
+			return FMath::Sign(By) * FMath::GetMappedRangeValueClamped(FVector2D(Tuning.SwipeSlip, Tuning.SwipeReach), FVector2D(0.0, 1.0), FMath::Abs(By));
+		};
+		const FVector2D Slide = Thumb->At - Thumb->Start;
+		Reading.Swipe = FVector2D(Slid(Slide.X), Slid(-Slide.Y));
 	}
 	for (int32 Index = 0; Index < static_cast<int32>(EThumbButton::Count); ++Index)
 	{

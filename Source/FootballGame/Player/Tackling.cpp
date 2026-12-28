@@ -29,6 +29,16 @@ namespace
 		return Context.Slide.RotateAngleAxis(FMath::Clamp(Turn, -static_cast<double>(Tuning.SteerAngle), static_cast<double>(Tuning.SteerAngle)), FVector::UpVector);
 	}
 
+	/** The way a slide knocks somebody: along with it, and off the ball. It never holds them up, as they fall over the tackler instead. */
+	FVector ShoveWay(const FTackleContext& Context)
+	{
+		const FTackled& Victim = *Context.Victim;
+		const FVector OffTheBall = ((Victim.Feet - Context.Ball.Position) * Flat).GetSafeNormal();
+		const FVector Way = (Context.Slide + OffTheBall).GetSafeNormal2D(UE_SMALL_NUMBER, Context.Slide);
+		const FVector Running = (Victim.Velocity * Flat).GetSafeNormal();
+		return Way - Running * FMath::Min(0.0, FVector::DotProduct(Way, Running));
+	}
+
 	/** Somewhere as far from one of them as from the other, on the side of them that the ball is on. */
 	FVector Between(const FVector& One, const FVector& Other, const FVector& Slide, const FVector& Ball, double Distance)
 	{
@@ -69,7 +79,9 @@ FTackleResult Tackling::Solve(const FTackleContext& Context, const FTackleTuning
 
 		// Level between them, except that whoever had it is carried twice as far as this allows for.
 		const FVector Stopped = Feet + Context.Slide * GlideDistance(Context.Speed, Result.SlideOn);
-		const FVector Halfway = Victim.Feet * Flat + Result.Momentum * GlideDistance(0.5, Result.Stumble);
+		const FVector Shove = ShoveWay(Context) * Tuning.Shove * Tuning.ScrambleShove;
+		const FVector Halfway = Victim.Feet * Flat + Result.Momentum * GlideDistance(0.5, Result.Stumble) + Shove * GlideDistance(1.0, Result.Stumble);
+		Result.Momentum += Shove;
 		Target = Between(Stopped, Halfway, Context.Slide, BallAt, Tuning.ScrambleSpill);
 	}
 	else
@@ -85,7 +97,7 @@ FTackleResult Tackling::Solve(const FTackleContext& Context, const FTackleTuning
 			const double Pace = Context.Victim->Velocity.Size2D();
 			const double Share = FMath::Clamp((Pace - Footballer.CloseControlSpeed) / (Footballer.SprintSpeed - Footballer.CloseControlSpeed), 0.0, 1.0);
 			Result.Stumble = FMath::Lerp(static_cast<double>(Tuning.SlowStumble), static_cast<double>(Tuning.FastStumble), Share);
-			Result.Momentum = (Context.Victim->Velocity * Flat * Tuning.Carry).GetClampedToMaxSize(Tuning.MaxCarrySpeed);
+			Result.Momentum = (Context.Victim->Velocity * Flat * Tuning.Carry + ShoveWay(Context) * Tuning.Shove).GetClampedToMaxSize(Tuning.MaxCarrySpeed);
 		}
 	}
 	Result.Ball = TouchSolver::Roll(Context.Ball.Position, KeepIn(Target, BallTuning, Arena), BallTuning);

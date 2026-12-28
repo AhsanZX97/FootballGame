@@ -29,6 +29,9 @@ namespace
 	/** Somebody carried on at more than this goes head over heels. */
 	constexpr double TumbleSpeed = 600.0;
 
+	/** Seconds after a kick in which the ball cannot be brought under control. */
+	constexpr double AfterKick = 0.28;
+
 	EAvatarAction ActionFor(ETouchKind Kind)
 	{
 		switch (Kind)
@@ -272,6 +275,10 @@ void AFootballer::Mirror(const FFootballerSnapshot& Snapshot, double Lead)
 		{
 			Avatar->Tumble(FVector::DotProduct(Thrown, GetActorForwardVector()) >= 0.0);
 		}
+		if (Snapshot.Launch.IsZero() && !Snapshot.Momentum.IsNearlyZero())
+		{
+			Avatar->Sway(Snapshot.Momentum, Snapshot.StumbleTime);
+		}
 	}
 	if (Moves != Snapshot.Moves)
 	{
@@ -379,7 +386,8 @@ void AFootballer::Stumble(double Seconds, const FVector& Momentum)
 	Coast.Reset();
 	if (!Momentum.IsNearlyZero())
 	{
-		Coast = FCoast{Momentum, Seconds};
+		Coast = FCoast{Momentum, Seconds, 0.0, UJustFootballSettings::Get().Tackle.Reel};
+		Avatar->Sway(Momentum, Seconds);
 	}
 	if (Momentum.Size2D() > TumbleSpeed)
 	{
@@ -525,6 +533,7 @@ void AFootballer::Tick(float DeltaTime)
 	TickJump(DeltaTime);
 	TickSkill(DeltaTime);
 	TickPass(DeltaTime);
+	TickRobbed();
 	TickSwing(DeltaTime);
 	TickLunge(DeltaTime);
 	TickMagnet(DeltaTime);
@@ -638,9 +647,11 @@ bool AFootballer::TickCoast(double DeltaTime)
 	}
 
 	// Halfway through the frame, so that they get as far whatever the frame rate.
-	const double Left = FMath::Max(0.0, 1.0 - (Coast->Time + DeltaTime * 0.5) / Coast->Length);
+	const double Gone = FMath::Min(1.0, (Coast->Time + DeltaTime * 0.5) / Coast->Length);
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Coast->Velocity.GetSafeNormal2D());
+	const FVector Now = Coast->Velocity * (1.0 - Gone) + Side * Coast->Reel * FMath::Cos(Gone * UE_DOUBLE_TWO_PI);
 	FVector& Velocity = GetCharacterMovement()->Velocity;
-	Velocity = FVector(Coast->Velocity.X * Left, Coast->Velocity.Y * Left, Velocity.Z);
+	Velocity = FVector(Now.X, Now.Y, Velocity.Z);
 	Coast->Time += DeltaTime;
 	if (Coast->Time >= Coast->Length)
 	{
@@ -853,6 +864,23 @@ void AFootballer::TickPass(double DeltaTime)
 	}
 }
 
+void AFootballer::TickRobbed()
+{
+	// Somebody standing over a shot is not ready for a rival's foot. They can neither take the pace off it nor still shoot.
+	const AFootballer* Toucher = Ball->GetLastToucher();
+	const bool bByRival = Toucher && Toucher != this && !IsMateOf(*Toucher) && Ball->GetTimeSinceKick() < AfterKick;
+	const bool bShooting = StrikeHeld > 0.0 || (Swing.IsSet() && Swing->Kick == EKick::Strike);
+	bRobbed = bEasy && bByRival && !IsAirborne() && (bRobbed || (bShooting && IsBallInReach()));
+	if (bRobbed)
+	{
+		StrikeHeld = 0.0;
+		if (Swing.IsSet() && Swing->Kick == EKick::Strike)
+		{
+			Swing.Reset();
+		}
+	}
+}
+
 void AFootballer::TickSwing(double DeltaTime)
 {
 	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
@@ -864,8 +892,9 @@ void AFootballer::TickSwing(double DeltaTime)
 		Swing.Reset();
 		return;
 	}
+	StrikeHeld = Intent.bCallOff ? 0.0 : StrikeHeld;
 	bStrikeSpent &= Intent.bStrikeHeld;
-	if (const TOptional<FChargeReading> Strike = TickCharge(Intent.bStrikeHeld && !bStrikeSpent, DeltaTime, StrikeHeld, GetStrikeTuning()))
+	if (const TOptional<FChargeReading> Strike = TickCharge(Intent.bStrikeHeld && !bStrikeSpent && !bRobbed, Intent.bStrikeWaits && StrikeHeld > 0.0 ? 0.0 : DeltaTime, StrikeHeld, GetStrikeTuning()))
 	{
 		Swing = FSwing{*Strike, Stats.SwingWindow, EKick::Strike};
 	}
@@ -972,19 +1001,69 @@ FTouchResult AFootballer::SolveKick(const FSwing& InSwing, const FTouchContext& 
 	return TouchSolver::Pass(Context, To, Rivals, Tuning, Ball->GetTuning(), Ball->GetArena());
 }
 
-void AFootballer::PlayBall(const FSwing& InSwing)
+FTouchContext AFootballer::Describe(const FSwing& InSwing) const
 {
 	FTouchContext Context;
 	Context.Ball = Ball->GetState();
 	Context.AimPoint = Intent.AimPoint;
 	Context.Facing = GetActorForwardVector();
 	Context.Move = Intent.Move;
+	Context.Curl = Intent.Curl;
 	Context.BallHeight = Context.Ball.Position.Z - Ball->GetSwell() - GetFeet().Z;
 	Context.bAirborne = IsAirborne();
 	Context.Charge = InSwing.Charge;
 	Context.StyleChain = StyleChain;
 	Context.bFire = Powers.bFire;
+	return Context;
+}
 
+TArray<FVector> AFootballer::ForeseeStrike(double Gap) const
+{
+	constexpr double Longest = 2.0;
+	constexpr double Slice = 1.0 / 60.0;
+
+	TArray<FVector> Way;
+	if (StrikeHeld <= 0.0 || !IsBallInReach())
+	{
+		return Way;
+	}
+	const FSwing Now{ChargeMeter::Read(StrikeHeld, GetStrikeTuning()), 0.0, EKick::Strike};
+	const FTouchContext Context = Describe(Now);
+	const FTouchResult Touch = SolveKick(Now, Context);
+	FBallState State = Context.Ball;
+	State.Velocity = Touch.Velocity;
+	State.Spin = Touch.Spin;
+
+	double Since = 0.0;
+	EBallContact Hit = EBallContact::None;
+	for (double Time = 0.0; Time < Longest && !EnumHasAnyFlags(Hit, EBallContact::Wall | EBallContact::Frame | EBallContact::Net); Time += Slice)
+	{
+		const FVector Before = State.Position;
+		Hit = BallPhysics::Advance(State, Slice, Ball->GetTuning(), Ball->GetArena()).Contacts;
+		const double Step = FVector::Dist(Before, State.Position);
+		const bool bBlocked = FindOther([&State, this](const AFootballer& Other)
+		{
+			const FBallBody Body = Other.GetBallBody();
+			return FVector::Dist2D(State.Position, Body.Feet) < Body.Radius + Ball->GetTuning().Radius && State.Position.Z - Body.Feet.Z < Body.Height;
+		}) != nullptr;
+		if (bBlocked)
+		{
+			break;
+		}
+
+		// Evenly spaced, however fast it goes.
+		for (double Next = Gap - Since; Next < Step; Next += Gap)
+		{
+			Way.Add(FMath::Lerp(Before, State.Position, Next / Step));
+		}
+		Since = FMath::Fmod(Since + Step, Gap);
+	}
+	return Way;
+}
+
+void AFootballer::PlayBall(const FSwing& InSwing)
+{
+	const FTouchContext Context = Describe(InSwing);
 	const FTouchResult Touch = SolveKick(InSwing, Context);
 	if (Touch.Kind != ETouchKind::BicycleKick)
 	{
@@ -1273,7 +1352,6 @@ void AFootballer::TickTrample()
 void AFootballer::TickDribble(double DeltaTime)
 {
 	constexpr double MaxBallHeight = 48.0;
-	constexpr double AfterKick = 0.28;
 	constexpr double ContestMargin = 45.0;
 	constexpr double MovingSpeed = 60.0;
 
@@ -1287,7 +1365,9 @@ void AFootballer::TickDribble(double DeltaTime)
 	const FBallState& State = Ball->GetState();
 	const double Distance = FVector::Dist2D(State.Position, GetActorLocation());
 
-	const bool bJustKicked = Ball->GetLastToucher() == this && Ball->GetTimeSinceKick() < AfterKick;
+	const bool bFreshKick = Ball->GetTimeSinceKick() < AfterKick;
+	const bool bJustKicked = Ball->GetLastToucher() == this && bFreshKick;
+
 	const bool bTaken = FindOther([&State, &Tuning](const AFootballer& Other)
 	{
 		return Other.IsPullingBall()
@@ -1302,7 +1382,7 @@ void AFootballer::TickDribble(double DeltaTime)
 	// In a trick the ball darts about, but they are the one doing it.
 	const bool bRunningAway = !Trick.IsSet() && Pace >= Tuning.ControlMaxRelativeSpeed * (bReceiving ? Tuning.ReceivingScale : 1.f);
 
-	bDribbling = CanAct() && Drill != EDrill::Tackle && !IsAirborne() && !bJustKicked && !bTaken
+	bDribbling = CanAct() && Drill != EDrill::Tackle && !IsAirborne() && !bJustKicked && !bRobbed && !bTaken
 		&& Distance < Tuning.ControlRadius
 		&& State.Position.Z - Ball->GetSwell() - GetFeet().Z < MaxBallHeight * Size
 		&& !bRunningAway;
