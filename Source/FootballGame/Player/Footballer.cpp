@@ -26,6 +26,9 @@ namespace
 	/** How long a call for the ball is heard for. */
 	constexpr double CallTime = 0.9;
 
+	/** Somebody carried on at more than this goes head over heels. */
+	constexpr double TumbleSpeed = 600.0;
+
 	EAvatarAction ActionFor(ETouchKind Kind)
 	{
 		switch (Kind)
@@ -148,35 +151,6 @@ AFootballer* AFootballer::FindReceiver() const
 	return Best;
 }
 
-bool AFootballer::IsOurBall() const
-{
-	if (!CanPass())
-	{
-		return false;
-	}
-	if (bDribbling || GetMateOnBall())
-	{
-		return true;
-	}
-	const AFootballer* Toucher = Ball->GetLastToucher();
-	if (!Toucher || Toucher->GetTeam() != GetTeam())
-	{
-		return false;
-	}
-
-	// On its way to one of them, unless a rival is nearer to it.
-	const FVector BallAt = Ball->GetState().Position;
-	const AFootballer* Nearest = nullptr;
-	for (const TWeakObjectPtr<AFootballer>& Player : Ball->GetPlayers())
-	{
-		if (Player.IsValid() && (!Nearest || FVector::DistSquared2D(Player->GetActorLocation(), BallAt) < FVector::DistSquared2D(Nearest->GetActorLocation(), BallAt)))
-		{
-			Nearest = Player.Get();
-		}
-	}
-	return Nearest && Nearest->GetTeam() == GetTeam();
-}
-
 void AFootballer::SetFrozen(bool bInFrozen)
 {
 	bFrozen = bInFrozen;
@@ -226,6 +200,7 @@ FFootballerSnapshot AFootballer::Report() const
 	Snapshot.FlickHeld = FlickHeld;
 	Snapshot.JumpHeld = JumpHeld;
 	Snapshot.Lunge = static_cast<uint8>(Lunge);
+	Snapshot.SlideLength = GetSlideLength();
 	Snapshot.bAirborne = IsAirborne();
 	Snapshot.bStumbling = StumbleLeft > 0.0;
 	Snapshot.bDribbling = bDribbling;
@@ -238,6 +213,7 @@ FFootballerSnapshot AFootballer::Report() const
 	Snapshot.bRightFoot = LastMoveFoot > 0.0;
 	Snapshot.Blows = Blows;
 	Snapshot.Launch = LastLaunch;
+	Snapshot.Momentum = LastMomentum;
 	Snapshot.StumbleTime = LastStumble;
 	return Snapshot;
 }
@@ -291,9 +267,10 @@ void AFootballer::Mirror(const FFootballerSnapshot& Snapshot, double Lead)
 	{
 		Blows = Snapshot.Blows;
 		Avatar->Play(EAvatarAction::Stumble);
-		if (!Snapshot.Launch.IsZero())
+		const FVector Thrown = Snapshot.Launch.IsZero() ? Snapshot.Momentum : Snapshot.Launch;
+		if (!Snapshot.Launch.IsZero() || Thrown.Size2D() > TumbleSpeed)
 		{
-			Avatar->Tumble(FVector::DotProduct(Snapshot.Launch, GetActorForwardVector()) >= 0.0);
+			Avatar->Tumble(FVector::DotProduct(Thrown, GetActorForwardVector()) >= 0.0);
 		}
 	}
 	if (Moves != Snapshot.Moves)
@@ -307,16 +284,36 @@ void AFootballer::Mirror(const FFootballerSnapshot& Snapshot, double Lead)
 			OnSkill.Broadcast(this);
 		}
 	}
+	if (Snapshot.SlideLength > 0.0)
+	{
+		Avatar->FinishAt(Snapshot.SlideLength);
+	}
 }
 
 void AFootballer::TakeBlows(const FFootballerSnapshot& Snapshot)
 {
+	if (IsSliding() && Snapshot.SlideLength > 0.0 && GetSlideLength() > 0.0)
+	{
+		// It may have looked clean from here and been a scramble there.
+		LungeRecovery = Snapshot.SlideLength - LungeActive;
+	}
 	if (Blows == Snapshot.Blows)
 	{
 		return;
 	}
 	KnockdownRespite = 0.0;
-	Snapshot.Launch.IsZero() ? Stumble(Snapshot.StumbleTime) : static_cast<void>(KnockDown(Snapshot.Launch));
+	if (Snapshot.Launch.IsZero())
+	{
+		Stumble(Snapshot.StumbleTime, Snapshot.Momentum);
+		if (Coast.IsSet())
+		{
+			BrushPast(FindNearestRival());
+		}
+	}
+	else
+	{
+		KnockDown(Snapshot.Launch);
+	}
 	Blows = Snapshot.Blows;
 }
 
@@ -331,6 +328,7 @@ void AFootballer::SetPowers(const FPlayerPowers& NewPowers)
 		// Whoever has the ball keeps it, as that freezes too.
 		const bool bHadBall = bDribbling;
 		Lunge = ELunge::None;
+		Coast.Reset();
 		DropEverything();
 		bDribbling = bHadBall;
 		GetCharacterMovement()->StopMovementImmediately();
@@ -346,6 +344,7 @@ void AFootballer::ResetAt(const FVector& Location, const FRotator& Rotation)
 {
 	Lunge = ELunge::None;
 	StumbleLeft = 0.0;
+	Coast.Reset();
 	KnockdownRespite = 0.0;
 	SkillRest = 0.0;
 	Fooled.Reset();
@@ -365,15 +364,26 @@ void AFootballer::ResetAt(const FVector& Location, const FRotator& Rotation)
 	SetActorLocationAndRotation(Location + FVector(0.0, 0.0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.0), Rotation, false, nullptr, ETeleportType::ResetPhysics);
 }
 
-void AFootballer::Stumble(double Seconds)
+void AFootballer::Stumble(double Seconds, const FVector& Momentum)
 {
-	if (Lunge == ELunge::None && !bPuppet)
+	if (Lunge != ELunge::None || bPuppet)
 	{
-		++Blows;
-		LastLaunch = FVector::ZeroVector;
-		StumbleLeft = LastStumble = Seconds;
-		DropEverything();
-		Avatar->Play(EAvatarAction::Stumble);
+		return;
+	}
+	++Blows;
+	LastLaunch = FVector::ZeroVector;
+	LastMomentum = Momentum;
+	StumbleLeft = LastStumble = Seconds;
+	DropEverything();
+	Avatar->Play(EAvatarAction::Stumble);
+	Coast.Reset();
+	if (!Momentum.IsNearlyZero())
+	{
+		Coast = FCoast{Momentum, Seconds};
+	}
+	if (Momentum.Size2D() > TumbleSpeed)
+	{
+		Avatar->Tumble(FVector::DotProduct(Momentum, GetActorForwardVector()) >= 0.0);
 	}
 }
 
@@ -385,8 +395,10 @@ bool AFootballer::KnockDown(const FVector& Launch)
 	}
 	++Blows;
 	LastLaunch = Launch;
+	LastMomentum = FVector::ZeroVector;
 	const FPowerUpTuning& Tuning = UJustFootballSettings::Get().PowerUps;
 	Lunge = ELunge::None;
+	Coast.Reset();
 	StumbleLeft = Tuning.KnockdownTime;
 	KnockdownRespite = Tuning.KnockdownTime + Tuning.KnockdownRespite;
 	DropEverything();
@@ -505,6 +517,7 @@ void AFootballer::Tick(float DeltaTime)
 	}
 	StumbleLeft = FMath::Max(0.0, StumbleLeft - DeltaTime);
 	KnockdownRespite = FMath::Max(0.0, KnockdownRespite - DeltaTime);
+	StopBrushing();
 
 	TickPowers(DeltaTime);
 	TickStamina(DeltaTime);
@@ -604,7 +617,7 @@ void AFootballer::TickMovement(double DeltaTime)
 	// Facing is locked in the air: jump with your back to goal and the strike is a bicycle kick.
 	Movement->bOrientRotationToMovement = !Intent.bCloseControl && !IsAirborne() && Lunge == ELunge::None && !Trick.IsSet();
 
-	if (bFrozen || Lunge != ELunge::None || Trick.IsSet() || Powers.bIced)
+	if (bFrozen || Lunge != ELunge::None || Trick.IsSet() || Coast.IsSet() || Powers.bIced)
 	{
 		return;
 	}
@@ -615,6 +628,25 @@ void AFootballer::TickMovement(double DeltaTime)
 		const FRotator ToCursor(0.0, (Intent.AimPoint - GetActorLocation()).Rotation().Yaw, 0.0);
 		SetActorRotation(FMath::RInterpTo(GetActorRotation(), ToCursor, DeltaTime, TurnRate));
 	}
+}
+
+bool AFootballer::TickCoast(double DeltaTime)
+{
+	if (!Coast.IsSet())
+	{
+		return false;
+	}
+
+	// Halfway through the frame, so that they get as far whatever the frame rate.
+	const double Left = FMath::Max(0.0, 1.0 - (Coast->Time + DeltaTime * 0.5) / Coast->Length);
+	FVector& Velocity = GetCharacterMovement()->Velocity;
+	Velocity = FVector(Coast->Velocity.X * Left, Coast->Velocity.Y * Left, Velocity.Z);
+	Coast->Time += DeltaTime;
+	if (Coast->Time >= Coast->Length)
+	{
+		Coast.Reset();
+	}
+	return true;
 }
 
 TOptional<FChargeReading> AFootballer::TickCharge(bool bButton, double DeltaTime, double& Held, const FChargeTuning& Tuning) const
@@ -880,9 +912,17 @@ bool AFootballer::IsBallInReach() const
 		&& BallAt.Z - GetFeet().Z < Tuning.BodyHeight + AboveHead;
 }
 
+bool AFootballer::IsRunningThrough() const
+{
+	constexpr double Touching = 12.0;
+
+	const AFootballer* Carrier = FindCarrier();
+	return Carrier && FVector::Dist2D(Carrier->GetActorLocation(), GetActorLocation()) < Stats.BodyRadius + Carrier->Stats.BodyRadius + Touching
+		&& Tackling::IsInTheWay(Carrier->GetActorLocation(), Carrier->Stats.BodyRadius, GetActorLocation(), Ball->GetState().Position);
+}
+
 bool AFootballer::IsBallShielded() const
 {
-	constexpr double ShieldScale = 0.8;
 	constexpr double ThawTime = 0.5;
 
 	const AFootballer* Carrier = FindCarrier();
@@ -903,9 +943,7 @@ bool AFootballer::IsBallShielded() const
 	{
 		return false;
 	}
-	const FVector Flat(1.0, 1.0, 0.0);
-	const double Gap = FMath::PointDistToSegment(Carrier->GetActorLocation() * Flat, GetActorLocation() * Flat, Ball->GetState().Position * Flat);
-	return Gap < Carrier->Stats.BodyRadius * ShieldScale;
+	return Tackling::IsInTheWay(Carrier->GetActorLocation(), Carrier->Stats.BodyRadius, GetActorLocation(), Ball->GetState().Position);
 }
 
 FTouchResult AFootballer::SolveKick(const FSwing& InSwing, const FTouchContext& Context) const
@@ -981,7 +1019,8 @@ void AFootballer::TickLunge(double DeltaTime)
 	}
 
 	// Walking friction would shorten a slide or a trick, and by more at low frame rates.
-	const bool bGliding = Trick.IsSet() || (Lunge == ELunge::Slide && LungeTime < Tuning.SlideTime);
+	const bool bCoasting = TickCoast(DeltaTime);
+	const bool bGliding = Trick.IsSet() || bCoasting || (Lunge == ELunge::Slide && LungeTime < LungeActive);
 	GetCharacterMovement()->GroundFriction = bGliding ? 0.f : WalkFriction;
 	GetCharacterMovement()->BrakingDecelerationWalking = bGliding ? 0.f : WalkBraking;
 
@@ -991,27 +1030,37 @@ void AFootballer::TickLunge(double DeltaTime)
 	}
 
 	const bool bSlide = Lunge == ELunge::Slide;
-	const double ActiveTime = bSlide ? Tuning.SlideTime : Tuning.DiveTime;
 	LungeTime += DeltaTime;
 
-	if (LungeTime < ActiveTime)
+	if (LungeTime < LungeActive)
 	{
-		if (bSlide)
+		if (bSlide && !bCoasting)
 		{
-			const double Fade = 1.0 - 0.5 * LungeTime / ActiveTime;
+			const double Fade = 1.0 - 0.5 * LungeTime / LungeActive;
 			GetCharacterMovement()->Velocity = LungeDirection * Tuning.SlideSpeed * Fade;
 		}
 		const double Reach = bSlide ? Tuning.SlideReach : Tuning.SaveReach;
 		const bool bCanWinIt = !Ball->IsIced() && !FindOther([](const AFootballer& Other) { return Other.IsBallSafe(); }) && !GetMateOnBall();
-		if (!bLungeTouched && bCanWinIt && FVector::Dist(Ball->GetState().Position, GetActorLocation()) < Reach)
+		const bool bThere = FVector::Dist(Ball->GetState().Position, GetActorLocation()) < Reach || (bSlide && IsRunningThrough());
+		if (!bLungeTouched && bCanWinIt && bThere)
 		{
 			PlayLungeTouch();
 		}
 	}
-	else if (LungeTime > ActiveTime + LungeRecovery)
+	else if (LungeTime > LungeActive + LungeRecovery)
 	{
 		Lunge = ELunge::None;
 	}
+	if (const double Length = GetSlideLength(); Length > 0.0)
+	{
+		Avatar->FinishAt(Length);
+	}
+}
+
+double AFootballer::GetSlideLength() const
+{
+	const bool bSettled = Coast.IsSet() || LungeTime >= LungeActive;
+	return Lunge == ELunge::Slide && bSettled ? LungeActive + LungeRecovery : 0.0;
 }
 
 void AFootballer::StartLunge()
@@ -1033,7 +1082,10 @@ void AFootballer::StartLunge()
 	bLungeTouched = false;
 	DropEverything();
 
-	LungeRecovery = Stamina >= Tuning.LungeCost ? Tuning.LungeRecovery : Tuning.ExhaustedRecovery;
+	// Getting to the ball in time gets them up from a slide sooner.
+	bLungeTired = Stamina < Tuning.LungeCost;
+	LungeActive = bDive ? Tuning.DiveTime : Tuning.SlideTime;
+	LungeRecovery = bLungeTired ? Tuning.ExhaustedRecovery : bDive ? Tuning.LungeRecovery : UJustFootballSettings::Get().Tackle.MissRecovery;
 	Stamina = FMath::Max(0.0, Stamina - Tuning.LungeCost);
 
 	const FVector Meet = bDive ? FindLungePoint(Tuning.DiveSpeed, Tuning.DiveTime) : FindLungePoint(Tuning.SlideSpeed, Tuning.SlideTime);
@@ -1080,46 +1132,95 @@ FVector AFootballer::FindLungePoint(double Speed, double Duration) const
 
 void AFootballer::PlayLungeTouch()
 {
+	bLungeTouched = true;
+	Lunge == ELunge::Slide ? Tackle() : Parry();
+}
+
+void AFootballer::Parry()
+{
 	constexpr double ParrySpeed = 950.0;
 	constexpr double ParryLift = 430.0;
+
+	FVector Away = (Intent.AimPoint - Ball->GetState().Position).GetSafeNormal2D();
+	const FVector Upfield(Football::AttackSign(GetTeam()), 0.0, 0.0);
+	if (Away.IsNearlyZero() || FVector::DotProduct(Away, Upfield) < 0.0)
+	{
+		// Never parry a shot into your own net.
+		Away = Upfield;
+	}
+	FTouchResult Touch;
+	Touch.Kind = ETouchKind::Save;
+	Touch.Velocity = Away * ParrySpeed + FVector(0.0, 0.0, ParryLift);
+	Ball->Strike(this, Touch);
+}
+
+void AFootballer::Tackle()
+{
 	constexpr double TackleRange = 170.0;
 
-	bLungeTouched = true;
-	const bool bSlide = Lunge == ELunge::Slide;
-	const FVector BallAt = Ball->GetState().Position;
-	if (!bSlide)
-	{
-		FVector Away = (Intent.AimPoint - BallAt).GetSafeNormal2D();
-		const FVector Upfield(Football::AttackSign(GetTeam()), 0.0, 0.0);
-		if (Away.IsNearlyZero() || FVector::DotProduct(Away, Upfield) < 0.0)
-		{
-			// Never parry a shot into your own net.
-			Away = Upfield;
-		}
-		FTouchResult Parry;
-		Parry.Kind = ETouchKind::Save;
-		Parry.Velocity = Away * ParrySpeed + FVector(0.0, 0.0, ParryLift);
-		Ball->Strike(this, Parry);
-		return;
-	}
-
 	// A ball they are running with is theirs, even if it has just brushed somebody's shins.
+	const FVector BallAt = Ball->GetState().Position;
 	AFootballer* Tackled = FindOther([this, &BallAt](const AFootballer& Other)
 	{
 		return !IsMateOf(Other) && (Other.IsDribbling() || Ball->GetLastToucher() == &Other)
 			&& FVector::Dist2D(Other.GetActorLocation(), BallAt) < TackleRange * Other.Size;
 	});
 
-	FTouchContext Context;
+	FTackleContext Context;
 	Context.Ball = Ball->GetState();
+	Context.Feet = GetFeet();
+	Context.Slide = LungeDirection;
+	Context.Speed = GetVelocity().Size2D();
 	Context.AimPoint = Intent.AimPoint;
-	Context.Facing = LungeDirection;
-	Ball->Strike(this, TouchSolver::Tackle(Context, UJustFootballSettings::Get().Touch, Ball->GetTuning()));
+	Context.bTired = bLungeTired;
+	if (Tackled)
+	{
+		Context.Victim = FTackled{Tackled->GetFeet(), Tackled->GetVelocity(), Tackled->Stats.BodyRadius};
+	}
+	const FTackleResult Result = Tackling::Solve(Context, UJustFootballSettings::Get().Tackle, Stats, Ball->GetTuning(), Ball->GetArena());
+
+	FTouchResult Touch;
+	Touch.Kind = ETouchKind::Slide;
+	Touch.Velocity = Result.Ball;
+	Touch.bScramble = Result.bScramble;
+	Ball->Strike(this, Touch);
+
+	Coast = FCoast{LungeDirection * Context.Speed, Result.SlideOn};
+	LungeActive = LungeTime + Result.SlideOn;
+	LungeRecovery = Result.Recovery;
 	if (Tackled)
 	{
 		// Out from under them. Off their legs, it would be carried along with them.
 		Ball->SlipPast(Tackled);
-		Tackled->Stumble(Stats.TackledTime);
+		BrushPast(Tackled);
+		Tackled->Stumble(Result.Stumble, Result.Momentum);
+	}
+}
+
+void AFootballer::BrushPast(AFootballer* Other)
+{
+	const auto Pass = [this](AFootballer* Each, bool bThrough)
+	{
+		if (Each)
+		{
+			GetCapsuleComponent()->IgnoreActorWhenMoving(Each, bThrough);
+			Each->GetCapsuleComponent()->IgnoreActorWhenMoving(this, bThrough);
+		}
+	};
+	Pass(Brushing.Get(), false);
+	Pass(Other, true);
+	Brushing = Other;
+}
+
+void AFootballer::StopBrushing()
+{
+	constexpr double Slack = 6.0;
+
+	const AFootballer* Other = Brushing.Get();
+	if (Other && !Coast.IsSet() && !Other->Coast.IsSet()
+		&& FVector::Dist2D(Other->GetActorLocation(), GetActorLocation()) > Stats.BodyRadius + Other->Stats.BodyRadius + Slack)
+	{
+		BrushPast(nullptr);
 	}
 }
 

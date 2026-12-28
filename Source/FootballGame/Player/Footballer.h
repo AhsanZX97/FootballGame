@@ -8,6 +8,7 @@
 #include "Online/PastMoments.h"
 #include "Player/ChargeMeter.h"
 #include "Player/SkillMoves.h"
+#include "Player/Tackling.h"
 #include "Player/TouchSolver.h"
 #include "Footballer.generated.h"
 
@@ -50,7 +51,9 @@ public:
 
 	/** Knocked off balance: slow and unable to act for a moment. */
 	void Stumble() { Stumble(Stats.StumbleTime); }
-	void Stumble(double Seconds);
+
+	/** Momentum is a pace that carries them on meanwhile, whatever they want. */
+	void Stumble(double Seconds, const FVector& Momentum = FVector::ZeroVector);
 
 	/** Sent flying. False if they are encased in ice or have only just got up. */
 	bool KnockDown(const FVector& Launch);
@@ -81,7 +84,7 @@ public:
 	/** What the puppet should look like, Lead seconds after the snapshot. */
 	void Mirror(const FFootballerSnapshot& Snapshot, double Lead);
 
-	/** For the joiner's own player: is knocked over if the host says so. Nothing on this side decides that. */
+	/** For the joiner's own player: is knocked over if the host says so, and gets up from a slide when it says. Nothing on this side decides that. */
 	void TakeBlows(const FFootballerSnapshot& Snapshot);
 
 	/** Moves them a little, stopping at walls. */
@@ -108,9 +111,6 @@ public:
 
 	/** The teammate who has the ball at their feet, if one of them does. */
 	AFootballer* GetMateOnBall() const;
-
-	/** The ball is theirs or a teammate's to play, so that a pass or a call for one makes more sense than a tackle. Never true for somebody on their own. */
-	bool IsOurBall() const;
 
 	/** Asking for the ball. */
 	bool IsCalling() const { return CallLeft > 0.0; }
@@ -179,6 +179,14 @@ private:
 		EKick Kick = EKick::Strike;
 	};
 
+	/** Carried along by a pace that fades away evenly, and how far they have got with it. */
+	struct FCoast
+	{
+		FVector Velocity = FVector::ZeroVector;
+		double Length = 0.0;
+		double Time = 0.0;
+	};
+
 	/** A trick on the ground, and how far they have got with it. */
 	struct FTrick
 	{
@@ -212,6 +220,9 @@ private:
 	void TickPowers(double DeltaTime);
 	void TickStamina(double DeltaTime);
 	void TickMovement(double DeltaTime);
+
+	/** False if nothing is carrying them along. */
+	bool TickCoast(double DeltaTime);
 	void TickJump(double DeltaTime);
 	void TickSkill(double DeltaTime);
 	void TickPass(double DeltaTime);
@@ -239,6 +250,9 @@ private:
 	TOptional<FChargeReading> TickCharge(bool bButton, double DeltaTime, double& Held, const FChargeTuning& Tuning) const;
 
 	bool IsBallInReach() const;
+
+	/** Up against whoever has the ball, with them between it and the slide. */
+	bool IsRunningThrough() const;
 	bool IsBallShielded() const;
 	void PlayBall(const FSwing& Swing);
 	FTouchResult SolveKick(const FSwing& Swing, const FTouchContext& Context) const;
@@ -257,6 +271,15 @@ private:
 	void StartLunge();
 	FVector FindLungePoint(double Speed, double Duration) const;
 	void PlayLungeTouch();
+	void Parry();
+	void Tackle();
+
+	/** How long the slide they are in takes from start to finish. 0 until it has got to the ball or run out. */
+	double GetSlideLength() const;
+
+	/** Lets the two of them through each other until they are apart again. Only one at a time, or nobody for none. */
+	void BrushPast(AFootballer* Other);
+	void StopBrushing();
 
 	UPROPERTY(VisibleAnywhere, Category = "Football")
 	TObjectPtr<UFootballerAvatar> Avatar;
@@ -310,7 +333,11 @@ private:
 	ELunge Lunge = ELunge::None;
 	FVector LungeDirection = FVector::ForwardVector;
 	double LungeTime = 0.0;
+
+	/** Seconds of it before they start to get up, and then until they have. */
+	double LungeActive = 0.0;
 	double LungeRecovery = 0.0;
+	bool bLungeTired = false;
 	bool bLungeTouched = false;
 	bool bLungeWasHeld = false;
 
@@ -318,6 +345,8 @@ private:
 	double CallLeft = 0.0;
 
 	double StumbleLeft = 0.0;
+	TOptional<FCoast> Coast;
+	TWeakObjectPtr<AFootballer> Brushing;
 	bool bDribbling = false;
 
 	/** Taking the pace off a pass. */
@@ -345,6 +374,7 @@ private:
 	EAvatarAction LastMove;
 	double LastMoveFoot = 1.0;
 	FVector LastLaunch = FVector::ZeroVector;
+	FVector LastMomentum = FVector::ZeroVector;
 	double LastStumble = 0.0;
 
 	TOptional<FVector> PassSpot;

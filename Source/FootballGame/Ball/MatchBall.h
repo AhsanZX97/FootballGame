@@ -19,6 +19,7 @@ struct FBallTouch
 	AFootballer* Player = nullptr;
 	ETouchKind Kind = ETouchKind::Body;
 	bool bPerfect = false;
+	bool bScramble = false;
 	FStyleMoves Moves;
 
 	/** Kicks and tackles are deliberate. Dribbling and being hit by the ball are not. */

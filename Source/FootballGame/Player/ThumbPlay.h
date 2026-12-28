@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AI/BallClaim.h"
 #include "AI/FootballBrain.h"
 #include "Core/FootballTypes.h"
 #include "Core/JustFootballSettings.h"
@@ -43,8 +44,11 @@ public:
 	void Reset();
 
 	/** What the buttons would do if pressed now, or are doing already. */
-	EThumbMove GetMain() const { return Main; }
-	EThumbMove GetSecond() const { return Second; }
+	EThumbMove GetMain() const { return Main.Says.Get(EThumbMove::Shoot); }
+	EThumbMove GetSecond() const { return Second.Says.Get(EThumbMove::Trick); }
+
+	/** Whether there is a ball to pass, or to call for. */
+	bool IsToPass() const { return Claim.IsToPass(); }
 
 	/** Which trick the small button would do, while it does tricks. */
 	ESkill GetTrick() const { return NextTrick; }
@@ -58,6 +62,22 @@ public:
 	static bool CanLunge(const FBrainPlayer& Self, const UJustFootballSettings& Settings);
 
 private:
+	/** What a button says, and what it said until a moment ago. */
+	struct FSign
+	{
+		TOptional<EThumbMove> Says;
+		EThumbMove Said = EThumbMove::Shoot;
+		double ChangedAt = -1.0;
+
+		void Say(EThumbMove Move, double At, double Grace);
+
+		/**
+		 * What a thumb coming down on it is after. Just after it changes between attack and defence that is what it said
+		 * before, and it says so again. Only a shot at goal cannot wait.
+		 */
+		EThumbMove Press(double At, double Grace);
+	};
+
 	void ReadMoment(const FBrainView& View, const FVector2D& Stick, const UJustFootballSettings& Settings);
 	void Start(EThumbMove Move, const FBrainView& View, const FVector2D& Stick, const UJustFootballSettings& Settings);
 	void Stop();
@@ -87,8 +107,9 @@ private:
 	/** Bends a run toward something worth running to. */
 	static FVector2D Steer(const FBrainView& View, const FVector2D& Move, const UJustFootballSettings& Settings);
 
-	EThumbMove Main = EThumbMove::Shoot;
-	EThumbMove Second = EThumbMove::Trick;
+	FBallClaim Claim;
+	FSign Main;
+	FSign Second;
 	TOptional<EThumbMove> Doing;
 
 	/** Pressed, and nothing has come of it yet. */

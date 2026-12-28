@@ -61,6 +61,9 @@ public:
 
 	/** Acts out a move at once. None drops whatever is playing. */
 	void Play(EAvatarAction NewAction, double Foot = 1.0);
+
+	/** Hurries or slows what is left of the move, so that it is over this many seconds after it began. */
+	void FinishAt(double Seconds);
 	void Animate(double DeltaTime, const FAvatarMotion& Motion);
 
 	/** Wobbles like jelly, for a sudden change of size. */
@@ -79,6 +82,10 @@ private:
 		const UAnimSequence* Clip = nullptr;
 		double Time = 0.0;
 		double Weight = 0.0;
+
+		/** Seconds since it began, and how fast it plays. */
+		double Age = 0.0;
+		double Rate = 1.0;
 	};
 
 	void Lay(FName Clip, double Time, double Weight, bool bUpperBodyOnly = false);

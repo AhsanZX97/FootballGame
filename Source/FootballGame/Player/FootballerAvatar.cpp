@@ -388,6 +388,17 @@ void UFootballerAvatar::Play(EAvatarAction NewAction, double Foot)
 	Current.Clip = Find(FootballerClips::ForAction(NewAction, Foot));
 }
 
+void UFootballerAvatar::FinishAt(double Seconds)
+{
+	constexpr double SlowestRate = 0.25;
+	constexpr double FastestRate = 3.0;
+
+	if (Current.Clip && Seconds > Current.Age)
+	{
+		Current.Rate = FMath::Clamp((Current.Clip->GetPlayLength() - Current.Time) / (Seconds - Current.Age), SlowestRate, FastestRate);
+	}
+}
+
 void UFootballerAvatar::Animate(double DeltaTime, const FAvatarMotion& Motion)
 {
 	if (!Pose)
@@ -557,7 +568,8 @@ void UFootballerAvatar::AddMoves(double DeltaTime)
 	{
 		return;
 	}
-	Current.Time += DeltaTime;
+	Current.Age += DeltaTime;
+	Current.Time += DeltaTime * Current.Rate;
 	Current.Weight = FMath::Min(1.0, Current.Weight + DeltaTime / FadeIn);
 	Pose->Layers.Add({Current.Clip, FMath::Min(Current.Time, static_cast<double>(Current.Clip->GetPlayLength())), Current.Weight});
 

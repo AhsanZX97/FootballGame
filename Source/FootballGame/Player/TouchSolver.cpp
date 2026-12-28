@@ -252,10 +252,7 @@ FTouchResult TouchSolver::Pass(const FTouchContext& Context, const FReceiver& To
 	return Result;
 }
 
-FTouchResult TouchSolver::Tackle(const FTouchContext& Context, const FTouchTuning& Tuning, const FBallTuning& BallTuning)
+FVector TouchSolver::Roll(const FVector& From, const FVector& To, const FBallTuning& BallTuning)
 {
-	FTouchResult Result;
-	Result.Kind = ETouchKind::Slide;
-	Result.Velocity = AimDirection(Context) * RollingSpeed(Tuning.TackleDistance, 0.0, BallTuning);
-	return Result;
+	return (To - From).GetSafeNormal2D() * RollingSpeed(FVector::Dist2D(From, To), 0.0, BallTuning);
 }

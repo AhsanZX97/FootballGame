@@ -499,9 +499,14 @@ FFootballerIntent AFootballPlayerController::ReadKeys()
 	Intent.bStrikeHeld = IsHeld(Input->Strike);
 	Intent.bJumpHeld = IsHeld(Input->Jump);
 	const bool bRightHeld = IsHeld(Input->Lunge);
+	const bool bCanPass = Footballer->CanPass() && MatchBall.IsValid();
+	if (bCanPass)
+	{
+		Claim.Read(Football::See(*Footballer, *MatchBall), UJustFootballSettings::Get());
+	}
 	if (bRightHeld && !bRightWasHeld)
 	{
-		bRightPasses = Footballer->IsOurBall();
+		bRightPasses = bCanPass && Claim.IsToPass();
 	}
 	bRightWasHeld = bRightHeld;
 	Intent.bPassHeld = bRightHeld && bRightPasses;

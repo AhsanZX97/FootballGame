@@ -13,6 +13,9 @@ struct FBrainPlayer
 	bool bAirborne = false;
 	bool bBusy = false;
 
+	/** Running with the ball at their feet. */
+	bool bDribbling = false;
+
 	/** Runs the opposite way to the one they want. */
 	bool bDizzy = false;
 
@@ -64,11 +67,17 @@ struct FBrainView
 	/** Where to knock a ball that has just been won: forward to run on to, and out to the side the rival is not on. */
 	FVector FindClearance() const;
 
+	/** A slide at the ball from here would have to go through a rival, and leave it for either of them. */
+	bool IsShielded() const;
+
 	/** Rival first, then the others. */
 	TArray<const FBrainPlayer*, TInlineAllocator<4>> GetRivals() const;
 
 	/** The teammate who has the ball at their feet, or is as good as on it. Null if nobody is. */
 	const FBrainPlayer* GetMateOnBall() const;
+
+	/** It is at their feet, and nobody else's. Never in a drill, which is about being without it. */
+	bool HasBall() const;
 
 	/** How far the nearest rival is from a spot on the pitch, and from the straight line between two. */
 	double RoomAt(const FVector& Spot) const;

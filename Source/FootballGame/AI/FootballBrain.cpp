@@ -1,18 +1,12 @@
 #include "AI/FootballBrain.h"
+#include "AI/BallClaim.h"
+#include "Player/Tackling.h"
 #include "Player/TouchSolver.h"
 
 namespace
 {
-	/** Ball height the AI is happy to play at. */
-	constexpr double PlayableHeight = 130.0;
 	constexpr double TouchRange = 125.0;
 	constexpr double TapHold = 0.05;
-
-	struct FIntercept
-	{
-		FVector Point = FVector::ZeroVector;
-		double Time = 0.0;
-	};
 
 	double TouchRangeOf(const FBrainPlayer& Player)
 	{
@@ -29,42 +23,6 @@ namespace
 		return FVector2D(To - From).GetSafeNormal();
 	}
 
-	/** The first moment that each player, running flat out, could meet the ball at a playable height. */
-	TArray<FIntercept, TInlineAllocator<8>> FindIntercepts(TConstArrayView<const FBrainPlayer*> Players, const FBrainView& View, const FFootballerTuning& Tuning)
-	{
-		constexpr double Slice = 0.1;
-		constexpr double Horizon = 2.5;
-
-		TArray<FIntercept, TInlineAllocator<8>> Found;
-		Found.Init({FVector::ZeroVector, -1.0}, Players.Num());
-		int32 Left = Players.Num();
-		FBallState Ball = View.Ball;
-		for (double Time = 0.0; Time < Horizon && Left > 0; Time += Slice)
-		{
-			for (int32 Index = 0; Index < Players.Num() && Ball.Position.Z < PlayableHeight; ++Index)
-			{
-				const double Distance = FMath::Max(0.0, FVector::Dist2D(Players[Index]->Feet, Ball.Position) - Tuning.DribbleDistance);
-				if (Found[Index].Time < 0.0 && Distance <= Tuning.SprintSpeed * Players[Index]->Speed * Time + 1.0)
-				{
-					Found[Index] = {Ball.Position, Time};
-					--Left;
-				}
-			}
-			if (Left > 0)
-			{
-				BallPhysics::Advance(Ball, Slice, View.BallTuning, View.Arena);
-			}
-		}
-		for (FIntercept& Never : Found)
-		{
-			if (Never.Time < 0.0)
-			{
-				Never = {Ball.Position, Horizon};
-			}
-		}
-		return Found;
-	}
-
 	/** How soon a teammate is on a ball. They are taken to be leaving it if they are not on their way. */
 	double Eagerness(const FBrainPlayer& Player, const FIntercept& Meet, const FFootballerTuning& Tuning)
 	{
@@ -76,6 +34,22 @@ namespace
 		const FVector Way = Meet.Point - Player.Feet;
 		const bool bLeavingIt = Way.Size2D() > OnIt && FVector::DotProduct(Player.Velocity, Way.GetSafeNormal2D()) < Coming;
 		return Meet.Time + 0.1 * Way.Size2D() / Tuning.SprintSpeed + (bLeavingIt ? Reluctance : 0.0);
+	}
+
+	/** Whether a slide would get to the ball. From behind, it is on its way out of reach. */
+	bool CanSlideTo(const FBrainView& View, bool bGoalSide, const FFootballerTuning& Tuning)
+	{
+		constexpr double Range = 300.0;
+		constexpr double Low = 60.0;
+
+		/** The share of a slide's top speed that it keeps up, and of its reach that is left for a ball on the ground. */
+		constexpr double Steady = 0.8;
+		constexpr double Spread = 0.85;
+
+		const FVector Way = View.Ball.Position - View.Self.Feet;
+		const double Escaping = FVector::DotProduct(View.Ball.Velocity, Way.GetSafeNormal2D());
+		const double Closing = (Tuning.SlideSpeed * Steady - Escaping) * Tuning.SlideTime;
+		return Way.Size2D() < Range && View.Ball.Position.Z < Low && (bGoalSide || Way.Size2D() < Closing + Tuning.SlideReach * Spread);
 	}
 
 	/** Shortest distance from Point to the straight line between Start and End, on the ground. */
@@ -93,6 +67,23 @@ FVector FBrainView::FindClearance() const
 
 	const double Side = Rival.Feet.Y > Ball.Position.Y ? -1.0 : 1.0;
 	return Ball.Position + FVector(Football::AttackSign(Team) * Forward, Side * Sideways, 0.0);
+}
+
+bool FBrainView::IsShielded() const
+{
+	const FFootballerTuning& Tuning = UJustFootballSettings::Get().Footballer;
+
+	// As it will be by the time they get there.
+	const double Slide = FMath::Max(0.0, FVector::Dist2D(Self.Feet, Ball.Position) - Tuning.SlideReach) / Tuning.SlideSpeed;
+	const FVector BallThen = Ball.Position + Ball.Velocity * Slide;
+	for (const FBrainPlayer* Each : GetRivals())
+	{
+		if (Tackling::IsInTheWay(Each->Feet + Each->Velocity * Slide, Tuning.BodyRadius * Each->Size, Self.Feet, BallThen))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 TArray<const FBrainPlayer*, TInlineAllocator<4>> FBrainView::GetRivals() const
@@ -123,6 +114,15 @@ const FBrainPlayer* FBrainView::GetMateOnBall() const
 		}
 	}
 	return nullptr;
+}
+
+bool FBrainView::HasBall() const
+{
+	constexpr double Near = 160.0;
+	constexpr double Low = 60.0;
+
+	return Drill == EDrill::None && Possession != Football::Opponent(Team) && !GetMateOnBall()
+		&& FVector::Dist2D(Self.Feet, Ball.Position) < Near * Self.Size && Ball.Position.Z < Low + BallTuning.Radius;
 }
 
 double FBrainView::RoomAt(const FVector& Spot) const
@@ -176,7 +176,7 @@ FFootballerIntent FFootballBrain::Think(const FBrainView& View, const UJustFootb
 	{
 		Everybody.Add(&Mate);
 	}
-	const TArray<FIntercept, TInlineAllocator<8>> Meets = FindIntercepts(Everybody, View, Settings.Footballer);
+	const FIntercepts Meets = BallRace::Run(Everybody, View, Settings.Footballer);
 	const FIntercept& Mine = Meets[0];
 	double TheirTime = Meets[1].Time;
 	for (int32 Index = 2; Index < FirstMate; ++Index)
@@ -502,7 +502,7 @@ FFootballerIntent FFootballBrain::Attack(const FBrainView& View, const FVector& 
 	FFootballerIntent Intent;
 	Intent.AimPoint = Goal;
 
-	if (BallDistance > TouchRangeOf(View.Self) || Ball.Z > PlayableHeight)
+	if (BallDistance > TouchRangeOf(View.Self) || Ball.Z > BallRace::PlayableHeight)
 	{
 		Intent.Move = DirectionTo(View.Self.Feet, MeetPoint);
 		if (FVector::Dist2D(View.Self.Feet, MeetPoint) < 30.0)
@@ -512,7 +512,7 @@ FFootballerIntent FFootballBrain::Attack(const FBrainView& View, const FVector& 
 		Intent.bSprint = BallDistance > 300.0 && View.Self.Stamina > 25.0;
 
 		// Start loading a volley while a lifted ball drops into range.
-		const bool bDropping = Ball.Z > PlayableHeight && View.Ball.Velocity.Z < 0.0 && BallDistance < 220.0;
+		const bool bDropping = Ball.Z > BallRace::PlayableHeight && View.Ball.Velocity.Z < 0.0 && BallDistance < 220.0;
 		if (Play == EPlay::None && !View.Self.bBusy && bDropping && FVector::Dist2D(Ball, Goal) < View.Skill.ShootingRange)
 		{
 			const double DropTime = FMath::Max(0.15, (Ball.Z - 90.0) / FMath::Max(100.0, -View.Ball.Velocity.Z));
@@ -622,11 +622,11 @@ FFootballerIntent FFootballBrain::Defend(const FBrainView& View, const UJustFoot
 	{
 		StartPlay(EPlay::Lunge, View.Skill.bClearsWide ? View.FindClearance() : -Home, TapHold, View.Now);
 	}
-	else if (BallDistance < TouchRangeOf(View.Self) && Ball.Z < PlayableHeight)
+	else if (BallDistance < TouchRangeOf(View.Self) && Ball.Z < BallRace::PlayableHeight)
 	{
 		StartPlay(EPlay::Poke, View.Skill.bClearsWide ? View.FindClearance() : -Home, TapHold, View.Now);
 	}
-	else if (bGoalSide && BallDistance < 300.0 && Ball.Z < 60.0 && View.Self.Stamina > 45.0
+	else if (CanSlideTo(View, bGoalSide, Settings.Footballer) && View.Self.Stamina > 45.0 && !View.IsShielded()
 		&& Random.FRand() < View.Skill.Aggression * 0.35)
 	{
 		StartPlay(EPlay::Lunge, -Home, TapHold, View.Now);

@@ -24,6 +24,9 @@ struct FFootballerSnapshot
 
 	/** AFootballer's ELunge. */
 	UPROPERTY() uint8 Lunge = 0;
+
+	/** How long the slide they are in takes from start to finish. 0 until that is known. */
+	UPROPERTY() float SlideLength = 0.f;
 	UPROPERTY() bool bAirborne = false;
 	UPROPERTY() bool bStumbling = false;
 	UPROPERTY() bool bDribbling = false;
@@ -37,9 +40,10 @@ struct FFootballerSnapshot
 	UPROPERTY() uint8 Moves = 0;
 	UPROPERTY() bool bRightFoot = true;
 
-	/** The last time something put them off balance. Launch is zero unless it also sent them flying. */
+	/** The last time something put them off balance. Launch is zero unless it also sent them flying, and Momentum unless it carried them on. */
 	UPROPERTY() uint8 Blows = 0;
 	UPROPERTY() FVector_NetQuantize Launch;
+	UPROPERTY() FVector_NetQuantize Momentum;
 	UPROPERTY() float StumbleTime = 0.f;
 };
 

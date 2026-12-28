@@ -283,48 +283,6 @@ void FTouchSolverSpec::Define()
 			TestEqual("distance", FVector::Dist2D(State.Position, Context.Ball.Position), static_cast<double>(Tuning.FlickMaxDistance), 20.0);
 		});
 	});
-
-	Describe("Tackle", [this]()
-	{
-		const auto EndsUp = [this](const FTouchContext& Context, const FBallTuning& BallTuning)
-		{
-			FBallState State = Context.Ball;
-			State.Velocity = TouchSolver::Tackle(Context, Tuning, BallTuning).Velocity;
-			BallPhysics::Advance(State, 10.0, BallTuning, FArenaTuning());
-			return State.Position;
-		};
-
-		It("knocks the ball a short way toward the cursor, however far away that is", [this, EndsUp]()
-		{
-			FTouchContext Context = GroundShot();
-			Context.AimPoint = Context.Ball.Position + FVector(900, 900, 0);
-			TestTrue("a tackle", TouchSolver::Tackle(Context, Tuning, Ball).Kind == ETouchKind::Slide);
-			const FVector Moved = EndsUp(Context, Ball) - Context.Ball.Position;
-			TestEqual("so far", Moved.Size2D(), static_cast<double>(Tuning.TackleDistance), 15.0);
-			TestTrue("that way", FVector::DotProduct(Moved.GetSafeNormal2D(), FVector(1, 1, 0).GetSafeNormal()) > 0.99);
-		});
-
-		It("does not roll into the goal from anywhere but right in front of it", [this, EndsUp]()
-		{
-			FPowerUps PowerUps(1);
-			PowerUps.Give(EPowerUp::BeachBall, 0, FPowerUpTuning());
-			for (const FBallTuning& BallTuning : {Ball, PowerUps.PowersOfBall(FPowerUpTuning()).Apply(Ball)})
-			{
-				FTouchContext Context = GroundShot();
-				Context.Ball.Position = FVector(900, 0, BallTuning.Radius);
-				Context.Ball.Velocity = FVector(-900, 0, 0);
-				TestTrue("stops short", EndsUp(Context, BallTuning).X < 1500.0);
-			}
-		});
-
-		It("goes the way the player is facing when the cursor is on top of the ball", [this]()
-		{
-			FTouchContext Context = GroundShot();
-			Context.AimPoint = Context.Ball.Position;
-			const FVector Velocity = TouchSolver::Tackle(Context, Tuning, Ball).Velocity;
-			TestTrue("forward", !Velocity.ContainsNaN() && Velocity.X > 100.0);
-		});
-	});
 }
 
 #endif

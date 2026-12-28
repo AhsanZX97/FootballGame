@@ -44,6 +44,9 @@ struct FTouchResult
 
 	/** The ball leaves in flames. */
 	bool bOnFire = false;
+
+	/** A tackle that left the ball for either of them. */
+	bool bScramble = false;
 	FStyleMoves Moves;
 };
 
@@ -71,6 +74,6 @@ namespace TouchSolver
 	/** Whether a rival is standing where they could cut out a pass along the ground from one place to another. */
 	FOOTBALLGAME_API bool IsLaneOpen(const FVector& From, const FVector& To, TConstArrayView<FVector> Rivals, const FTouchTuning& Tuning);
 
-	/** Knocks the ball loose toward the cursor. It only rolls a short way, so it still has to be collected. */
-	FOOTBALLGAME_API FTouchResult Tackle(const FTouchContext& Context, const FTouchTuning& Tuning, const FBallTuning& BallTuning);
+	/** The velocity that has a ball roll to somewhere and stop there. */
+	FOOTBALLGAME_API FVector Roll(const FVector& From, const FVector& To, const FBallTuning& BallTuning);
 }

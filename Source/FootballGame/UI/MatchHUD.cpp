@@ -751,7 +751,7 @@ void SMatchHUD::PaintThumbs(const FScene& Scene) const
 	{
 		// Also there without the ball at their feet, for passing first time, but then it is not the thing to do.
 		const bool bCall = Scene.Me.GetMateOnBall() != nullptr;
-		DrawButton(EThumbButton::Pass, bCall ? FThumbFace{LOCTEXT("TouchCall", "CALL"), HudLook::Gold} : FThumbFace{LOCTEXT("TouchPass", "PASS"), HudLook::Green}, 0.0, Scene.Me.IsOurBall());
+		DrawButton(EThumbButton::Pass, bCall ? FThumbFace{LOCTEXT("TouchCall", "CALL"), HudLook::Gold} : FThumbFace{LOCTEXT("TouchPass", "PASS"), HudLook::Green}, 0.0, Play.IsToPass());
 	}
 	DrawButton(EThumbButton::Help, {LOCTEXT("TouchHelp", "?"), HudLook::PaintOf(EFootballTeam::Home)}, 0.0, true);
 	DrawButton(EThumbButton::Pause, {FText::GetEmpty(), HudLook::PaintOf(EFootballTeam::Home)}, 0.0, true);

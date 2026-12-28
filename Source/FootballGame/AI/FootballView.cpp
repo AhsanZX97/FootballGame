@@ -13,6 +13,7 @@ namespace
 		Seen.Velocity = Player.GetVelocity();
 		Seen.bAirborne = Player.IsAirborne();
 		Seen.bBusy = Player.IsBusy();
+		Seen.bDribbling = Player.IsDribbling();
 		Seen.bDizzy = Player.GetPowers().bDizzy;
 		Seen.bWindingUp = Player.GetStrikeCharge().IsSet();
 		Seen.Stamina = Player.GetStamina();

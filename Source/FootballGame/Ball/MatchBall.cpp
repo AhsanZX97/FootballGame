@@ -203,6 +203,7 @@ void AMatchBall::Strike(AFootballer* Player, const FTouchResult& Touch)
 	Event.Player = Player;
 	Event.Kind = Touch.Kind;
 	Event.bPerfect = Touch.bPerfect;
+	Event.bScramble = Touch.bScramble;
 	Event.Moves = Touch.Moves;
 	Event.bDeliberate = true;
 	if (LastToucher == Player && bWallSinceKick && TimeSinceKick < WallPassWindow)

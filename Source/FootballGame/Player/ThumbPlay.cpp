@@ -32,15 +32,6 @@ namespace
 		return View.Possession == Football::Opponent(View.Team);
 	}
 
-	/** At the feet, and nobody else's. Never in a drill, which is about being without it. */
-	bool HasBall(const FBrainView& View)
-	{
-		constexpr double Near = 160.0;
-		constexpr double Low = 60.0;
-
-		return View.Drill == EDrill::None && !IsTheirs(View) && !View.GetMateOnBall() && GapToBall(View) < Near * View.Self.Size && View.Ball.Position.Z < Low + View.BallTuning.Radius;
-	}
-
 	bool IsInReach(const FBrainView& View, const UJustFootballSettings& Settings)
 	{
 		return GapToBall(View) < Settings.Footballer.StrikeReach * View.Self.Size
@@ -51,9 +42,28 @@ namespace
 	bool IsShotComing(const FBrainView& View)
 	{
 		constexpr double ShotSpeed = 900.0;
+		constexpr double Slice = 1.0 / 60.0;
+		constexpr double Horizon = 1.5;
+
+		/** Near enough to the line to say, and near enough to the posts to worry about. */
+		constexpr double AtTheLine = 60.0;
+		constexpr double Close = 50.0;
 
 		const double Attack = Football::AttackSign(View.Team);
-		return IsTheirs(View) && View.Ball.Velocity.X * Attack < -ShotSpeed && (View.Ball.Position.X - View.Self.Feet.X) * Attack > 0.0;
+		if (!IsTheirs(View) || View.Ball.Velocity.X * Attack > -ShotSpeed || (View.Ball.Position.X - View.Self.Feet.X) * Attack <= 0.0)
+		{
+			return false;
+		}
+		FBallState Ball = View.Ball;
+		for (double Time = 0.0; Time < Horizon; Time += Slice)
+		{
+			if (Ball.Position.X * Attack < AtTheLine - View.Arena.HalfLength)
+			{
+				return FMath::Abs(Ball.Position.Y) < View.Arena.GoalHalfWidth + Close && Ball.Position.Z < View.Arena.GoalHeight + Close;
+			}
+			BallPhysics::Advance(Ball, Slice, View.BallTuning, View.Arena);
+		}
+		return false;
 	}
 
 	/** The rival is swinging back within range of the goal, too far away to be tackled. */
@@ -64,6 +74,28 @@ namespace
 
 		return IsTheirs(View) && View.Rival.bWindingUp && GapToBall(View) > Tackleable * View.Self.Size
 			&& FVector::Dist2D(View.Ball.Position, OwnGoal(View, Settings)) < Range;
+	}
+
+	/** The way to a ball they are about to trap. One that is coming at them is too fast for that if they run at it, so they only get in its way. */
+	FVector2D WayToMeet(const FBrainView& View)
+	{
+		constexpr double Coming = 300.0;
+		constexpr double Near = 60.0;
+
+		const FVector2D Gap(View.Ball.Position - View.Self.Feet);
+		const FVector2D Pace(View.Ball.Velocity);
+		if (FVector2D::DotProduct(Gap.GetSafeNormal(), Pace) > -Coming)
+		{
+			return Gap.GetSafeNormal();
+		}
+		const FVector2D Course = Pace.GetSafeNormal();
+		const FVector2D Across = Gap - Course * FVector2D::DotProduct(Gap, Course);
+		return Across / FMath::Max(Near, Across.Size());
+	}
+
+	bool IsAttack(EThumbMove Move)
+	{
+		return Move == EThumbMove::Shoot || Move == EThumbMove::Smash || Move == EThumbMove::Trick;
 	}
 
 	/** How far somebody can run in this long, if they have to charge a strike on the way. */
@@ -87,6 +119,31 @@ namespace
 		}
 		return (Way + FVector2D(-Way.Y, Way.X) * (Across > 0.0 ? -1.0 : 1.0)).GetSafeNormal();
 	}
+}
+
+void FThumbPlay::FSign::Say(EThumbMove Move, double At, double Grace)
+{
+	if (!Says.IsSet() || *Says == Move)
+	{
+		Says = Move;
+		return;
+	}
+	if (At - ChangedAt >= Grace)
+	{
+		Said = *Says;
+	}
+	Says = Move;
+	ChangedAt = At;
+}
+
+EThumbMove FThumbPlay::FSign::Press(double At, double Grace)
+{
+	const bool bUrgent = Says == EThumbMove::Save || Said == EThumbMove::Save;
+	if (At - ChangedAt < Grace && !bUrgent && IsAttack(Said) != IsAttack(*Says))
+	{
+		Says = Said;
+	}
+	return *Says;
 }
 
 void FThumbPlay::Reset()
@@ -121,16 +178,17 @@ FFootballerIntent FThumbPlay::Think(const FBrainView& View, const FThumbReading&
 	if (!View.Self.bBusy)
 	{
 		// The other button pulls out of a shot, as long as there is a ball to trick somebody with.
-		const bool bCanFake = Doing == EThumbMove::Shoot && Second == EThumbMove::Trick;
+		const bool bCanFake = Doing == EThumbMove::Shoot && GetSecond() == EThumbMove::Trick;
+		const double Grace = Settings.Touchscreen.Grace;
 		if (bMainWaiting)
 		{
 			bMainWaiting = false;
-			Start(Main, View, Move, Settings);
+			Start(Main.Press(View.Now, Grace), View, Move, Settings);
 		}
 		else if (bSecondWaiting && (!Doing.IsSet() || bCanFake))
 		{
 			bSecondWaiting = false;
-			Start(Second, View, Move, Settings);
+			Start(bCanFake ? EThumbMove::Trick : Second.Press(View.Now, Grace), View, Move, Settings);
 		}
 	}
 	Aim(View, Thumbs, Settings);
@@ -180,31 +238,34 @@ FFootballerIntent FThumbPlay::Think(const FBrainView& View, const FThumbReading&
 
 void FThumbPlay::ReadMoment(const FBrainView& View, const FVector2D& Stick, const UJustFootballSettings& Settings)
 {
+	const double Grace = Settings.Touchscreen.Grace;
+	const auto PickMain = [this, &View, &Settings]()
+	{
+		if (View.Drill == EDrill::Tackle)
+		{
+			return EThumbMove::Tackle;
+		}
+		if (IsShotComing(View) || (!Claim.IsOurs() && IsShotBrewing(View, Settings)))
+		{
+			return EThumbMove::Save;
+		}
+		if (FindSmash(View, Settings).IsSet())
+		{
+			return EThumbMove::Smash;
+		}
+		// With the ball at a teammate's feet, there is only a shot to get ready for.
+		return Claim.IsOurs() ? EThumbMove::Shoot : EThumbMove::Tackle;
+	};
+
+	Claim.Read(View, Settings);
 	const bool bSecondBusy = Doing == EThumbMove::Trick || Doing == EThumbMove::Jump;
 	if (!Doing.IsSet() || bSecondBusy)
 	{
-		// With the ball at a teammate's feet, there is only a shot to get ready for.
-		const bool bRivalNearer = !View.GetMateOnBall() && View.RoomAt(View.Ball.Position) < GapToBall(View);
-		if (View.Drill == EDrill::Tackle)
-		{
-			Main = EThumbMove::Tackle;
-		}
-		else if (IsShotComing(View) || IsShotBrewing(View, Settings))
-		{
-			Main = EThumbMove::Save;
-		}
-		else if (FindSmash(View, Settings).IsSet())
-		{
-			Main = EThumbMove::Smash;
-		}
-		else
-		{
-			Main = bRivalNearer && !HasBall(View) ? EThumbMove::Tackle : EThumbMove::Shoot;
-		}
+		Main.Say(PickMain(), View.Now, Grace);
 	}
 	if (!bSecondBusy)
 	{
-		Second = HasBall(View) ? EThumbMove::Trick : EThumbMove::Jump;
+		Second.Say(Claim.IsMine() ? EThumbMove::Trick : EThumbMove::Jump, View.Now, Grace);
 		NextTrick = PickTrick(View, Stick, Settings);
 	}
 }
@@ -385,18 +446,21 @@ void FThumbPlay::Tackle(const FBrainView& View, bool bHeld, const UJustFootballS
 		HeldAt = View.Now;
 	}
 	const bool bCanLunge = CanLunge(View.Self, Settings);
-	if (HasBall(View) || View.Now - HeldAt > Patience)
+	if (View.HasBall() || View.Now - HeldAt > Patience)
 	{
 		Stop();
 		return;
 	}
-	if (bCanLunge && !View.Ball.bIced && GapToBall(View) < Range * View.Self.Size)
+
+	// A thumb that stays down waits for a way in that does not go through anybody.
+	const bool bWait = bHeld && View.IsShielded();
+	if (bCanLunge && !View.Ball.bIced && !bWait && GapToBall(View) < Range * View.Self.Size)
 	{
 		Intent.bLungeHeld = true;
 		Stop();
 		return;
 	}
-	Intent.Move = FVector2D(View.Ball.Position + View.Ball.Velocity * LookAhead - View.Self.Feet).GetSafeNormal();
+	Intent.Move = Around(View, FVector2D(View.Ball.Position + View.Ball.Velocity * LookAhead - View.Self.Feet).GetSafeNormal());
 	Intent.bSprint = true;
 }
 
@@ -500,10 +564,27 @@ void FThumbPlay::Trick(const FBrainView& View, bool bHeld, const UJustFootballSe
 	/** Longer than any of the tricks, so that the ball is lifted out of the end of one. */
 	constexpr double HoldToLift = 0.65;
 
-	if (!bAsked)
+	/** How long to keep one ready for a ball that is still on its way. */
+	constexpr double Patience = 0.9;
+
+	if (!bAsked && !View.Self.bDribbling)
 	{
-		// At once, as they are nearly always after the trick itself.
+		if (!Claim.IsMine() || View.Now - HeldAt > Patience)
+		{
+			Stop();
+			return;
+		}
+		if (!Intent.Move.IsNearlyZero())
+		{
+			TrickWay = Intent.Move.GetSafeNormal();
+		}
+		Intent.Move = WayToMeet(View);
+	}
+	else if (!bAsked)
+	{
+		// As soon as they have it, as they are nearly always after the trick itself.
 		bAsked = true;
+		HeldAt = View.Now;
 		Intent.Skill = Tricking;
 		Intent.Move = TrickWay;
 	}
@@ -512,7 +593,7 @@ void FThumbPlay::Trick(const FBrainView& View, bool bHeld, const UJustFootballSe
 		// It leaves as its button is let go.
 		LetFly(View, TrickAim);
 	}
-	else if (!bHeld || Tricking == ESkill::FakeShot || !HasBall(View))
+	else if (!bHeld || Tricking == ESkill::FakeShot || !View.HasBall())
 	{
 		Stop();
 	}
@@ -636,7 +717,7 @@ FVector2D FThumbPlay::Steer(const FBrainView& View, const FVector2D& Move, const
 	{
 		Bent = Bend(*View.PowerUp, PowerUpRange);
 	}
-	if (!Bent.IsSet() && !HasBall(View) && !View.GetMateOnBall() && View.Ball.Position.Z < HighBall)
+	if (!Bent.IsSet() && !View.HasBall() && !View.GetMateOnBall() && View.Ball.Position.Z < HighBall)
 	{
 		const double Time = FMath::Min(LookAhead, GapToBall(View) / SprintPace);
 		Bent = Bend(View.Ball.Position + View.Ball.Velocity * Time, BallRange);
