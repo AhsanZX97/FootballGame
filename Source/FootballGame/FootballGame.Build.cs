@@ -23,7 +23,13 @@ public class FootballGame : ModuleRules
 			"OnlineSubsystem"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "AudioMixer", "CoreOnline", "EOSSDK", "EOSShared", "FootballLoading", "MoviePlayer", "NetCore", "OnlineServicesInterface", "OnlineSubsystemUtils", "RenderCore", "Slate", "SlateCore", "Sockets" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "ApplicationCore", "AudioMixer", "CoreOnline", "EOSSDK", "EOSShared", "FootballLoading", "HTTP", "MoviePlayer", "NetCore", "OnlineServicesInterface", "OnlineSubsystemUtils", "RenderCore", "Slate", "SlateCore", "Sockets" });
+
+		if (Target.Platform == UnrealTargetPlatform.Android)
+		{
+			// Asks whether the game may send notifications.
+			PrivateDependencyModuleNames.Add("AndroidPermission");
+		}
 
 		// Finds lobbies on the local network.
 		DynamicallyLoadedModuleNames.Add("OnlineSubsystemNull");

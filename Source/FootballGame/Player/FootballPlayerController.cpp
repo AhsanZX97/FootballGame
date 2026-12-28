@@ -2,6 +2,7 @@
 #include "AI/FootballView.h"
 #include "Audio/GameAudio.h"
 #include "Ball/MatchBall.h"
+#include "Community/Feedback.h"
 #include "Core/JustFootballSettings.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -187,6 +188,15 @@ void AFootballPlayerController::OpenFullTime()
 		const AMatchState* Now = AMatchState::In(this);
 		return Now && Now->IsOnline() && (bMyself ? Now->GetMyself() : Now->GetOther()).bAgain;
 	};
+
+	// Not while somebody at the other end is waiting for a rematch.
+	UFeedbackSave* Save = UFeedbackSave::Load();
+	const bool bAskFeedback = !Match.IsOnline() && !Match.GetTutorial() && Save->Ask.IsDue(FDateTime::Now(), UJustFootballSettings::Get().Feedback);
+	if (bAskFeedback)
+	{
+		Save->Ask.NoteAsked(FDateTime::Now());
+		Save->Store();
+	}
 	SAssignNew(FullTime, SFullTime)
 		.Thumbs(bTouchscreen)
 		.Online(Match.IsOnline())
@@ -197,6 +207,8 @@ void AFootballPlayerController::OpenFullTime()
 		.OnRematch_UObject(this, &AFootballPlayerController::OnRematch)
 		.OnLobby(ToLobby)
 		.OnLeave_UObject(this, &AFootballPlayerController::GoToMainMenu)
+		.AskFeedback(bAskFeedback)
+		.OnFeedback_Static(&Feedback::Send)
 		.OnPause_UObject(this, &AFootballPlayerController::OpenPauseMenu);
 	Viewport->AddViewportWidgetContent(FullTime.ToSharedRef(), BehindPauseMenu);
 	HandControlsTo(FullTime);

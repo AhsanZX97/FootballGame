@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ball beside a reminder to play. Android only goes by how see-through it is, so it cannot be the app's own icon. Unreal looks for it by this name. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+	android:width="24dp"
+	android:height="24dp"
+	android:viewportWidth="24"
+	android:viewportHeight="24">
+	<path
+		android:fillColor="#FFFFFFFF"
+		android:fillType="evenOdd"
+		android:pathData="M12,1.5a10.5,10.5 0,1 0,0 21.0a10.5,10.5 0,1 0,0 -21.0z M12.00,8.10 L15.71,10.79 L14.29,15.16 L9.71,15.16 L8.29,10.79z M11.45,7.75 L11.45,4.80 L9.00,3.70 L9.00,2.45 L15.00,2.45 L15.00,3.70 L12.55,4.80 L12.55,7.75z M15.87,10.16 L18.68,9.25 L18.97,6.58 L20.16,6.20 L22.01,11.90 L20.82,12.29 L19.02,10.30 L16.21,11.21z M14.94,15.12 L16.68,17.50 L19.31,16.95 L20.04,17.96 L15.19,21.49 L14.45,20.48 L15.79,18.15 L14.05,15.76z M9.95,15.76 L8.21,18.15 L9.55,20.48 L8.81,21.49 L3.96,17.96 L4.69,16.95 L7.32,17.50 L9.06,15.12z M7.79,11.21 L4.98,10.30 L3.18,12.29 L1.99,11.90 L3.84,6.20 L5.03,6.58 L5.32,9.25 L8.13,10.16z"/>
+</vector>

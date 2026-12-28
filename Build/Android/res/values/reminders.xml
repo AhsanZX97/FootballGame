@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the phone's settings call the game's notifications. Unreal looks for it by this name. -->
+<resources>
+	<string name="UEPushChannel">Daily reminder</string>
+</resources>

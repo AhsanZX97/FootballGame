@@ -7,6 +7,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SLeafWidget.h"
 
+struct FLockerSizes;
+
 DECLARE_DELEGATE_OneParam(FOnDialMoved, float);
 DECLARE_DELEGATE_TwoParams(FOnColourPicked, FColor, bool /*bFinished*/);
 
@@ -25,6 +27,9 @@ namespace LockerLook
 
 	/** A big rounded panel with the sticker's white edge and navy outline. */
 	TSharedRef<SWidget> Panel(const FLinearColor& Fill, const FMargin& Padding, const TSharedRef<SWidget>& Content);
+
+	/** Something that is on or off. It has to be put in a box of FLockerSizes::Toggle. */
+	TSharedRef<SWidget> Switch(const FLockerSizes& Sizes, const TAttribute<bool>& bOn, const FSimpleDelegate& OnFlipped);
 }
 
 /** How big everything in the locker is, in 1080p pixels. On a phone about 150 of those make a centimetre. */

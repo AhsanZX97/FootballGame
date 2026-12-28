@@ -1,8 +1,11 @@
 #include "Audio/GameAudio.h"
 #include "Audio/MenuSound.h"
 #include "Ball/MatchBall.h"
+#include "Community/Feedback.h"
+#include "Community/Reminders.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Core/JustFootballSettings.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Match/FootballMatch.h"
@@ -20,6 +23,7 @@
 #include "UI/MainMenu.h"
 #include "UI/MainMenuMode.h"
 #include "UI/MainMenuStage.h"
+#include "UI/MoodFace.h"
 #include "UI/PauseMenu.h"
 #include "UnrealClient.h"
 #include "Widgets/SViewport.h"
@@ -123,13 +127,34 @@ BEGIN_DEFINE_SPEC(FMainMenuSpec, "JustFootball.MainMenu",
 	int32 Privacies = 0;
 	int32 Tutorials = 0;
 	FVolumes Volumes;
+	bool bReminders = false;
+	TArray<TPair<EMood, FString>> Sent;
 	TSharedPtr<SMainMenu> Menu;
 
-	void PressEnterOn(EMainMenuButton Button)
+	void PressEnterOn(SWidget& Button)
 	{
 		const FKeyEvent Enter(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
-		Menu->GetButton(Button)->OnKeyDown(FGeometry(), Enter);
-		Menu->GetButton(Button)->OnKeyUp(FGeometry(), Enter);
+		Button.OnKeyDown(FGeometry(), Enter);
+		Button.OnKeyUp(FGeometry(), Enter);
+	}
+	void PressEnterOn(EMainMenuButton Button) { PressEnterOn(*Menu->GetButton(Button)); }
+	void PressEnterOn(ESettingsButton Button) { PressEnterOn(*Menu->GetSettings()->GetButton(Button)); }
+	void PressEnterOn(EFeedbackButton Button) { PressEnterOn(*Menu->GetFeedback()->GetButton(Button)); }
+
+	/** How big everything there is to press comes out on a phone, after checking that it is all on the screen. */
+	TArray<FVector2D> MeasureOnPhone()
+	{
+		TArray<FVector2D> Sizes;
+		for (const FArrangedWidget& Shown : ScreenLayout::Arrange(Menu.ToSharedRef(), FVector2D(2400.0, 1080.0)))
+		{
+			if (ScreenLayout::IsForPressing(*Shown.Widget))
+			{
+				const FSlateRect Bounds = Shown.Geometry.GetLayoutBoundingRect();
+				TestTrue("on the screen", Bounds.Top >= 0.f && Bounds.Bottom <= 1080.f);
+				Sizes.Add(FVector2D(Bounds.GetSize()));
+			}
+		}
+		return Sizes;
 	}
 END_DEFINE_SPEC(FMainMenuSpec)
 
@@ -145,7 +170,10 @@ void FMainMenuSpec::Define()
 		Privacies = 0;
 		Tutorials = 0;
 		Volumes = {0.5f, 0.5f};
+		bReminders = false;
+		Sent.Reset();
 		SAssignNew(Menu, SMainMenu)
+			.OnFeedback_Lambda([this](EMood Mood, const FString& Comment) { Sent.Emplace(Mood, Comment); })
 			.Volumes_Lambda([this]() { return Volumes; })
 			.OnVolumes_Lambda([this](const FVolumes& Chosen) { Volumes = Chosen; })
 			.OnVsComputer_Lambda([this](EMatchMode Chosen) { ++Matches; Mode = Chosen; })
@@ -231,19 +259,18 @@ void FMainMenuSpec::Define()
 		TestEqual("matches", Matches, 0);
 	});
 
-	It("opens the privacy policy when Privacy is pressed", [this]()
+	It("has the privacy policy behind Settings", [this]()
 	{
-		if (TestTrue("there is a button for it", Menu->HasButton(EMainMenuButton::Privacy)))
-		{
-			PressEnterOn(EMainMenuButton::Privacy);
-			TestEqual("opened", Privacies, 1);
-			TestEqual("matches", Matches, 0);
-		}
+		PressEnterOn(EMainMenuButton::Settings);
+		PressEnterOn(ESettingsButton::Privacy);
+		TestEqual("opened", Privacies, 1);
+		TestEqual("matches", Matches, 0);
 	});
 
-	It("has the tutorial for whenever they want it", [this]()
+	It("has the tutorial there too, for whenever they want it", [this]()
 	{
-		PressEnterOn(EMainMenuButton::Tutorial);
+		PressEnterOn(EMainMenuButton::Settings);
+		PressEnterOn(ESettingsButton::Tutorial);
 		TestEqual("started", Tutorials, 1);
 		TestEqual("matches", Matches, 0);
 	});
@@ -256,34 +283,77 @@ void FMainMenuSpec::Define()
 		TestFalse("without asking who to play", Menu->IsChoosingRival());
 	});
 
-	It("has the volumes behind Sound", [this]()
+	It("has the volumes behind Settings", [this]()
 	{
-		TestFalse("not until then", Menu->IsShowingSound());
-		PressEnterOn(EMainMenuButton::Sound);
-		TestTrue("showing", Menu->IsShowingSound());
-		Menu->GetDial(EVolume::Music)->OnKeyDown(FGeometry(), FKeyEvent(EKeys::Left, FModifierKeysState(), 0, false, 0, 0));
+		TestFalse("not until then", Menu->IsShowingSettings());
+		PressEnterOn(EMainMenuButton::Settings);
+		TestTrue("showing", Menu->IsShowingSettings());
+		Menu->GetSettings()->GetDial(EVolume::Music)->OnKeyDown(FGeometry(), FKeyEvent(EKeys::Left, FModifierKeysState(), 0, false, 0, 0));
 		TestTrue("music down", Volumes.Music < 0.5f);
 		TestEqual("sounds as they were", Volumes.Sounds, 0.5f);
-		PressEnterOn(EMainMenuButton::SoundBack);
-		TestFalse("and back", Menu->IsShowingSound());
+		PressEnterOn(ESettingsButton::Back);
+		TestFalse("and back", Menu->IsShowingSettings());
 	});
 
-	It("goes back from the volumes with Escape, or by pressing Sound again", [this]()
+	It("goes back from the settings with Escape", [this]()
 	{
-		PressEnterOn(EMainMenuButton::Sound);
+		PressEnterOn(EMainMenuButton::Settings);
 		Menu->OnKeyDown(FGeometry(), FKeyEvent(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0));
-		TestFalse("Escape", Menu->IsShowingSound());
-		PressEnterOn(EMainMenuButton::Sound);
-		PressEnterOn(EMainMenuButton::Sound);
-		TestFalse("Sound", Menu->IsShowingSound());
+		TestFalse("closed", Menu->IsShowingSettings());
+		TestEqual("exits", Exits, 0);
 	});
 
-	It("goes to the volumes from choosing who to play", [this]()
+	It("goes to the settings from choosing who to play, and back to the start", [this]()
 	{
 		PressEnterOn(EMainMenuButton::Play);
-		PressEnterOn(EMainMenuButton::Sound);
-		TestTrue("showing", Menu->IsShowingSound());
+		PressEnterOn(EMainMenuButton::Settings);
+		TestTrue("showing", Menu->IsShowingSettings());
+		PressEnterOn(ESettingsButton::Back);
 		TestFalse("no longer asking", Menu->IsChoosingRival());
+	});
+
+	It("turns the reminders on and off, but only where there are any", [this]()
+	{
+		TestFalse("not on a computer", Menu->GetSettings()->HasButton(ESettingsButton::Reminders));
+		SAssignNew(Menu, SMainMenu).Thumbs(true).Reminders_Lambda([this]() { return bReminders; }).OnReminders_Lambda([this](bool bOn) { bReminders = bOn; });
+		PressEnterOn(EMainMenuButton::Settings);
+		PressEnterOn(ESettingsButton::Reminders);
+		TestTrue("on", bReminders);
+		PressEnterOn(ESettingsButton::Reminders);
+		TestFalse("off", bReminders);
+	});
+
+	It("sends feedback whenever they feel like it", [this]()
+	{
+		PressEnterOn(EMainMenuButton::Feedback);
+		TestTrue("asking", Menu->IsShowingFeedback());
+		PressEnterOn(EFeedbackButton::Send);
+		TestEqual("nothing to send yet", Sent.Num(), 0);
+		PressEnterOn(*Menu->GetFeedback()->GetFace(EMood::Okay));
+		Menu->GetFeedback()->SetComment(TEXT("More hats"));
+		PressEnterOn(EFeedbackButton::Send);
+		PressEnterOn(EFeedbackButton::Send);
+		if (TestEqual("sent once", Sent.Num(), 1))
+		{
+			TestTrue("the face", Sent[0].Key == EMood::Okay);
+			TestEqual("the comment", Sent[0].Value, FString(TEXT("More hats")));
+		}
+		TestTrue("it says thanks", Menu->GetFeedback()->HasSent());
+		PressEnterOn(EFeedbackButton::Done);
+		TestFalse("and goes back", Menu->IsShowingFeedback());
+	});
+
+	It("sends nothing when they think better of it, and forgets what they wrote", [this]()
+	{
+		PressEnterOn(EMainMenuButton::Feedback);
+		PressEnterOn(*Menu->GetFeedback()->GetFace(EMood::Bad));
+		PressEnterOn(EFeedbackButton::Cancel);
+		TestFalse("closed", Menu->IsShowingFeedback());
+		PressEnterOn(EMainMenuButton::Feedback);
+		PressEnterOn(EFeedbackButton::Send);
+		TestEqual("sent", Sent.Num(), 0);
+		Menu->GetFeedback()->OnKeyDown(FGeometry(), FKeyEvent(EKeys::Escape, FModifierKeysState(), 0, false, 0, 0));
+		TestFalse("Escape closes it as well", Menu->IsShowingFeedback());
 	});
 
 	It("clicks, with another sound for going back", [this]()
@@ -298,7 +368,7 @@ void FMainMenuSpec::Define()
 
 	Describe("on a phone", [this]()
 	{
-		BeforeEach([this]() { SAssignNew(Menu, SMainMenu).Thumbs(true).OnExit_Lambda([this]() { ++Exits; }); });
+		BeforeEach([this]() { SAssignNew(Menu, SMainMenu).Thumbs(true).OnReminders_Lambda([](bool) {}).OnExit_Lambda([this]() { ++Exits; }); });
 
 		It("has buttons big enough for a thumb, and none to exit", [this]()
 		{
@@ -315,9 +385,30 @@ void FMainMenuSpec::Define()
 				}
 				return Count;
 			};
-			TestEqual("buttons", CountButtons(), 5);
+			TestEqual("buttons", CountButtons(), 4);
 			PressEnterOn(EMainMenuButton::Play);
-			TestEqual("buttons for choosing who to play", CountButtons(), 7);
+			TestEqual("buttons for choosing who to play", CountButtons(), 6);
+		});
+
+		It("fits the settings and the feedback on the screen, big enough for a thumb", [this]()
+		{
+			PressEnterOn(EMainMenuButton::Settings);
+			const TArray<FVector2D> InSettings = MeasureOnPhone();
+			TestEqual("two dials, a switch and three buttons, and nothing from behind them", InSettings.Num(), 6);
+			PressEnterOn(ESettingsButton::Back);
+			PressEnterOn(EMainMenuButton::Feedback);
+			TestEqual("three faces and a way out", MeasureOnPhone().Num(), 4);
+			PressEnterOn(*Menu->GetFeedback()->GetFace(EMood::Great));
+			const TArray<FVector2D> InFeedback = MeasureOnPhone();
+			TestEqual("and Send, once a face is picked", InFeedback.Num(), 5);
+			for (const FVector2D& Size : InSettings)
+			{
+				TestTrue("tall enough", Size.Y >= 84.0);
+			}
+			for (const FVector2D& Size : InFeedback)
+			{
+				TestTrue("tall enough", Size.Y >= 120.0);
+			}
 		});
 
 		It("goes back before it exits", [this]()
@@ -346,6 +437,9 @@ bool FPlayMenuTest::RunTest(const FString&)
 
 	/** Long enough for the logo and buttons to finish popping in. */
 	constexpr float IntroTime = 2.f;
+
+	// Whatever the mouse is over gets picked, so it starts out of the way.
+	FSlateApplication::Get().SetCursorPos(FVector2D::ZeroVector);
 
 	// Not somebody new, whose Play Now is the tutorial. Without a game mode, as when the game starts.
 	UTutorialSave::NoteSeen();
@@ -383,7 +477,7 @@ bool FPlayMenuTest::RunTest(const FString&)
 	{
 		if (const TSharedPtr<SMainMenu> Menu = FindMenu())
 		{
-			Click(*Menu->GetButton(EMainMenuButton::Sound));
+			Click(*Menu->GetButton(EMainMenuButton::Settings));
 		}
 		return true;
 	}));
@@ -391,10 +485,10 @@ bool FPlayMenuTest::RunTest(const FString&)
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
 	{
 		const TSharedPtr<SMainMenu> Menu = FindMenu();
-		if (TestTrue("the volumes are showing", Menu.IsValid() && Menu->IsShowingSound()))
+		if (TestTrue("the settings are showing", Menu.IsValid() && Menu->IsShowingSettings()))
 		{
-			TestTrue("the music's is picked", Menu->GetDial(EVolume::Music)->HasKeyboardFocus());
-			Capture(TEXT("menu_sound"));
+			TestTrue("the music is picked", Menu->GetSettings()->GetDial(EVolume::Music)->HasKeyboardFocus());
+			Capture(TEXT("menu_settings"));
 		}
 		return true;
 	}));
@@ -403,7 +497,7 @@ bool FPlayMenuTest::RunTest(const FString&)
 	{
 		if (const TSharedPtr<SMainMenu> Menu = FindMenu())
 		{
-			Click(*Menu->GetButton(EMainMenuButton::SoundBack));
+			Click(*Menu->GetSettings()->GetButton(ESettingsButton::Back));
 		}
 		return true;
 	}));
@@ -530,7 +624,27 @@ namespace
 		Do([&Test, bThumbs]()
 		{
 			const TSharedPtr<SMainMenu> Menu = FindMenu();
-			Test.TestEqual("the menu has an Exit button only on a computer", Menu.IsValid() && Menu->HasButton(EMainMenuButton::Exit), !bThumbs);
+			if (Test.TestTrue("the menu is there", Menu.IsValid()))
+			{
+				Test.TestEqual("it has an Exit button only on a computer", Menu->HasButton(EMainMenuButton::Exit), !bThumbs);
+				Test.TestEqual("and reminders only on a phone", Menu->GetSettings()->HasButton(ESettingsButton::Reminders), bThumbs);
+				Click(*Menu->GetButton(EMainMenuButton::Settings));
+			}
+		});
+		Do([bThumbs]() { Capture(bThumbs ? TEXT("menu_phone_settings") : TEXT("menu_settings_again")); });
+		Do([&Test, bThumbs]()
+		{
+			const TSharedPtr<SMainMenu> Menu = FindMenu();
+			if (Menu && bThumbs)
+			{
+				const TSharedRef<SWidget> Switch = Menu->GetSettings()->GetButton(ESettingsButton::Reminders);
+				UReminders* Reminders = UReminders::In(AutomationCommon::GetAnyGameWorld());
+				const bool bWereOn = Reminders->AreOn();
+				Click(*Switch);
+				Test.TestEqual("the switch works", Reminders->AreOn(), !bWereOn);
+				Test.TestEqual("for good", UReminderSave::Load()->bWanted, !bWereOn);
+				UReminderSave::Forget();
+			}
 		});
 	}
 }
@@ -603,6 +717,12 @@ namespace
 			});
 		};
 
+		// The second match is the one to ask what they think of the game after.
+		UFeedbackSave::Forget();
+		for (int32 Match = 2; Match < UJustFootballSettings::Get().Feedback.FirstAsk; ++Match)
+		{
+			UFeedbackSave::NoteMatch();
+		}
 		GEngine->Exec(AutomationCommon::GetAnyGameWorld(), *FString::Printf(TEXT("open /Game/Maps/Arena1v1?game=Match?NoPowerUps?Venue=Park%s"), bThumbs ? TEXT("?Touch") : TEXT("")));
 		Shoot(EMatchPhase::Kickoff, 0.12, TEXT("01_clash"));
 		Shoot(EMatchPhase::Kickoff, 0.8, TEXT("02_versus"));
@@ -622,6 +742,7 @@ namespace
 			{
 				Test.TestTrue("with the keyboard", Screen->HasKeyboardFocus());
 				Test.TestFalse("and no lobby to go back to", Screen->HasButton(EFullTimeButton::Lobby));
+				Test.TestFalse("nor any questions", Screen->GetFaces().IsValid());
 				Capture(bThumbs ? TEXT("show_phone_08_win") : TEXT("show_08_win"));
 			}
 		});
@@ -658,8 +779,42 @@ namespace
 		At(EMatchPhase::Finished, 2.8, [&Test, FindFullTime]()
 		{
 			const TSharedPtr<SFullTime> Screen = FindFullTime();
-			if (Test.TestTrue("full time again", Screen.IsValid()))
+			if (Test.TestTrue("full time again", Screen.IsValid()) && Test.TestTrue("they are asked what they think", Screen->GetFaces().IsValid()))
 			{
+				Click(*Screen->GetFaces()->GetButton(EMood::Great));
+			}
+		});
+		Shoot(EMatchPhase::Finished, 3.3, TEXT("11_feedback"));
+		At(EMatchPhase::Finished, 3.5, [&Test, FindFullTime]()
+		{
+			const TSharedPtr<SFullTime> Screen = FindFullTime();
+			const TSharedPtr<SFeedback> Feedback = Screen ? Screen->GetFeedback() : nullptr;
+			if (Test.TestTrue("there is room to say more", Feedback.IsValid()))
+			{
+				Tap(EKeys::R);
+				Test.TestTrue("R is only a letter there", FindFullTime() == Screen);
+				Click(*Feedback->GetButton(EFeedbackButton::Send));
+			}
+		});
+		Shoot(EMatchPhase::Finished, 4.0, TEXT("12_thanks"));
+		At(EMatchPhase::Finished, 4.2, [&Test, FindFullTime]()
+		{
+			const TSharedPtr<SFullTime> Screen = FindFullTime();
+			const TSharedPtr<SFeedback> Feedback = Screen ? Screen->GetFeedback() : nullptr;
+			Test.TestTrue("it is sent", UFeedbackSave::Load()->Ask.bSent && UFeedbackSave::Load()->Unsent.Num() == 1);
+			if (Test.TestTrue("and they are thanked", Feedback && Feedback->HasSent()))
+			{
+				Click(*Feedback->GetButton(EFeedbackButton::Done));
+				Test.TestFalse("which goes away", Screen->GetFeedback().IsValid());
+			}
+			UFeedbackSave::Forget();
+		});
+		At(EMatchPhase::Finished, 4.5, [&Test, FindFullTime]()
+		{
+			const TSharedPtr<SFullTime> Screen = FindFullTime();
+			if (Test.TestTrue("the choice of what to do is still there", Screen.IsValid()))
+			{
+				Test.TestTrue("with the keyboard", Screen->HasKeyboardFocus());
 				Click(*Screen->GetButton(EFullTimeButton::Leave));
 			}
 		});
@@ -735,7 +890,14 @@ bool FPlayFirstTimeTest::RunTest(const FString&)
 		const TSharedPtr<SMainMenu> Menu = FindMenu();
 		TestTrue("the second Play Now asks who to play", Menu.IsValid() && Menu->IsChoosingRival());
 	});
-	ClickOn(EMainMenuButton::Tutorial);
+	ClickOn(EMainMenuButton::Settings);
+	Do([]()
+	{
+		if (const TSharedPtr<SMainMenu> Menu = FindMenu())
+		{
+			Click(*Menu->GetSettings()->GetButton(ESettingsButton::Tutorial));
+		}
+	});
 	Until(IsTutorialOn, TEXT("the Tutorial button did not start it"));
 	Do([FindState]()
 	{

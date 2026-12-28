@@ -1,9 +1,11 @@
 #include "UI/FullTime.h"
 #include "UI/Bounce.h"
 #include "UI/LockerWidgets.h"
+#include "UI/MoodFace.h"
 #include "UI/OnlineLook.h"
 #include "UI/StickerPainter.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
@@ -22,15 +24,21 @@ namespace
 		int32 Text;
 		int32 SmallText;
 		int32 NoteText;
+
+		/** The slip that asks for feedback. */
+		float SlipWidth;
+		float FaceHeight;
+		float Face;
+		int32 SlipText;
 	};
-	constexpr FFullTimeSizes ForMouse = {460.f, 390.f, 118.f, 42, 30, 20};
-	constexpr FFullTimeSizes ForThumbs = {560.f, 480.f, 150.f, 54, 38, 24};
+	constexpr FFullTimeSizes ForMouse = {460.f, 390.f, 118.f, 42, 30, 20, 380.f, 92.f, 66.f, 22};
+	constexpr FFullTimeSizes ForThumbs = {560.f, 480.f, 150.f, 54, 38, 24, 480.f, 124.f, 88.f, 28};
 
 	constexpr float BelowButtons = 44.f;
 	constexpr float Gap = 26.f;
 
 	/** A slip of paper with something to know on it. */
-	TSharedRef<SWidget> Slip(const FText& Words, int32 Size)
+	TSharedRef<SWidget> PaperSlip(const FText& Words, int32 Size)
 	{
 		static const FSlateRoundedBoxBrush Paper(LockerLook::Paper, 14.f, StickerLook::Ink, 5.f);
 		return SNew(SBorder).BorderImage(&Paper).Padding(FMargin(17.f, 5.f, 16.f, 6.f)).HAlign(HAlign_Center)[OnlineLook::Words(Words, Size)];
@@ -82,7 +90,7 @@ void SFullTime::Construct(const FArguments& Args)
 		[
 			SNew(SBox).Visibility(Unless(EVisibility::Hidden, EVisibility::HitTestInvisible))
 			[
-				Slip(LOCTEXT("KeyRematch", "R"), Sizes.NoteText)
+				PaperSlip(LOCTEXT("KeyRematch", "R"), Sizes.NoteText)
 			]
 		];
 	}
@@ -108,30 +116,90 @@ void SFullTime::Construct(const FArguments& Args)
 		[
 			SNew(SBox).Visibility_Lambda([Ready, Asked]() { return Ready.Get() && !Asked.Get() ? EVisibility::HitTestInvisible : EVisibility::Hidden; })
 			[
-				Slip(FText::Format(LOCTEXT("RivalRematch", "{0} wants a rematch!"), Args._Rival), Sizes.NoteText)
+				PaperSlip(FText::Format(LOCTEXT("RivalRematch", "{0} wants a rematch!"), Args._Rival), Sizes.NoteText)
 			]
 		];
 	}
 	Column->AddSlot().AutoHeight().HAlign(HAlign_Center)[Choices];
 
 	// As tall as the screen whatever its shape, like everything else that is drawn at full time.
-	ChildSlot
-	[
-		SNew(SScaleBox)
+	const TSharedRef<SOverlay> Screen = SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
+			SNew(SScaleBox)
+			.Stretch(EStretch::ScaleToFitY)
+			.HAlign(HAlign_Center)
+			[
+				SNew(SBox)
+				.HeightOverride(static_cast<float>(FStickerPainter::Height))
+				.VAlign(VAlign_Bottom)
+				.Padding(0.f, 0.f, 0.f, BelowButtons)
+				[
+					SAssignNew(Row, SBox)[Column]
+				]
+			]
+		];
+	if (Args._AskFeedback)
+	{
+		Screen->AddSlot()[MakeSlip(Args)];
+		Screen->AddSlot()
+		[
+			SAssignNew(Feedback, SFeedback)
+			.Visibility_Lambda([this]() { return bAnswering ? EVisibility::Visible : EVisibility::Collapsed; })
+			.Thumbs(Args._Thumbs)
+			.OnSend(Args._OnFeedback)
+			.OnClosed(this, &SFullTime::StopAnswering)
+		];
+	}
+	ChildSlot[Screen];
+	Row->SetRenderTransformPivot(FVector2D(0.5, 1.0));
+	SetCanTick(true);
+}
+
+TSharedRef<SWidget> SFullTime::MakeSlip(const FArguments& Args)
+{
+	/** Clear of the camera hole on most phones, which is halfway down. */
+	constexpr float FromEdge = 36.f;
+
+	const FFullTimeSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
+	return SNew(SScaleBox)
+		.Visibility(EVisibility::SelfHitTestInvisible) // It covers the screen, and the buttons are behind it.
 		.Stretch(EStretch::ScaleToFitY)
-		.HAlign(HAlign_Center)
+		.HAlign(HAlign_Right)
 		[
 			SNew(SBox)
 			.HeightOverride(static_cast<float>(FStickerPainter::Height))
-			.VAlign(VAlign_Bottom)
-			.Padding(0.f, 0.f, 0.f, BelowButtons)
+			.VAlign(VAlign_Top)
+			.Padding(0.f, FromEdge, FromEdge, 0.f)
 			[
-				SAssignNew(Row, SBox)[Column]
+				SAssignNew(Slip, SBox).WidthOverride(Sizes.SlipWidth)
+				[
+					LockerLook::Panel(LockerLook::Paper, FMargin(20.f, 14.f, 20.f, 18.f), SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+						[
+							OnlineLook::Words(LOCTEXT("EnjoyingIt", "Enjoying the game?"), Sizes.SlipText)
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 10.f, 0.f, 0.f)
+						[
+							SAssignNew(Faces, SMoodPicker).FaceSize(Sizes.Face).Height(Sizes.FaceHeight).OnPicked(this, &SFullTime::Answer)
+						])
+				]
 			]
-		]
-	];
-	Row->SetRenderTransformPivot(FVector2D(0.5, 1.0));
-	SetCanTick(true);
+		];
+}
+
+void SFullTime::Answer(EMood Mood)
+{
+	bAnswering = true;
+	Feedback->Start(Mood);
+}
+
+void SFullTime::StopAnswering()
+{
+	// Asked and answered, whatever the answer was.
+	bAnswering = false;
+	Slip->SetVisibility(EVisibility::Collapsed);
+	FSlateApplication::Get().SetKeyboardFocus(SharedThis(this));
 }
 
 void SFullTime::AskAgain()
@@ -150,6 +218,12 @@ void SFullTime::Tick(const FGeometry& Geometry, const double CurrentTime, const 
 	// Up from under the screen.
 	constexpr double From = 320.0;
 	Row->SetRenderTransform(FSlateRenderTransform(FVector2D(0.0, From * Bounce::Slam(Age))));
+	if (Slip)
+	{
+		// Down from above it, a little later.
+		constexpr double Delay = 0.7;
+		Slip->SetRenderTransform(FSlateRenderTransform(FVector2D(0.0, Age < Delay ? -From : -From * Bounce::Slam(Age - Delay))));
+	}
 }
 
 FReply SFullTime::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)

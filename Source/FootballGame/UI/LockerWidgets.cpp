@@ -3,6 +3,7 @@
 #include "Layout/ArrangedChildren.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -119,6 +120,32 @@ TSharedRef<SWidget> LockerLook::Panel(const FLinearColor& Fill, const FMargin& P
 				[
 					Content
 				]
+			]
+		];
+}
+
+TSharedRef<SWidget> LockerLook::Switch(const FLockerSizes& Sizes, const TAttribute<bool>& bOn, const FSimpleDelegate& OnFlipped)
+{
+	/** How far the knob is from the middle at either end. */
+	const double Travel = (Sizes.Toggle.X - Sizes.ToggleKnob) * 0.5 - 8.0;
+
+	FPlatePaint Paint;
+	Paint.Fill = Paint.Hovered = StickerLook::Hex(0xC9CFDC);
+	Paint.Picked = Blue;
+	Paint.PickedEdge = DeepBlue;
+	Paint.Radius = Sizes.Toggle.Y * 0.5f;
+	static const FSlateRoundedBoxBrush Knob(FLinearColor::White, StickerLook::Ink.CopyWithNewOpacity(0.5f), 3.f);
+
+	return SNew(SPlate)
+		.Paint(Paint)
+		.Padding(0.f)
+		.Picked(bOn)
+		.OnChosen(OnFlipped)
+		[
+			SNew(SBox).WidthOverride(Sizes.ToggleKnob).HeightOverride(Sizes.ToggleKnob)
+			.RenderTransform_Lambda([bOn, Travel]() { return FSlateRenderTransform(FVector2D(bOn.Get() ? Travel : -Travel, 0.0)); })
+			[
+				SNew(SImage).Image(&Knob)
 			]
 		];
 }

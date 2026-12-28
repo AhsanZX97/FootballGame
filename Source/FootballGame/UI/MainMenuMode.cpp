@@ -1,5 +1,7 @@
 #include "UI/MainMenuMode.h"
 #include "Audio/GameAudio.h"
+#include "Community/Feedback.h"
+#include "Community/Reminders.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -16,6 +18,7 @@
 #include "Online/MatchLobbies.h"
 #include "Online/LobbySave.h"
 #include "Player/FootballPlayerController.h"
+#include "TimerManager.h"
 #include "UI/Locker.h"
 #include "UI/LockerWidgets.h"
 #include "UI/MainMenu.h"
@@ -42,6 +45,13 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 	Stage->StandAside(FLockerSizes::For(bThumbs).PlayerLeft);
 	SetViewTarget(Stage);
 
+	// Only a phone sends any, but the switch is there whenever the menus look like a phone's.
+	FOnRemindersFlipped OnReminders;
+	if (bThumbs)
+	{
+		OnReminders.BindLambda([this](bool bOn) { UReminders::In(this)->TurnOn(bOn); });
+	}
+
 	Coins = ULockerSave::Load()->Wallet.GetCoins();
 	Logo = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/T_Logo.T_Logo"));
 	SAssignNew(Menu, SMainMenu)
@@ -56,11 +66,20 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 		.OnCustomize_UObject(this, &AMainMenuController::OpenLocker)
 		.OnPrivacy_Lambda([]() { FPlatformProcess::LaunchURL(PrivacyPolicy, nullptr, nullptr); })
 		.OnTutorial_UObject(this, &AMainMenuController::PlayTutorial)
+		.Reminders_Lambda([this]() { return UReminders::In(this)->AreOn(); })
+		.OnReminders(OnReminders)
+		.OnFeedback_Static(&Feedback::Send)
 		.OnExit_UObject(this, &AMainMenuController::ExitGame);
 	ShowOnScreen(Menu.ToSharedRef());
 
 	// The loading screen is still up, and hands the keyboard to the game once it goes.
 	GetMoviePlayer()->OnMoviePlaybackFinished().AddUObject(this, &AMainMenuController::TakeKeyboard);
+
+	// Once the menu is up. The phone's question would stop the game in the middle of loading.
+	constexpr float BeforeAsking = 1.5f;
+	FTimerHandle Asking;
+	GetWorldTimerManager().SetTimer(Asking, FTimerDelegate::CreateWeakLambda(this, [this]() { UReminders::In(this)->AskOnce(); }), BeforeAsking, false);
+	Feedback::SendWaiting();
 
 	// Whoever has just left a lobby, or not got into one, is likely to want another.
 	if (UMatchLobbies::Get(this).TakeWasOnline())
