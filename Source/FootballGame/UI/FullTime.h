@@ -2,7 +2,10 @@
 
 #include "CoreMinimal.h"
 #include "Framework/SlateDelegates.h"
+#include "UI/FeedbackScreen.h"
 #include "Widgets/SCompoundWidget.h"
+
+class SMoodPicker;
 
 enum class EFullTimeButton : uint8
 {
@@ -21,6 +24,7 @@ public:
 		, _Tutorial(false)
 		, _Waiting(false)
 		, _RivalReady(false)
+		, _AskFeedback(false)
 	{
 	}
 		/** Bigger, for fingers, and without mentioning the keys. */
@@ -42,6 +46,10 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnLobby)
 		SLATE_EVENT(FSimpleDelegate, OnLeave)
 
+		/** Whether to ask what they think of the game. It is only a slip in the corner, so whoever does not care can just play on. */
+		SLATE_ARGUMENT(bool, AskFeedback)
+		SLATE_EVENT(FOnFeedback, OnFeedback)
+
 		/** For the pause button, which has the volume and everything else. */
 		SLATE_EVENT(FSimpleDelegate, OnPause)
 	SLATE_END_ARGS()
@@ -51,6 +59,12 @@ public:
 	bool HasButton(EFullTimeButton Button) const { return Buttons.Contains(Button); }
 	TSharedRef<SWidget> GetButton(EFullTimeButton Button) const { return Buttons.FindChecked(Button); }
 
+	/** Null if it is not asking. */
+	TSharedPtr<SMoodPicker> GetFaces() const { return Faces; }
+
+	/** What comes up once a face has been pressed, and null until then. */
+	TSharedPtr<SFeedback> GetFeedback() const { return bAnswering ? Feedback : nullptr; }
+
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual void Tick(const FGeometry& Geometry, const double CurrentTime, const float DeltaTime) override;
 
@@ -59,10 +73,17 @@ public:
 	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 
 private:
+	TSharedRef<SWidget> MakeSlip(const FArguments& Args);
 	void AskAgain();
+	void Answer(EMood Mood);
+	void StopAnswering();
 
 	TMap<EFullTimeButton, TSharedRef<SWidget>> Buttons;
 	TSharedPtr<SWidget> Row;
+	TSharedPtr<SWidget> Slip;
+	TSharedPtr<SMoodPicker> Faces;
+	TSharedPtr<SFeedback> Feedback;
+	bool bAnswering = false;
 	TAttribute<bool> bWaiting;
 	FSimpleDelegate OnRematch;
 	FSimpleDelegate OnPause;

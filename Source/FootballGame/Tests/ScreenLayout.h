@@ -29,6 +29,21 @@ namespace ScreenLayout
 		return Found;
 	}
 
+	/** Whether pressing the middle of something gets to it, rather than to something over it. Found is everything there is. */
+	inline bool IsWithinReach(const FArrangedWidget& Target, const TArray<FArrangedWidget>& Found)
+	{
+		const FVector2f Middle = Target.Geometry.GetAbsolutePositionAtCoordinates(FVector2f(0.5f, 0.5f));
+		TArray<FArrangedWidget> OfTarget = {Target};
+		Walk(Target, OfTarget);
+
+		// Whatever is found last is on top.
+		const int32 Top = Found.FindLastByPredicate([&Middle](const FArrangedWidget& Other)
+		{
+			return Other.Widget->GetVisibility().IsHitTestVisible() && Other.Geometry.IsUnderLocation(Middle);
+		});
+		return Top != INDEX_NONE && OfTarget.ContainsByPredicate([&](const FArrangedWidget& Part) { return Part.Widget == Found[Top].Widget; });
+	}
+
 	inline bool IsForPressing(const SWidget& Widget)
 	{
 		const FName Type = Widget.GetType();

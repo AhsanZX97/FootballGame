@@ -17,6 +17,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "AndroidPermission",
+			"Enabled": true
+		},
+		{
 			"Name": "OnlineServicesEOSGS",
 			"Enabled": true
 		},

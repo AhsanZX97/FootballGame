@@ -2,6 +2,7 @@
 #include "Misc/AutomationTest.h"
 #include "Tests/ScreenLayout.h"
 #include "UI/FullTime.h"
+#include "UI/MoodFace.h"
 #include "Widgets/Text/STextBlock.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -13,11 +14,13 @@ BEGIN_DEFINE_SPEC(FFullTimeSpec, "JustFootball.FullTime",
 	int32 Pauses = 0;
 	bool bWaiting = false;
 	bool bRivalReady = false;
+	TArray<TPair<EMood, FString>> Sent;
 	TSharedPtr<SFullTime> Screen;
 
-	void Open(bool bThumbs, bool bOnline, const FSimpleDelegate& ToLobby = FSimpleDelegate(), bool bTutorial = false)
+	void Open(bool bThumbs, bool bOnline, const FSimpleDelegate& ToLobby = FSimpleDelegate(), bool bTutorial = false, bool bAskFeedback = false)
 	{
 		Rematches = Leaves = Pauses = 0;
+		Sent.Reset();
 		bWaiting = bRivalReady = false;
 		SAssignNew(Screen, SFullTime)
 			.Thumbs(bThumbs)
@@ -29,14 +32,21 @@ BEGIN_DEFINE_SPEC(FFullTimeSpec, "JustFootball.FullTime",
 			.OnRematch_Lambda([this]() { ++Rematches; })
 			.OnLobby(ToLobby)
 			.OnLeave_Lambda([this]() { ++Leaves; })
+			.AskFeedback(bAskFeedback)
+			.OnFeedback_Lambda([this](EMood Mood, const FString& Comment) { Sent.Emplace(Mood, Comment); })
 			.OnPause_Lambda([this]() { ++Pauses; });
+	}
+
+	void PressEnterOn(SWidget& Button)
+	{
+		const FKeyEvent Enter(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
+		Button.OnKeyDown(FGeometry(), Enter);
+		Button.OnKeyUp(FGeometry(), Enter);
 	}
 
 	void PressEnterOn(EFullTimeButton Button)
 	{
-		const FKeyEvent Enter(EKeys::Enter, FModifierKeysState(), 0, false, 0, 0);
-		Screen->GetButton(Button)->OnKeyDown(FGeometry(), Enter);
-		Screen->GetButton(Button)->OnKeyUp(FGeometry(), Enter);
+		PressEnterOn(*Screen->GetButton(Button));
 	}
 
 	void Press(const FKey& Key, bool bRepeat = false)
@@ -131,6 +141,78 @@ void FFullTimeSpec::Define()
 		TestTrue("play now", Says(TEXT("Play Now")));
 		PressEnterOn(EFullTimeButton::Rematch);
 		TestEqual("pressed", Rematches, 1);
+	});
+
+	It("asks what they think of the game only when it is told to", [this]()
+	{
+		TestFalse("usually not", Screen->GetFaces().IsValid());
+		Open(false, false, FSimpleDelegate(), false, true);
+		TestTrue("asking", Says(TEXT("Enjoying the game?")));
+		Press(EKeys::R);
+		TestEqual("and they can just play on", Rematches, 1);
+	});
+
+	It("takes the face they press, and what they have to say about it", [this]()
+	{
+		Open(false, false, FSimpleDelegate(), false, true);
+		PressEnterOn(*Screen->GetFaces()->GetButton(EMood::Bad));
+		const TSharedPtr<SFeedback> Feedback = Screen->GetFeedback();
+		if (!TestTrue("there is room to say more", Feedback.IsValid()))
+		{
+			return;
+		}
+		TestEqual("nothing sent yet", Sent.Num(), 0);
+		Feedback->SetComment(TEXT("Too hard"));
+		PressEnterOn(*Feedback->GetButton(EFeedbackButton::Send));
+		if (TestEqual("sent", Sent.Num(), 1))
+		{
+			TestTrue("the face", Sent[0].Key == EMood::Bad);
+			TestEqual("the comment", Sent[0].Value, FString(TEXT("Too hard")));
+		}
+		PressEnterOn(*Feedback->GetButton(EFeedbackButton::Done));
+		TestFalse("done", Screen->GetFeedback().IsValid());
+		TestFalse("and not asked twice", Says(TEXT("Enjoying the game?")));
+		TestEqual("still here", Rematches + Leaves, 0);
+	});
+
+	It("sends nothing if they think better of it", [this]()
+	{
+		Open(false, false, FSimpleDelegate(), false, true);
+		PressEnterOn(*Screen->GetFaces()->GetButton(EMood::Great));
+		PressEnterOn(*Screen->GetFeedback()->GetButton(EFeedbackButton::Cancel));
+		TestEqual("sent", Sent.Num(), 0);
+		TestFalse("closed", Screen->GetFeedback().IsValid());
+	});
+
+	It("asks without getting in the way of the buttons", [this]()
+	{
+		for (const bool bThumbs : {false, true})
+		{
+			for (const FVector2D& Window : {FVector2D(1920.0, 1080.0), FVector2D(1600.0, 1080.0), FVector2D(2400.0, 1080.0)})
+			{
+				Open(bThumbs, false, FSimpleDelegate(), false, true);
+				TArray<FSlateRect> Areas;
+				const TArray<FArrangedWidget> Everything = ScreenLayout::Arrange(Screen.ToSharedRef(), Window);
+				for (const FArrangedWidget& Shown : Everything)
+				{
+					if (ScreenLayout::IsForPressing(*Shown.Widget))
+					{
+						TestTrue("within reach", ScreenLayout::IsWithinReach(Shown, Everything));
+						Areas.Add(Shown.Geometry.GetLayoutBoundingRect());
+						TestTrue("on screen", FSlateRect::IsRectangleContained(FSlateRect(0.f, 0.f, Window.X, Window.Y), Areas.Last()));
+						TestTrue("tall enough", Areas.Last().GetSize().Y >= (bThumbs ? 120.f : 80.f));
+					}
+				}
+				TestEqual("two buttons and three faces", Areas.Num(), 5);
+				for (int32 One = 0; One < Areas.Num(); ++One)
+				{
+					for (int32 Other = One + 1; Other < Areas.Num(); ++Other)
+					{
+						TestFalse("in the way", FSlateRect::DoRectanglesIntersect(Areas[One], Areas[Other]));
+					}
+				}
+			}
+		}
 	});
 
 	It("mentions the key on a computer, and not on a phone", [this]()

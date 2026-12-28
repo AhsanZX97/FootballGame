@@ -409,37 +409,15 @@ void FLockerControls::Slider(const FText& Label, const TLookPart<float>& Part, f
 
 void FLockerControls::Toggle(const FText& Label, const TLookPart<bool>& Part, TFunction<bool()> IsNeeded)
 {
-	const float Width = Sizes.Toggle.X;
-	const float Height = Sizes.Toggle.Y;
-
-	/** How far the knob is from the middle at either end. */
-	const double Travel = (Width - Sizes.ToggleKnob) * 0.5 - 8.0;
-
-	FPlatePaint Paint;
-	Paint.Fill = Paint.Hovered = StickerLook::Hex(0xC9CFDC);
-	Paint.Picked = LockerLook::Blue;
-	Paint.PickedEdge = LockerLook::DeepBlue;
-	Paint.Radius = Height * 0.5f;
-	static const FSlateRoundedBoxBrush Knob(FLinearColor::White, StickerLook::Ink.CopyWithNewOpacity(0.5f), 3.f);
-
-	const TSharedRef<SWidget> Switch = SNew(SPlate)
-		.Paint(Paint)
-		.Padding(0.f)
-		.Picked_Lambda([this, Part]() { return Read(Part); })
-		.OnChosen_Lambda([this, Part]() { Session->Change([&Part](FAppearance& Changed) { Part(Changed) = !Part(Changed); }); })
-		[
-			SNew(SBox).WidthOverride(Sizes.ToggleKnob).HeightOverride(Sizes.ToggleKnob)
-			.RenderTransform_Lambda([this, Part, Travel]() { return FSlateRenderTransform(FVector2D(Read(Part) ? Travel : -Travel, 0.0)); })
-			[
-				SNew(SImage).Image(&Knob)
-			]
-		];
+	const TSharedRef<SWidget> Switch = LockerLook::Switch(Sizes,
+		TAttribute<bool>::CreateLambda([this, Part]() { return Read(Part); }),
+		FSimpleDelegate::CreateLambda([this, Part]() { Session->Change([&Part](FAppearance& Changed) { Part(Changed) = !Part(Changed); }); }));
 	Remember(FName(Label.ToString()), Switch);
 	Row(SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)[Words(Label, Sizes.RowText)]
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
-			SNew(SBox).WidthOverride(Width).HeightOverride(Height)[Switch]
+			SNew(SBox).WidthOverride(Sizes.Toggle.X).HeightOverride(Sizes.Toggle.Y)[Switch]
 		], MoveTemp(IsNeeded));
 }
 

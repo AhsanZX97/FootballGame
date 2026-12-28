@@ -4,7 +4,8 @@
 #include "Core/FootballTypes.h"
 #include "CoreMinimal.h"
 #include "Styling/SlateBrush.h"
-#include "UI/VolumeDials.h"
+#include "UI/FeedbackScreen.h"
+#include "UI/SettingsScreen.h"
 #include "Widgets/SCompoundWidget.h"
 
 class SWidgetSwitcher;
@@ -15,23 +16,19 @@ enum class EMainMenuButton : uint8
 	Play,
 	Customize,
 	Exit,
-	Sound,
-	Privacy,
-	Tutorial,
+	Settings,
+	Feedback,
 
 	// Behind Play.
 	VsComputer,
 	VsComputers,
 	VsHuman,
-	Back,
-
-	// Behind Sound.
-	SoundBack
+	Back
 };
 
 DECLARE_DELEGATE_OneParam(FOnMatchChosen, EMatchMode);
 
-/** The main menu: the logo over a few buttons. Play asks who against, and how many a side, and Sound has the volumes. It only reports what was chosen. */
+/** The main menu: the logo over a few buttons. Play asks who against, and how many a side, and Settings has whatever is not worth a button here. It only reports what was chosen. */
 class FOOTBALLGAME_API SMainMenu : public SCompoundWidget
 {
 public:
@@ -40,6 +37,7 @@ public:
 		, _Thumbs(false)
 		, _Newcomer(false)
 		, _Coins(0)
+		, _Reminders(false)
 	{
 	}
 		/** Slate does not keep this alive, so the owner has to. */
@@ -60,6 +58,11 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnCustomize)
 		SLATE_EVENT(FSimpleDelegate, OnPrivacy)
 		SLATE_EVENT(FSimpleDelegate, OnTutorial)
+		SLATE_ATTRIBUTE(bool, Reminders)
+
+		/** The switch for them is only there when this is bound. */
+		SLATE_EVENT(FOnRemindersFlipped, OnReminders)
+		SLATE_EVENT(FOnFeedback, OnFeedback)
 		SLATE_EVENT(FSimpleDelegate, OnExit)
 	SLATE_END_ARGS()
 
@@ -67,11 +70,13 @@ public:
 
 	/** Whether it is asking who to play. */
 	bool IsChoosingRival() const { return Page == EPage::Rivals; }
-	bool IsShowingSound() const { return Page == EPage::Sound; }
+	bool IsShowingSettings() const { return Page == EPage::Settings; }
+	bool IsShowingFeedback() const { return Page == EPage::Feedback; }
 
 	bool HasButton(EMainMenuButton Button) const { return Buttons.Contains(Button); }
 	TSharedRef<SWidget> GetButton(EMainMenuButton Button) const { return Buttons[Button].ToSharedRef(); }
-	TSharedRef<SWidget> GetDial(EVolume Which) const { return Dials->GetDial(Which); }
+	TSharedRef<SSettings> GetSettings() const { return Settings.ToSharedRef(); }
+	TSharedRef<SFeedback> GetFeedback() const { return Feedback.ToSharedRef(); }
 
 	virtual void Tick(const FGeometry& Geometry, const double CurrentTime, const float DeltaTime) override;
 
@@ -82,21 +87,22 @@ public:
 	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 
 private:
-	/** What is below the logo, in the order they were made. */
+	/** The first two are below the logo, in the order they were made. The others have the screen to themselves. */
 	enum class EPage : uint8
 	{
 		Front,
 		Rivals,
-		Sound
+		Settings,
+		Feedback
 	};
 
+	TSharedRef<SWidget> MakeFront(const FArguments& Args);
 	TSharedRef<SWidget> MakeLogo() const;
 	TSharedRef<SWidget> MakeButtons(const FArguments& Args);
 	TSharedRef<SWidget> MakeRivals(const FArguments& Args);
-	TSharedRef<SWidget> MakeSound(const FArguments& Args);
 	TSharedRef<SWidget> Add(EMainMenuButton Button, const FText& Label, const struct FStickerPaint& Paint, int32 FontSize, const FSimpleDelegate& OnChosen, EMenuSound Sound = EMenuSound::Press);
 	void Open(EPage NewPage);
-	void ToggleSound() { Open(IsShowingSound() ? EPage::Front : EPage::Sound); }
+	TAttribute<EVisibility> OnlyOn(EPage Which) const;
 
 	/** What the keyboard starts on. */
 	TSharedRef<SWidget> GetFirst() const;
@@ -109,7 +115,8 @@ private:
 	FSimpleDelegate OnExit;
 	TSharedPtr<SWidgetSwitcher> Pages;
 	EPage Page = EPage::Front;
-	TSharedPtr<SVolumeDials> Dials;
+	TSharedPtr<SSettings> Settings;
+	TSharedPtr<SFeedback> Feedback;
 	TMap<EMainMenuButton, TSharedPtr<SWidget>> Buttons;
 
 	/** Seconds since the menu opened. */

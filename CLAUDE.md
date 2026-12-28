@@ -44,6 +44,7 @@ $android = '-ini:Engine:[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]'
 - Both pairs play a 1v1. Add `-JFPlayers=Together` or `-JFPlayers=Against` to both sides for a 2v2 with the two of them on the same team or not.
 - The online tests go through Epic when they can. The host and the joiner would then be the same player, so start the joiner once the host's log says `Signed in to Epic`, and give it `-JFNewPlayer`, which signs in as somebody new. With `-NoEOS` on both sides they test the local network instead, and can start together, as in the commands above. Run each pair both ways. `"-ini:Engine:[SocketSubsystemEOS]:RelayControl=ForceRelays"` on both sides plays through Epic's relays, as players whose routers will not connect do.
 - For a bad connection add `-PktLag=40 -PktLagVariance=8 -PktLoss=2` to both sides, and `-JFBestOf=5` for a longer match. Each side writes where it showed everything to `Saved/Online/*.csv`, by the same clock.
+- `JustFootball.FeedbackForm` sends a real answer to the feedback form, so it needs the internet too, and leaves a line there that says it is from a test. Run it like the play tests. Neither `JustFootball.Play` nor anything else that is tested sends any.
 - `JustFootball.EpicLogin` signs in to Epic for real, so it needs the internet and `Config/EpicKeys.ini`. Run it like the play tests, without `-UseFixedTimeStep`. `JustFootball.Play` does not include it.
 - To play against yourself, start two copies with `-game -windowed`, one of them with `-JFSave=Two` so that it keeps a name, a look and coins of its own. Add `-JFNewPlayer` to that one too, and open Play vs Human in the other one first.
 - `-JFShots` is optional and saves screenshots at the key moments of each play test. It has to be a forward-slash path.
@@ -129,10 +130,20 @@ $android = '-ini:Engine:[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]'
 
 **The game starts on the main menu.** `AMainMenuMode` is the default game mode (`GlobalDefaultGameMode` in `Config/DefaultEngine.ini`) and runs on the arena map: `AMainMenuStage` is the scene behind it and `SMainMenu` the Slate screen, in the logo's sticker style (`SStickerButton`). Play Now asks who to play: 1v1 vs CPU and 2v2 vs CPU reopen the map as `AFootballMatch`, and Play vs Human opens `SVersus`, to host a lobby or join one. Any map URL that should go straight into a match needs `?game=Match`. The way back is `SPauseMenu`, which `AFootballPlayerController` opens for the pause button, Escape or a phone's back button. `FPlayScript` steps run on match time, so they stop while it is open. Online it does not pause anything.
 
+**Settings and feedback** each have the main menu's screen to themselves, as pages of `SMainMenu`. `SSettings` has the volumes, the daily reminder's switch, the tutorial and the privacy policy, so that the menu itself only has what most people come for. The switch is only there with the phone layout.
+
+**Bringing people back** is in `Community/`, and all of it works without a server. How often is in `UJustFootballSettings::Reminders` and `Feedback`.
+- `UReminders` has the phone remind them once a day. `Reminders::Plan` writes the next 30, at about the time of day they last played, and starting the game or finishing a match plans them again from tomorrow. So nobody is reminded on a day they have played. The phone keeps them, also through a restart. On a computer it only remembers the switch.
+- Android 13 and later asks people first, which happens the first time the main menu opens (`AskOnce`). Once they have said no twice Android stops asking, so the switch then opens the phone's own settings.
+- `ic_notification_simple.xml` and `reminders.xml` in `Build/Android/res` are the notification's icon and what the phone's settings call it. Unreal looks for both by name.
+- `SFeedback` asks for a face and maybe a comment, from the Feedback button on the main menu or from a slip in the corner at full time. `FFeedbackAsk` says when that slip is due: after the third match, once more some days later, and never again once they have sent something. It never comes up online or after the tutorial, and must never be in the way of Rematch.
+- `Feedback::Send` posts to a Google Form, and keeps what did not arrive for the next time the menu opens. The answers are in the Responses tab of "Just Football: feedback from the game", in the Google account for the game. `PRIVACY.md` and the Data safety form in the Play Console say what is sent, so change those along with it.
+- New saves should take their file's name from `SaveFile::NameOf`, which keeps tests and `-JFSave=` apart from the player's own.
+
 **The tutorial** is a match with nobody else on the pitch (`?Tutorial`): run to the ball, do a trick, pass, tackle, jump, score. The first goal ends it, and it pays nothing.
 - `FTutorial` is the lesson they are on. `AFootballMatch::Teach` moves it on the moment they have done what it asks, and `SMatchHUD::PaintTutorial` shows it in place of the score, with arrows to what it is about. Keep it that short: it should take well under a minute.
 - With no teammate to pass to, `AFootballer::SetPassSpot` puts a ring on the pitch in place of one, only for that lesson. The pass goes there as it would to a teammate, and the PASS button is there for as long as the ring is. With no rival either, `SetDrill` is what brings up the TACKLE and JUMP buttons, and keeps the ball from their feet until they have tackled it.
-- It starts by itself once, in place of the first Play Now. `UTutorialSave` notes that as it starts, so leaving halfway does not bring it back, and nobody who has already played a match gets it. After that it is behind Tutorial on the main menu.
+- It starts by itself once, in place of the first Play Now. `UTutorialSave` notes that as it starts, so leaving halfway does not bring it back, and nobody who has already played a match gets it. After that it is behind Settings on the main menu.
 - A test that presses Play Now on the real menu has to call `UTutorialSave::NoteSeen` first.
 - `GetPlayers` has only one in it then, so anything that looks for a rival has to do without.
 
@@ -152,7 +163,7 @@ $android = '-ini:Engine:[/Script/AndroidRuntimeSettings.AndroidRuntimeSettings]'
 - The match asks with an `FMatchCue`. With a location a sound comes from that side of the pitch, though never fainter for being far away. Screens ask with `MenuSound::Play`, as they know nothing of the world: `SStickerButton` and `SPlate` already do, and a button that goes back needs `.Sound(EMenuSound::Back)`.
 - `SoundFiles` finds a file by the name in its enum: `SFX_` for `EMatchSound`, `UI_` for `EMenuSound` and `MUS_` for `EMusicTrack`. So a new sound needs a name there, a line in `make_sounds.py`, and a rebuild as below. Whatever is heard all the time has several takes.
 - `FMusicMix` works out which track is on and how loud and bright it is, from an `EMusicMood`. A match holds the treble back until the next goal could win it, and the music dips for goals and the final whistle. So any track that loops will do. The numbers are in `UJustFootballSettings::Music`.
-- `UVolumeSave` keeps the volumes. `SVolumeDials` has the sliders, behind Sound on the main menu and in the pause menu.
+- `UVolumeSave` keeps the volumes. `SVolumeDials` has the sliders, behind Settings on the main menu and in the pause menu.
 - A phone's speaker plays next to nothing below about 400 Hz, so whatever has to be heard on one needs something above that.
 
 **Money.** Matches pay coins, and coins buy what is in the locker. It is all kept on the device, so anybody who edits the file can have what they like.

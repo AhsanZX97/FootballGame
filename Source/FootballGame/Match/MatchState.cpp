@@ -3,6 +3,8 @@
 #include "Ball/MatchBall.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Community/Feedback.h"
+#include "Community/Reminders.h"
 #include "Core/FootballLook.h"
 #include "Effects/PowerUpEffects.h"
 #include "Effects/PowerUpPickup.h"
@@ -291,6 +293,12 @@ void AMatchState::PayUp(EMatchEnd End)
 	{
 		return;
 	}
+	UFeedbackSave::NoteMatch();
+	if (UReminders* Reminders = UReminders::In(this))
+	{
+		Reminders->PutOff();
+	}
+
 	const FDateTime Now = FDateTime::Now();
 	ULockerSave* Save = ULockerSave::Load();
 

@@ -547,6 +547,37 @@ struct FMusicTuning
 	UPROPERTY(EditAnywhere, Category = "Timing") float JingleTime = 4.f;
 };
 
+/** The notifications that bring somebody back to the game, on a phone. */
+USTRUCT(BlueprintType)
+struct FReminderTuning
+{
+	GENERATED_BODY()
+
+	/** One a day for this many days, unless they play before that, which starts it all over. */
+	UPROPERTY(EditAnywhere, Category = "Reminders", meta = (ClampMin = 0, ClampMax = 60)) int32 Days = 30;
+
+	/** They come at the time of day the game was last played, but never before or after these hours. */
+	UPROPERTY(EditAnywhere, Category = "Reminders", meta = (ClampMin = 0, ClampMax = 23)) int32 Earliest = 10;
+	UPROPERTY(EditAnywhere, Category = "Reminders", meta = (ClampMin = 0, ClampMax = 23)) int32 Latest = 20;
+};
+
+/** When to ask somebody what they think of the game. */
+USTRUCT(BlueprintType)
+struct FFeedbackTuning
+{
+	GENERATED_BODY()
+
+	/** Matches they have to finish before they are asked at all. */
+	UPROPERTY(EditAnywhere, Category = "Feedback", meta = (ClampMin = 1)) int32 FirstAsk = 3;
+
+	/** How long to leave somebody alone who did not feel like it. */
+	UPROPERTY(EditAnywhere, Category = "Feedback", meta = (ClampMin = 1)) int32 MatchesBetween = 5;
+	UPROPERTY(EditAnywhere, Category = "Feedback", meta = (ClampMin = 0)) int32 DaysBetween = 2;
+
+	/** After this many times it never asks again. */
+	UPROPERTY(EditAnywhere, Category = "Feedback", meta = (ClampMin = 0)) int32 MostAsks = 2;
+};
+
 /** Every gameplay number, editable in Project Settings > Game > Just Football. */
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Just Football"))
 class FOOTBALLGAME_API UJustFootballSettings : public UDeveloperSettings
@@ -577,4 +608,6 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FEasyTuning Easy;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FMoneyTuning Money;
 	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FMusicTuning Music;
+	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FReminderTuning Reminders;
+	UPROPERTY(Config, EditAnywhere, Category = "Just Football") FFeedbackTuning Feedback;
 };
