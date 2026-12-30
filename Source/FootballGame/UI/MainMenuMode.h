@@ -11,6 +11,7 @@ class APictureBooth;
 class FLockerSession;
 class SLocker;
 class SMainMenu;
+class SShop;
 class SUpdateScreen;
 class SVersus;
 class ULockerSave;
@@ -31,6 +32,7 @@ public:
 
 	/** Null unless it is open. */
 	TSharedPtr<SLocker> GetLocker() const { return Locker; }
+	TSharedPtr<SShop> GetShop() const { return Shop; }
 	TSharedPtr<SVersus> GetVersus() const { return Versus; }
 	TSharedPtr<SUpdateScreen> GetUpdate() const { return Update; }
 	AMainMenuStage* GetStage() const { return Stage; }
@@ -45,6 +47,14 @@ private:
 	void PlayTutorial();
 	void OpenLocker();
 	void CloseLocker();
+	void OpenShop();
+	void CloseShop();
+
+	/** For the screens where looks are tried on. The menu makes way, and the player on stage wears whatever is tried on. */
+	ULockerSave* StartDressing();
+
+	/** Takes one of those off again, and puts the player back in their own look. */
+	void StopDressing(const TSharedRef<SWidget>& Screen);
 	void OpenVersus();
 	void CloseVersus();
 	void HostLobby();
@@ -74,6 +84,7 @@ private:
 	FDelegateHandle BackInFront;
 
 	TSharedPtr<SLocker> Locker;
+	TSharedPtr<SShop> Shop;
 	TSharedPtr<FLockerSession> Session;
 	TSharedPtr<SVersus> Versus;
 

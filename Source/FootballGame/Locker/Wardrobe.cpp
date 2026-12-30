@@ -59,7 +59,9 @@ namespace
 				{"Mop", LOCTEXT("HairMop", "Mop")}, {"Curls", LOCTEXT("HairCurls", "Curls")}, {"Buzz", LOCTEXT("HairBuzz", "Buzz Cut")}, {"Spiky", LOCTEXT("HairSpiky", "Spiky")}, {"Quiff", LOCTEXT("HairQuiff", "Quiff")},
 				{"SidePart", LOCTEXT("HairSidePart", "Side Part")}, {"Swoop", LOCTEXT("HairSwoop", "Swoop")}, {"Mohawk", LOCTEXT("HairMohawk", "Mohawk")}, {"FlatTop", LOCTEXT("HairFlatTop", "Flat Top")}, {"Afro", LOCTEXT("HairAfro", "Afro")},
 				{"Dreads", LOCTEXT("HairDreads", "Dreads")}, {"Bowl", LOCTEXT("HairBowl", "Bowl Cut")}, {"Bob", LOCTEXT("HairBob", "Bob")}, {"Long", LOCTEXT("HairLong", "Long")}, {"Ponytail", LOCTEXT("HairPonytail", "Ponytail")},
-				{"Bun", LOCTEXT("HairBun", "Top Knot")}, {"Bunches", LOCTEXT("HairBunches", "Bunches")}});
+				{"Bun", LOCTEXT("HairBun", "Top Knot")}, {"Bunches", LOCTEXT("HairBunches", "Bunches")},
+				{"Crop", LOCTEXT("HairCrop", "Gelled Crop")}, {"Sweep", LOCTEXT("HairSweep", "Comb Over")}, {"FauxHawk", LOCTEXT("HairFauxHawk", "Faux Hawk")}, {"TiedBack", LOCTEXT("HairTiedBack", "Tied Back")},
+				{"CurlyTail", LOCTEXT("HairCurlyTail", "Curly Tail")}, {"BigCurls", LOCTEXT("HairBigCurls", "Big Curls")}, {"Balding", LOCTEXT("HairBalding", "Thin on Top")}});
 			Worn(EWardrobe::Beard, {{"Moustache", LOCTEXT("BeardMoustache", "Moustache")}, {"Handlebar", LOCTEXT("BeardHandlebar", "Handlebar")}, OnJaw(Item("Goatee", LOCTEXT("BeardGoatee", "Goatee"), {})), OnJaw(Item("Full", LOCTEXT("BeardFull", "Full Beard"), {})), OnJaw(Item("Big", LOCTEXT("BeardBig", "Big Beard"), {}))});
 
 			Worn(EWardrobe::HeadItem, {
@@ -88,6 +90,11 @@ namespace
 			Worn(EWardrobe::Knees, {{"Pads", LOCTEXT("KneesPads", "Pads")}, {"Sleeves", LOCTEXT("KneesSleeves", "Sleeves")}});
 			Worn(EWardrobe::Extra, {{"Gloves", LOCTEXT("ExtraGloves", "Gloves")}, {"Armband", LOCTEXT("ExtraArmband", "Armband")}});
 
+			// How they look is in Lookalikes.cpp. The names are only a wink at who they are meant to be, so never put a real one here.
+			Worn(EWardrobe::Lookalike, {
+				{"Leaper", LOCTEXT("LookalikeLeaper", "Ronaldoh")}, {"Wizard", LOCTEXT("LookalikeWizard", "Messy")}, {"Showman", LOCTEXT("LookalikeShowman", "Neymaybe")}, {"Flash", LOCTEXT("LookalikeFlash", "Mbappy")},
+				{"Viking", LOCTEXT("LookalikeViking", "Goaland")}, {"Pharaoh", LOCTEXT("LookalikePharaoh", "Mo Salsa")}, {"Juggler", LOCTEXT("LookalikeJuggler", "Grinaldinho")}, {"Maestro", LOCTEXT("LookalikeMaestro", "Zidazzle")}});
+
 			// Whatever is not here is common. What the default look has on has to be free.
 			Sell(EWardrobe::Jaw, {"Default", "Round"}, {}, {});
 			Sell(EWardrobe::Ears, {"Round", "Big"}, {}, {});
@@ -96,7 +103,7 @@ namespace
 			Sell(EWardrobe::Nose, {"Button", "Tiny", "Wide"}, {}, {});
 			Sell(EWardrobe::Mouth, {"Smile", "Flat", "Little", "Frown", "Grin"}, {"Tongue", "Cat", "Fangs"}, {});
 			Sell(EWardrobe::Cheeks, {"Blush", "Freckles"}, {"Whiskers", "Swirls", "Hearts", "Paint"}, {});
-			Sell(EWardrobe::Hair, {"Mop", "Curls", "Buzz", "SidePart", "Afro", "Long"}, {"FlatTop", "Dreads", "Bun", "Bunches"}, {"Mohawk"});
+			Sell(EWardrobe::Hair, {"Mop", "Curls", "Buzz", "SidePart", "Afro", "Long"}, {"FlatTop", "Dreads", "Bun", "Bunches", "FauxHawk", "TiedBack", "CurlyTail"}, {"Mohawk"});
 			Sell(EWardrobe::Beard, {"Goatee"}, {"Handlebar", "Big"}, {});
 			Sell(EWardrobe::HeadItem, {"Cap", "Beanie", "Headband"}, {"TopHat", "CowboyHat", "SantaHat", "CatEars", "BunnyEars"}, {"Crown", "VikingHelmet", "Horns", "Halo"});
 			Sell(EWardrobe::FaceItem, {"RoundGlasses", "Plaster"}, {"StarGlasses", "ClownNose"}, {"NinjaMask"});
@@ -106,6 +113,11 @@ namespace
 			Sell(EWardrobe::Shorts, {"Regular", "Long"}, {"Mini"}, {});
 			Sell(EWardrobe::Socks, {"Long", "Crew"}, {}, {});
 			Sell(EWardrobe::Boots, {"Classic"}, {"HighTop"}, {});
+
+			for (FWardrobeItem& Person : All[EWardrobe::Lookalike])
+			{
+				Person.Price = Person.Id == "Leaper" || Person.Id == "Wizard" || Person.Id == "Juggler" ? EPrice::Legend : EPrice::Star;
+			}
 
 			for (TPair<EWardrobe, TArray<FWardrobeItem>>& Shelf : All)
 			{
@@ -224,8 +236,8 @@ const FWardrobeItem* Wardrobe::Find(EWardrobe Kind, FName Id)
 
 FName Wardrobe::Key(EWardrobe Kind, FName Id)
 {
-	const TCHAR* Names[] = {TEXT("Jaw"), TEXT("Ears"), TEXT("Eyes"), TEXT("Brows"), TEXT("Nose"), TEXT("Mouth"), TEXT("Cheeks"), TEXT("Hair"), TEXT("Beard"), TEXT("HeadItem"), TEXT("FaceItem"), TEXT("BodyItem"), TEXT("Pattern"), TEXT("Shirt"), TEXT("Shorts"), TEXT("Socks"), TEXT("Boots"), TEXT("Knees"), TEXT("Extra")};
-	static_assert(UE_ARRAY_COUNT(Names) == UE_ARRAY_COUNT(Kinds));
+	const TCHAR* Names[] = {TEXT("Jaw"), TEXT("Ears"), TEXT("Eyes"), TEXT("Brows"), TEXT("Nose"), TEXT("Mouth"), TEXT("Cheeks"), TEXT("Hair"), TEXT("Beard"), TEXT("HeadItem"), TEXT("FaceItem"), TEXT("BodyItem"), TEXT("Pattern"), TEXT("Shirt"), TEXT("Shorts"), TEXT("Socks"), TEXT("Boots"), TEXT("Knees"), TEXT("Extra"), TEXT("Lookalike")};
+	static_assert(UE_ARRAY_COUNT(Names) == UE_ARRAY_COUNT(Kinds) + 1);
 	return FName(FString::Printf(TEXT("%s.%s"), Names[static_cast<int32>(Kind)], *Id.ToString()));
 }
 

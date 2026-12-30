@@ -65,6 +65,12 @@ public:
 	/** A small button with words on it. */
 	TSharedRef<SWidget> Action(FName Name, const TAttribute<FText>& Label, FSimpleDelegate OnChosen, TAttribute<bool> bPicked = false, TAttribute<bool> bEnabled = true);
 
+	/** A big picture of a whole look, with a line of text under it. */
+	TSharedRef<SWidget> LookCard(FName Name, const TSharedRef<SWidget>& Picture, const TAttribute<FText>& Label, TAttribute<bool> bPicked, FSimpleDelegate OnChosen);
+
+	/** How many of those fit across the panel. */
+	static constexpr int32 LooksAcross = 3;
+
 	/** A picture that is always up to date, of the current look with something done to it. */
 	TSharedRef<SWidget> Picture(FName Name, EPictureOf Of, TFunction<void(FAppearance&)> With, float Size);
 	TSharedRef<SWidget> FaceIcon(int32 Cell, TFunction<TPair<FColor, FColor>()> Colours, const FLinearColor& View, FVector2D Size);

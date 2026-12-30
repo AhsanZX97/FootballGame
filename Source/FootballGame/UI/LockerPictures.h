@@ -14,7 +14,10 @@ enum class EPictureOf : uint8
 	Chest,
 	Back,
 	Hips,
-	Legs
+	Legs,
+
+	/** From the hair down to the number on the shirt. */
+	Bust
 };
 
 /** Pictures of footballers in different looks, for the cards in the locker. */

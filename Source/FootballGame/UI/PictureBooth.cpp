@@ -44,6 +44,7 @@ namespace
 		case EPictureOf::Back: return {82.0, 140.0, 155.0};
 		case EPictureOf::Hips: return {52.0, 62.0, -18.0};
 		case EPictureOf::Legs: return {22.0, 56.0, 32.0};
+		case EPictureOf::Bust: return {110.0, 118.0, 14.0};
 		default: return {80.0, 168.0, 12.0};
 		}
 	}

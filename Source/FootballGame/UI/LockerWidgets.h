@@ -28,6 +28,9 @@ namespace LockerLook
 	/** A big rounded panel with the sticker's white edge and navy outline. */
 	TSharedRef<SWidget> Panel(const FLinearColor& Fill, const FMargin& Padding, const TSharedRef<SWidget>& Content);
 
+	/** Lays a screen out for 1920 x 1080 and scales it to the window. On a phone it reaches both edges, short of any camera cut into the screen. */
+	TSharedRef<SWidget> FitScreen(const FLockerSizes& Sizes, const TSharedRef<SWidget>& Layout);
+
 	/** Something that is on or off. It has to be put in a box of FLockerSizes::Toggle. */
 	TSharedRef<SWidget> Switch(const FLockerSizes& Sizes, const TAttribute<bool>& bOn, const FSimpleDelegate& OnFlipped);
 }

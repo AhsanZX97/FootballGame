@@ -4,6 +4,7 @@
 #include "Core/JustFootballSettings.h"
 #include "Kismet/GameplayStatics.h"
 #include "Locker/LockerSave.h"
+#include "Locker/Lookalikes.h"
 #include "Locker/LockerSession.h"
 #include "Locker/Wardrobe.h"
 #include "Match/FootballMatch.h"
@@ -20,6 +21,7 @@
 #include "UI/MainMenu.h"
 #include "UI/MainMenuMode.h"
 #include "UI/PictureBooth.h"
+#include "UI/Shop.h"
 #include "UnrealClient.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Text/STextBlock.h"
@@ -406,6 +408,41 @@ void FLockerScreenSpec::Define()
 			Press(TEXT("Buy"));
 			Press(TEXT("Buy"));
 			TestEqual("both at once", Save->Wallet.GetCoins(), 0);
+		});
+
+		It("does not let anybody leave as a lookalike for nothing", [this]()
+		{
+			// As from a friend's code.
+			const FAppearance Before = Look();
+			Session->Change([](FAppearance& Changed) { Changed = Lookalikes::LookOf("Viking"); });
+			Press(TEXT("Save"));
+			TestEqual("cannot be worn out of here", Closed, 0);
+			TestFalse("nor paid for without coins", IsOffering(TEXT("Question.Buy")));
+			Press(TEXT("Question.TakeOff"));
+			TestEqual("closed", Closed, 1);
+			TestTrue("back to how they came in", ULockerSave::Load()->Worn == Before);
+		});
+
+		It("has what was bought in the shop among the presets, by name and ready to wear", [this]()
+		{
+			Save->Presets[0] = {true, Looks::Default(EFootballTeam::Away)};
+			Save->Wallet.Earn(UJustFootballSettings::Get().Money.Star);
+			Save->BuyLookalike("Viking");
+			Locker->Open(ELockerSection::Presets);
+			const auto Says = [this](const FText& Words)
+			{
+				return ScreenLayout::Arrange(Locker.ToSharedRef(), FVector2D(1920.0, 1080.0)).ContainsByPredicate([&Words](const FArrangedWidget& Shown)
+				{
+					return Shown.Widget->GetType() == "STextBlock" && static_cast<const STextBlock&>(*Shown.Widget).GetText().EqualTo(Words);
+				});
+			};
+			TestTrue("named", Says(Wardrobe::Find(EWardrobe::Lookalike, "Viking")->Name));
+			Press(TEXT("Preset.1"));
+			Press(TEXT("Preset.Wear"));
+			TestTrue("on", Look() == Lookalikes::LookOf("Viking"));
+			TestFalse("with nothing to pay", IsOffering(TEXT("Buy")));
+			Press(TEXT("Save"));
+			TestTrue("worn", ULockerSave::Load()->Worn == Lookalikes::LookOf("Viking"));
 		});
 	});
 
@@ -958,6 +995,86 @@ bool FPlayLockerThumbsTest::RunTest(const FString&)
 		const AFootballPlayerController* Controller = Cast<AFootballPlayerController>(FindMatch()->GetWorld()->GetFirstPlayerController());
 		TestTrue("the touch controls are up", Controller && Controller->IsUsingTouchscreen());
 	});
+	Do(0.3f, []() { UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0); });
+	return true;
+}
+
+/** Buys a lookalike from the main menu and puts it on, with a mouse and then with fingers. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayShopTest, "JustFootball.PlayShop.sells a look that is then in the locker",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FPlayShopTest::RunTest(const FString&)
+{
+	using namespace LockerPlay;
+
+	const auto Do = [](float Wait, TFunction<void()> Step)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(Wait));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Step]() { Step(); return true; }));
+	};
+	const auto Until = [this](const TCHAR* What, TFunction<bool()> Ready)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([Ready]() { return Ready(); }, [this, What]() { AddError(FString::Printf(TEXT("never happened: %s"), What)); return true; }, 60.f));
+	};
+	const auto Shoot = [Do, Until](const FString& Name)
+	{
+		Do(1.2f, []() {});
+		Until(TEXT("pictures"), []() { return ArePicturesReady(); });
+		Do(0.2f, [Name]() { Capture(Name); });
+		Do(0.2f, []() {});
+	};
+	const auto FindShop = []() -> TSharedPtr<SShop> { return FindController() ? FindController()->GetShop() : nullptr; };
+	const auto Worn = []() -> const FAppearance& { return FindController()->GetStage()->GetPlayer()->GetWorn(); };
+
+	const int32 Star = UJustFootballSettings::Get().Money.Star;
+	UTutorialSave::NoteSeen();
+	for (const bool bThumbs : {false, true})
+	{
+		const FString Shot = bThumbs ? TEXT("shop_thumbs_") : TEXT("shop_");
+		const auto Press = [this, bThumbs](const TSharedPtr<SWidget>& Widget, const TCHAR* What)
+		{
+			TestTrue(FString::Printf(TEXT("%s can be pressed"), What), Widget.IsValid());
+			bThumbs ? Tap(Widget) : Click(Widget);
+		};
+		const auto PressInShop = [Press, FindShop](const TCHAR* Name) { Press(FindShop() ? FindShop()->Find(Name) : nullptr, Name); };
+
+		Do(0.f, [Star]() { StartWith(Star + 45); });
+		Do(0.f, [bThumbs]() { AutomationOpenMap(bThumbs ? TEXT("/Game/Maps/Arena1v1?Touch") : TEXT("/Game/Maps/Arena1v1"), true); });
+		Until(TEXT("the menu"), []() { return FindController() && FindController()->GetMenu() && !FindLocker(); });
+		Do(2.f, [Shot]() { Capture(Shot + TEXT("1_menu")); });
+		Do(0.3f, [Press]() { Press(FindController()->GetMenu()->GetButton(EMainMenuButton::Shop), TEXT("Shop")); });
+		Until(TEXT("the shop"), [FindShop]() { return FindShop().IsValid(); });
+		Do(0.5f, [this, FindShop, Worn]() { TestTrue("somebody is tried on", Worn() == Lookalikes::LookOf(FindShop()->GetChosen())); });
+		Shoot(Shot + TEXT("2_short"));
+
+		Do(0.f, [PressInShop]() { PressInShop(TEXT("Lookalike.Viking")); });
+		Do(0.5f, [this, Worn]() { TestTrue("tried on", Worn() == Lookalikes::LookOf("Viking")); });
+		Shoot(Shot + TEXT("3_buy"));
+		Do(0.f, [PressInShop]() { PressInShop(TEXT("Buy")); });
+		Do(0.3f, [this, Star, PressInShop]()
+		{
+			TestEqual("asks first", ULockerSave::Load()->Wallet.GetCoins(), Star + 45);
+			PressInShop(TEXT("Buy"));
+		});
+		Do(0.3f, [this]()
+		{
+			const ULockerSave* Save = ULockerSave::Load();
+			TestEqual("paid", Save->Wallet.GetCoins(), 45);
+			TestTrue("among the presets", Save->Presets[0].bUsed && Save->Presets[0].Look == Lookalikes::LookOf("Viking"));
+		});
+		Shoot(Shot + TEXT("4_bought"));
+		Do(0.f, [PressInShop]() { PressInShop(TEXT("Wear")); });
+		Do(0.3f, [PressInShop]() { PressInShop(TEXT("Back")); });
+		Do(1.5f, [this, FindShop, Worn, Shot]()
+		{
+			TestFalse("the shop has closed", FindShop().IsValid());
+			TestTrue("wearing it on the menu", Worn() == Lookalikes::LookOf("Viking") && FindController()->GetStage()->GetView() == EStageView::Menu);
+			Capture(Shot + TEXT("5_menu"));
+		});
+		Do(0.3f, [Press]() { Press(FindController()->GetMenu()->GetButton(EMainMenuButton::Customize), TEXT("Customize")); });
+		Until(TEXT("the locker"), []() { return FindLocker().IsValid(); });
+		Do(0.f, []() { FindLocker()->Open(ELockerSection::Presets); });
+		Shoot(Shot + TEXT("6_presets"));
+	}
 	Do(0.3f, []() { UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0); });
 	return true;
 }

@@ -131,6 +131,27 @@ TSharedRef<SWidget> FLockerControls::Action(FName Name, const TAttribute<FText>&
 	return Button;
 }
 
+TSharedRef<SWidget> FLockerControls::LookCard(FName Name, const TSharedRef<SWidget>& Picture, const TAttribute<FText>& Label, TAttribute<bool> bPicked, FSimpleDelegate OnChosen)
+{
+	FPlatePaint Paint;
+	Paint.EdgeWidth = 5.f;
+	const TSharedRef<SWidget> Made = SNew(SPlate)
+		.Paint(Paint)
+		.Padding(FMargin(12.f, 9.f))
+		.Picked(bPicked)
+		.OnChosen(OnChosen)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox).WidthOverride(Sizes.PresetPicture).HeightOverride(Sizes.PresetPicture).HAlign(HAlign_Center).VAlign(VAlign_Center)[Picture]
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)[Words(Label, Sizes.MessageText)]
+		];
+	Remember(Name, Made);
+	return Made;
+}
+
 TSharedRef<SWidget> FLockerControls::Picture(FName Name, EPictureOf Of, TFunction<void(FAppearance&)> With, float Size)
 {
 	const TSharedRef<SBox> Frame = SNew(SBox).WidthOverride(Size).HeightOverride(Size);

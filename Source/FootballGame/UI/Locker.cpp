@@ -2,6 +2,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Locker/LockerSave.h"
+#include "Locker/Lookalikes.h"
 #include "UI/Coins.h"
 #include "UI/LockerControls.h"
 #include "UI/LockerWidgets.h"
@@ -9,9 +10,6 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SDPIScaler.h"
-#include "Widgets/Layout/SSafeZone.h"
-#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Layout/SWrapBox.h"
@@ -24,10 +22,6 @@
 
 namespace
 {
-	// Laid out for this size and scaled to fit the window, like the menu.
-	constexpr float DesignWidth = 1920.f;
-	constexpr float DesignHeight = 1080.f;
-
 	constexpr float ExitGap = 16.f;
 
 	/** Between the coins and the panel. */
@@ -135,7 +129,7 @@ void SLocker::Construct(const FArguments& Args)
 		SNew(SOverlay)
 		+ SOverlay::Slot()
 		[
-			Fit(SNew(SOverlay)
+			LockerLook::FitScreen(*Sizes, SNew(SOverlay)
 				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Fill).Padding(Margin)
 				[
 					SNew(SBox).WidthOverride(Sizes->RailWidth)[MakeRail()]
@@ -168,29 +162,6 @@ void SLocker::Construct(const FArguments& Args)
 		]
 	];
 	Open(ELockerSection::Face);
-}
-
-TSharedRef<SWidget> SLocker::Fit(const TSharedRef<SWidget>& Layout) const
-{
-	if (!Sizes->bThumbs)
-	{
-		return SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
-			[
-				SNew(SBox).WidthOverride(DesignWidth).HeightOverride(DesignHeight)[Layout]
-			];
-	}
-
-	const TSharedRef<SDPIScaler> Scaler = SNew(SDPIScaler)[Layout];
-	Scaler->SetDPIScale(TAttribute<float>::CreateLambda([Weak = TWeakPtr<SWidget>(Scaler)]()
-	{
-		const auto SizeOf = [](const TSharedPtr<SWidget>& Widget) { return Widget ? FVector2D(Widget->GetTickSpaceGeometry().GetLocalSize()) : FVector2D::ZeroVector; };
-
-		// Before it has been on screen for a frame, the game's window is the best guess.
-		FVector2D Room = SizeOf(Weak.Pin());
-		Room = Room.IsNearlyZero() ? SizeOf(FSlateApplication::Get().GetGameViewport()) : Room;
-		return Room.IsNearlyZero() ? 1.f : static_cast<float>(FMath::Min(Room.X / DesignWidth, Room.Y / DesignHeight));
-	}));
-	return SNew(SSafeZone)[Scaler];
 }
 
 TSharedRef<SWidget> SLocker::MakeRail()
@@ -392,7 +363,7 @@ TSharedRef<SWidget> SLocker::MakeQuestion()
 		.OnMouseButtonDown_Lambda([](const FGeometry&, const FPointerEvent&) { return FReply::Handled(); })
 		.Visibility_Lambda([this]() { return Question.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 		[
-			Fit(SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			LockerLook::FitScreen(*Sizes, SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
 			[
 				LockerLook::Panel(LockerLook::Gold, FMargin(46.f, 34.f), SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 26.f)
@@ -413,7 +384,16 @@ TSharedRef<SWidget> SLocker::MakeQuestion()
 						}, IsAboutPaying, TAttribute<bool>::CreateLambda([this]() { return CanAfford(); }))]
 						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.TakeOff", LOCTEXT("QuestionTakeOff", "Take Off"), [this]()
 						{
-							Session->Change([this](FAppearance& Look) { Save->Wallet.TakeBack(Look); });
+							// Without a lookalike's hair and skin there is nothing left of them, so go back to before.
+							const bool bLookalike = GetWanted().ContainsByPredicate([](const FWardrobePick& Pick) { return Pick.Kind == EWardrobe::Lookalike; });
+							Session->Change([this, bLookalike](FAppearance& Look)
+							{
+								if (bLookalike)
+								{
+									Look = Save->Worn;
+								}
+								Save->Wallet.TakeBack(Look);
+							});
 							SaveAndExit();
 						}, IsAboutPaying)]
 						+ SHorizontalBox::Slot().AutoWidth()[Answer("Question.Stay", LOCTEXT("QuestionStay", "Keep Editing"), []() {}, IsAlways)]
@@ -669,42 +649,25 @@ void SLocker::BuildKit()
 
 TSharedRef<SWidget> SLocker::MakePresetCard(int32 Index)
 {
-	const float PictureSize = Sizes->PresetPicture;
-
 	const FSavedLook& Slot = Save->Presets[Index];
 	const FName Name(FString::Printf(TEXT("Preset.%d"), Index));
-	FPlatePaint Paint;
-	Paint.EdgeWidth = 5.f;
-	const TSharedRef<SWidget> Made = SNew(SPlate)
-		.Paint(Paint)
-		.Padding(FMargin(12.f, 9.f))
-		.Picked_Lambda([this, Index]() { return Preset == Index; })
-		.OnChosen_Lambda([this, Index]() { Preset = Index; Message = FText::GetEmpty(); AskedAbout = NAME_None; })
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SBox).WidthOverride(PictureSize).HeightOverride(PictureSize).HAlign(HAlign_Center).VAlign(VAlign_Center)
-				[
-					Slot.bUsed ? Controls->Picture(Name, EPictureOf::Whole, [Kept = Slot.Look](FAppearance& Shown) { Shown = Kept; }, PictureSize)
-						: StaticCastSharedRef<SWidget>(Words(LOCTEXT("EmptyPreset", "Empty"), Sizes->RowText, StickerLook::Ink.CopyWithNewOpacity(0.45f)))
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)[Words(FText::AsNumber(Index + 1), Sizes->MessageText)]
-		];
-	Controls->Remember(Name, Made);
-	return Made;
+	const TSharedRef<SWidget> Picture = Slot.bUsed ? Controls->Picture(Name, EPictureOf::Whole, [Kept = Slot.Look](FAppearance& Shown) { Shown = Kept; }, Sizes->PresetPicture)
+		: StaticCastSharedRef<SWidget>(Words(LOCTEXT("EmptyPreset", "Empty"), Sizes->RowText, StickerLook::Ink.CopyWithNewOpacity(0.45f)));
+
+	// A lookalike goes by their name, until something about them is changed.
+	const FWardrobeItem* Person = Slot.bUsed ? Wardrobe::Find(EWardrobe::Lookalike, Lookalikes::Behind(Slot.Look)) : nullptr;
+	const FText Label = Person && Lookalikes::LookOf(Person->Id) == Slot.Look ? Person->Name : FText::AsNumber(Index + 1);
+	return Controls->LookCard(Name, Picture, Label, TAttribute<bool>::CreateLambda([this, Index]() { return Preset == Index; }),
+		FSimpleDelegate::CreateLambda([this, Index]() { Preset = Index; Message = FText::GetEmpty(); AskedAbout = NAME_None; }));
 }
 
 void SLocker::BuildPresets()
 {
-	constexpr int32 Across = 3;
-
 	Controls->Heading(LOCTEXT("PresetSlots", "Your Looks"));
 	const TSharedRef<SUniformGridPanel> Grid = SNew(SUniformGridPanel).SlotPadding(FMargin(0.f, 0.f, 8.f, 8.f));
 	for (int32 Index = 0; Index < Save->Presets.Num(); ++Index)
 	{
-		Grid->AddSlot(Index % Across, Index / Across)[MakePresetCard(Index)];
+		Grid->AddSlot(Index % FLockerControls::LooksAcross, Index / FLockerControls::LooksAcross)[MakePresetCard(Index)];
 	}
 
 	const auto IsUsed = TAttribute<bool>::CreateLambda([this]() { return Save->Presets[Preset].bUsed; });

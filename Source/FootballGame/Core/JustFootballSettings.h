@@ -357,6 +357,10 @@ struct FMoneyTuning
 	UPROPERTY(EditAnywhere, Category = "Prices", meta = (ClampMin = 0)) int32 Common = 200;
 	UPROPERTY(EditAnywhere, Category = "Prices", meta = (ClampMin = 0)) int32 Nice = 700;
 	UPROPERTY(EditAnywhere, Category = "Prices", meta = (ClampMin = 0)) int32 Best = 2500;
+
+	/** A lookalike, with everything it wears, and one of the most famous. */
+	UPROPERTY(EditAnywhere, Category = "Prices", meta = (ClampMin = 0)) int32 Star = 1500;
+	UPROPERTY(EditAnywhere, Category = "Prices", meta = (ClampMin = 0)) int32 Legend = 3000;
 };
 
 USTRUCT(BlueprintType)

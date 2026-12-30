@@ -45,7 +45,7 @@ namespace
 		float CornerHeight;
 		int32 CornerText;
 	};
-	constexpr FButtonSizes ForMouse = {580.f, 132.f, 98.f, 52, 32, 1420.f, 38, 28, 226.f, 86.f, 26};
+	constexpr FButtonSizes ForMouse = {660.f, 132.f, 98.f, 52, 32, 1420.f, 38, 28, 226.f, 86.f, 26};
 	constexpr FButtonSizes ForThumbs = {680.f, 164.f, 132.f, 64, 44, 1780.f, 48, 36, 306.f, 124.f, 38};
 
 	const FStickerPaint Gold = {StickerLook::Hex(0xFFDC1A), StickerLook::Hex(0xFFA800), StickerLook::Hex(0xF86800)};
@@ -195,10 +195,14 @@ TSharedRef<SWidget> SMainMenu::MakeButtons(const FArguments& Args)
 	const TSharedRef<SWidget> Play = Add(EMainMenuButton::Play, LOCTEXT("PlayNow", "Play Now"), Gold, Sizes.PlayText, OnPlay);
 	const TSharedRef<SWidget> Customize = Add(EMainMenuButton::Customize, LOCTEXT("Customize", "Customize"), Green, Sizes.SmallText, Args._OnCustomize);
 	const TSharedRef<SHorizontalBox> SmallButtons = SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.45f)[Customize];
+		+ SHorizontalBox::Slot().FillWidth(1.8f)[Customize]
+		+ SHorizontalBox::Slot().FillWidth(1.f).Padding(ButtonGap, 0.f, 0.f, 0.f)
+		[
+			Add(EMainMenuButton::Shop, LOCTEXT("Shop", "Shop"), Red, Sizes.SmallText, Args._OnShop)
+		];
 	if (!Args._Thumbs)
 	{
-		SmallButtons->AddSlot().FillWidth(1.f).Padding(ButtonGap, 0.f, 0.f, 0.f)
+		SmallButtons->AddSlot().FillWidth(0.9f).Padding(ButtonGap, 0.f, 0.f, 0.f)
 		[
 			Add(EMainMenuButton::Exit, LOCTEXT("Exit", "Exit"), Blue, Sizes.SmallText, Args._OnExit)
 		];

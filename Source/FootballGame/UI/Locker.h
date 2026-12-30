@@ -88,8 +88,6 @@ public:
 	virtual FReply OnMouseWheel(const FGeometry& Geometry, const FPointerEvent& Event) override;
 
 private:
-	/** Scales a layout to the window. On a phone it reaches both edges, short of any camera cut into the screen. */
-	TSharedRef<SWidget> Fit(const TSharedRef<SWidget>& Layout) const;
 	TSharedRef<SWidget> MakeRail();
 	TSharedRef<SWidget> MakeTools();
 	TSharedRef<SWidget> MakeBuyButton();

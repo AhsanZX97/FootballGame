@@ -27,17 +27,17 @@ struct FOOTBALLGAME_API FWallet
 	/** Whether they can wear something. Everybody has what is free, and can always go without. */
 	bool Owns(EWardrobe Kind, FName Id) const;
 
-	/** What a look has on that is not theirs yet, each thing once. */
+	/** What a look has on that is not theirs yet, each thing once. A lookalike stands for everything it comes with. */
 	TArray<FWardrobePick> Missing(const FAppearance& Look) const;
 
 	/** Nothing for what is already theirs. */
 	int32 PriceOf(EWardrobe Kind, FName Id) const;
 	int32 PriceOf(TConstArrayView<FWardrobePick> Picks) const;
 
-	/** All of them, or none if they cannot pay for the lot. */
+	/** All of them, or none if they cannot pay for the lot. A lookalike brings everything it wears. */
 	bool Buy(TConstArrayView<FWardrobePick> Picks);
 
-	/** Swaps whatever is not theirs for what the default look has there. */
+	/** Swaps whatever is not theirs for what the default look has there, and a lookalike that is not theirs for the whole default look. */
 	void TakeBack(FAppearance& Look) const;
 
 	/** Whether a win now would be their first of the day, by this device's clock. Turning the clock back does not bring the day round again. */

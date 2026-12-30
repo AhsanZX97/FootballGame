@@ -1,5 +1,6 @@
 #include "Locker/LockerSave.h"
 #include "Kismet/GameplayStatics.h"
+#include "Locker/Lookalikes.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
@@ -24,7 +25,7 @@ ULockerSave* ULockerSave::Load()
 	}
 	Save->Worn.Tidy();
 	Save->Wallet.TakeBack(Save->Worn);
-	Save->Presets.SetNum(PresetCount);
+	Save->Presets.SetNum(FMath::Max(PresetCount, Save->Presets.Num()));
 	for (FSavedLook& Preset : Save->Presets)
 	{
 		Preset.Look.Tidy();
@@ -35,6 +36,22 @@ ULockerSave* ULockerSave::Load()
 	}
 	Save->bHasPrices = true;
 	return Save;
+}
+
+bool ULockerSave::BuyLookalike(FName Id)
+{
+	if (Wallet.Owns(EWardrobe::Lookalike, Id) || !Wallet.Buy({{EWardrobe::Lookalike, Id}}))
+	{
+		return false;
+	}
+	FSavedLook* Empty = Presets.FindByPredicate([](const FSavedLook& Preset) { return !Preset.bUsed; });
+	(Empty ? *Empty : Presets.AddDefaulted_GetRef()) = {true, Lookalikes::LookOf(Id)};
+	return true;
+}
+
+bool ULockerSave::IsKept(const FAppearance& Look) const
+{
+	return Look == Looks::Default(EFootballTeam::Home) || Presets.ContainsByPredicate([&Look](const FSavedLook& Preset) { return Preset.bUsed && Preset.Look == Look; });
 }
 
 bool ULockerSave::Store() const

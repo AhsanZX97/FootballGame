@@ -103,7 +103,45 @@ def swoop(P):
     for x0, x1, z1, r in ((8, -17, 117, 6.5), (12, -8, 120, 6.0), (14, 2, 125, 5.5), (15, 12, 126, 5.0)):
         a, b = V(x0, -13, 145), V(x1, -23.5 + abs(x1) * .45, z1); m = (a + b) / 2 + V(0, -7.5, 4); d = smin(d, chain(P, [(a, r), (m, r), (b, .8)], 2.5), 1.6)
     return d
-HAIR = dict(Mop=mop, Curls=curls, Buzz=buzz, Spiky=spiky, Mohawk=mohawk, Afro=afro, Ponytail=ponytail, Bun=bun, Long=long_, Bob=bob, Bowl=bowl, SidePart=side_part, Quiff=quiff, Bunches=bunches, Dreads=dreads, FlatTop=flat_top, Swoop=swoop)
+def crop(P):
+    """Clipped sides, and a gelled top that is pushed up at the front."""
+    d = smin(buzz(P), blob(P, (0, 0, 143.5), (18.5, 18, 7.5)), 3)
+    for x, y, lean in ((-12, -9, 3), (-5, -12.5, 4), (2, -13, 5), (9, -11, 5)): d = smin(d, cone(P, V(x, y, 145.5 - abs(x) * .2), V(x + lean, y - 5, 153.5 - abs(x + 3) * .35), 7.6, 2.6), 3.2)
+    for x, y in ((-8, -1), (1, -3), (10, -1), (-4, 8), (6, 8)): d = smin(d, cone(P, V(x, y, 145.5 - abs(x) * .2), V(x + 3, y - 5, 151.5 - abs(x) * .3), 7.0, 2.6), 2.6)
+    return d
+def sweep(P):
+    """Short at the sides, with a thick top combed over to one side."""
+    d = smin(scalp(P, 1.3, 123), nape(P), 4)
+    for y, z, ln, r in ((-15.5, 143.5, 15, 5.4), (-10, 147.5, 17.5, 6.2), (-3, 149.5, 18, 6.6), (5, 149, 17.5, 6.8), (13, 145, 15, 6.6)): d = smin(d, chain(P, [(V(-ln + 1, y + 2, z - 5), r * .72), (V(-ln * .35, y - 1, z + 1.8), r), (V(ln * .45, y - 1.5, z), r * .95), (V(ln + 3, y + 1, z - 8.5), r * .45)], 2.5), 1.5)
+    return d
+def faux_hawk(P):
+    """A strip of tufts over clipped sides."""
+    d = smin(scalp(P, .7, 123), blob(P, (0, 1, 144.5), (13, 20, 7)), 2.5); rng = np.random.RandomState(5)
+    for i, (y, z, tall) in enumerate(((-16, 143.5, 9.5), (-10, 147.5, 11.5), (-3, 149, 11), (5, 149, 10), (12, 146, 9), (18, 141, 7))):
+        for x in (-8, 0, 8): d = smin(d, cone(P, V(x, y, z - abs(x) * .25), V(x * 1.3 + rng.uniform(-2.5, 2.5), y - 5 + i * 2.2 + rng.uniform(-1.5, 1.5), z + tall - abs(x) * .45), 5.8, 2.3), 1.3)
+    return d
+def combed(P, grow=2.2): return swept(P, grow) + .45 * np.cos(np.arctan2(P[..., 0], P[..., 2] - 121) * 20) * step(P[..., 2], 122, 130)
+def tied_back(P):
+    """Long hair pulled back flat into a knot behind."""
+    return smin(smin(combed(P), blob(P, (0, 21.5, 150), (10.0, 9.0, 9.0), rot(x=-40)), 1.2), torus(P, (0, 16.5, 144.5), 5.6, 2.0, (0, .7, .7)), .6)
+def curly_tail(P):
+    """Long curls tied behind the head, which fan out over the shoulders."""
+    d = combed(P, 2.4); d = smin(d, blob(P, (0, 25, 134), (11, 8, 9)), 2); rng = np.random.RandomState(6)
+    for a in np.linspace(-1, 1, 9):
+        for back in (0, 1):
+            pts = [(V(a * 7, 24 + back * 4, 134), 3.6)]
+            for t in (.25, .5, .75, 1): pts.append((V(a * (7 + 27 * t ** .6) + 2.4 * np.cos(t * 13 + a * 5 + back), 24 + back * 6 - 9 * t * abs(a) + 2.4 * np.sin(t * 13 + a * 5), 134 - (42 - abs(a) * 4 - back * 4) * t), 4.0 - 1.6 * t * t + rng.uniform(-.2, .3)))
+            d = smin(d, chain(P, pts, 1.6), .8)
+    return d
+def big_curls(P):
+    """A loose mass of curls, down to the ears."""
+    c, r = V(0, 4.5, 134.5), V(27.0, 24.5, 21.5); d = ellipsoid(P, c, tuple(r)); rng = np.random.RandomState(9); n = 95
+    for i in range(n):
+        z = 1 - 1.75 * (i + .5) / n; w = np.sqrt(1 - z * z); t = np.pi * (1 + 5 ** .5) * i; d = smin(d, ball(P, c + V(w * np.cos(t), w * np.sin(t), z) * r * rng.uniform(.95, 1.06), rng.uniform(4.8, 6.4)), .9)
+    return smax(smin(smax(d, 117 - P[..., 2], 3), nape(P), 3), -blob(P, (0, -27, 114), (21.0, 24, 19.5)), 2.5)
+def balding(P): return smax(scalp(P, 1.5, 119.5), plane(P, V(0, 10, 138.5), (0, -.38, 1)), 1.0)
+HAIR = dict(Mop=mop, Curls=curls, Buzz=buzz, Spiky=spiky, Mohawk=mohawk, Afro=afro, Ponytail=ponytail, Bun=bun, Long=long_, Bob=bob, Bowl=bowl, SidePart=side_part, Quiff=quiff, Bunches=bunches, Dreads=dreads, FlatTop=flat_top, Swoop=swoop,
+    Crop=crop, Sweep=sweep, FauxHawk=faux_hawk, TiedBack=tied_back, CurlyTail=curly_tail, BigCurls=big_curls, Balding=balding)
 
 # ---- beards --------------------------------------------------------------------------------------------------------------
 def tache(q): return np.minimum(seg2(q, (0.6, 112.6), (5.6, 112.0), 2.7), seg2(q, (5.6, 112.0), (9.6, 110.4), 1.9))

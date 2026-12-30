@@ -7,8 +7,12 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SDPIScaler.h"
+#include "Widgets/Layout/SSafeZone.h"
+#include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/SViewport.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "JustFootball"
@@ -92,6 +96,32 @@ const FEditableTextBoxStyle& LockerLook::TextBox()
 		.SetBackgroundColor(FLinearColor::White)
 		.SetPadding(FMargin(12.f, 9.f));
 	return Style;
+}
+
+TSharedRef<SWidget> LockerLook::FitScreen(const FLockerSizes& Sizes, const TSharedRef<SWidget>& Layout)
+{
+	constexpr float DesignWidth = 1920.f;
+	constexpr float DesignHeight = 1080.f;
+
+	if (!Sizes.bThumbs)
+	{
+		return SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
+			[
+				SNew(SBox).WidthOverride(DesignWidth).HeightOverride(DesignHeight)[Layout]
+			];
+	}
+
+	const TSharedRef<SDPIScaler> Scaler = SNew(SDPIScaler)[Layout];
+	Scaler->SetDPIScale(TAttribute<float>::CreateLambda([Weak = TWeakPtr<SWidget>(Scaler)]()
+	{
+		const auto SizeOf = [](const TSharedPtr<SWidget>& Widget) { return Widget ? FVector2D(Widget->GetTickSpaceGeometry().GetLocalSize()) : FVector2D::ZeroVector; };
+
+		// Before it has been on screen for a frame, the game's window is the best guess.
+		FVector2D Room = SizeOf(Weak.Pin());
+		Room = Room.IsNearlyZero() ? SizeOf(FSlateApplication::Get().GetGameViewport()) : Room;
+		return Room.IsNearlyZero() ? 1.f : static_cast<float>(FMath::Min(Room.X / DesignWidth, Room.Y / DesignHeight));
+	}));
+	return SNew(SSafeZone)[Scaler];
 }
 
 TSharedRef<SWidget> LockerLook::Panel(const FLinearColor& Fill, const FMargin& Padding, const TSharedRef<SWidget>& Content)

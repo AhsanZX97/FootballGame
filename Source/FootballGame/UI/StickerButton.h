@@ -17,7 +17,7 @@ namespace StickerLook
 	inline const FLinearColor Ink = Hex(0x000E20);
 
 	/** Fat outlined lettering, like the logo's. */
-	TSharedRef<SWidget> Lettering(const FText& Text, int32 Size, const FLinearColor& Colour, const FLinearColor& Outline = Ink);
+	TSharedRef<SWidget> Lettering(const TAttribute<FText>& Text, int32 Size, const FLinearColor& Colour, const FLinearColor& Outline = Ink);
 
 	/** For buttons that do all their own drawing. */
 	const FButtonStyle& BlankStyle();
@@ -44,7 +44,7 @@ public:
 		, _Sound(EMenuSound::Press)
 	{
 	}
-		SLATE_ARGUMENT(FText, Label)
+		SLATE_ATTRIBUTE(FText, Label)
 		SLATE_ARGUMENT(FStickerPaint, Paint)
 		SLATE_ARGUMENT(int32, FontSize)
 

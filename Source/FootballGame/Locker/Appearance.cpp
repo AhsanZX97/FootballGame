@@ -262,16 +262,24 @@ FAppearance Looks::InTeamKit(const FAppearance& Look, EFootballTeam Team)
 
 FAppearance Looks::OfComputer(int32 Seat)
 {
-	/** Picked by eye. Each makes a different person. */
-	constexpr int32 People[] = {21, 4, 33, 12};
+	struct FPerson
+	{
+		int32 Seed;
+		const TCHAR* Hair;
+	};
+
+	/** Picked by eye. Each makes a different person. Their hair is named so that they do not change when there are more hairstyles. */
+	constexpr FPerson People[] = {{21, TEXT("Mohawk")}, {4, TEXT("Dreads")}, {33, TEXT("Bowl")}, {12, TEXT("SidePart")}};
 
 	const EFootballTeam Team = Football::TeamOf(Seat);
 	if (Seat < 2)
 	{
 		return InTeamKit(Default(Team), Team);
 	}
-	FRandomStream Dice(People[Seat % UE_ARRAY_COUNT(People)]);
+	const FPerson& Person = People[Seat % UE_ARRAY_COUNT(People)];
+	FRandomStream Dice(Person.Seed);
 	FAppearance Look = Random(Dice);
+	Look.Hair = Person.Hair;
 	Look.Number = Team == EFootballTeam::Home ? 7 : 11;
 	return InTeamKit(Look, Team);
 }

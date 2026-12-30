@@ -126,6 +126,7 @@ BEGIN_DEFINE_SPEC(FMainMenuSpec, "JustFootball.MainMenu",
 	int32 Humans = 0;
 	int32 Exits = 0;
 	int32 Customizes = 0;
+	int32 Shops = 0;
 	int32 Privacies = 0;
 	int32 Tutorials = 0;
 	FVolumes Volumes;
@@ -169,6 +170,7 @@ void FMainMenuSpec::Define()
 		Humans = 0;
 		Exits = 0;
 		Customizes = 0;
+		Shops = 0;
 		Privacies = 0;
 		Tutorials = 0;
 		Volumes = {0.5f, 0.5f};
@@ -181,6 +183,7 @@ void FMainMenuSpec::Define()
 			.OnVsComputer_Lambda([this](EMatchMode Chosen) { ++Matches; Mode = Chosen; })
 			.OnVsHuman_Lambda([this]() { ++Humans; })
 			.OnCustomize_Lambda([this]() { ++Customizes; })
+			.OnShop_Lambda([this]() { ++Shops; })
 			.OnPrivacy_Lambda([this]() { ++Privacies; })
 			.OnTutorial_Lambda([this]() { ++Tutorials; })
 			.OnExit_Lambda([this]() { ++Exits; });
@@ -259,6 +262,13 @@ void FMainMenuSpec::Define()
 		PressEnterOn(EMainMenuButton::Customize);
 		TestEqual("customizes", Customizes, 1);
 		TestEqual("matches", Matches, 0);
+	});
+
+	It("opens the shop when Shop is pressed", [this]()
+	{
+		PressEnterOn(EMainMenuButton::Shop);
+		TestEqual("shops", Shops, 1);
+		TestEqual("customizes", Customizes, 0);
 	});
 
 	It("has the privacy policy behind Settings", [this]()
@@ -387,7 +397,7 @@ void FMainMenuSpec::Define()
 				}
 				return Count;
 			};
-			TestEqual("buttons", CountButtons(), 4);
+			TestEqual("buttons", CountButtons(), 5);
 			PressEnterOn(EMainMenuButton::Play);
 			TestEqual("buttons for choosing who to play", CountButtons(), 6);
 		});
@@ -466,7 +476,9 @@ bool FPlayMenuTest::RunTest(const FString&)
 		const TSharedRef<SWidget> Customize = Menu->GetButton(EMainMenuButton::Customize);
 		TestTrue("Play Now is picked to start with", Play->HasKeyboardFocus());
 		Tap(EKeys::Down);
-		TestTrue("down picks Customize", Customize->HasKeyboardFocus());
+		TestTrue("down picks Shop, in the middle", Menu->GetButton(EMainMenuButton::Shop)->HasKeyboardFocus());
+		Tap(EKeys::Left);
+		TestTrue("with Customize next to it", Customize->HasKeyboardFocus());
 		Tap(EKeys::Up);
 		TestTrue("up goes back to Play Now", Play->HasKeyboardFocus());
 

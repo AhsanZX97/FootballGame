@@ -15,6 +15,7 @@ enum class EMainMenuButton : uint8
 {
 	Play,
 	Customize,
+	Shop,
 	Exit,
 	Settings,
 	Feedback,
@@ -49,13 +50,14 @@ public:
 		/** Has never played, so Play Now is the tutorial, just this once. */
 		SLATE_ARGUMENT(bool, Newcomer)
 
-		/** How many they have to spend on customizing. */
+		/** How many they have to spend. */
 		SLATE_ATTRIBUTE(int32, Coins)
 		SLATE_ATTRIBUTE(FVolumes, Volumes)
 		SLATE_EVENT(FOnVolumesChanged, OnVolumes)
 		SLATE_EVENT(FOnMatchChosen, OnVsComputer)
 		SLATE_EVENT(FSimpleDelegate, OnVsHuman)
 		SLATE_EVENT(FSimpleDelegate, OnCustomize)
+		SLATE_EVENT(FSimpleDelegate, OnShop)
 		SLATE_EVENT(FSimpleDelegate, OnPrivacy)
 		SLATE_EVENT(FSimpleDelegate, OnTutorial)
 		SLATE_ATTRIBUTE(bool, Reminders)

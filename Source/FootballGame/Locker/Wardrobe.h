@@ -28,7 +28,10 @@ enum class EWardrobe : uint8
 	Knees,
 
 	/** Gloves and the armband, which are simply on or off. */
-	Extra
+	Extra,
+
+	/** Somebody's whole look, which Lookalikes has. Buying one brings everything it wears. */
+	Lookalike
 };
 
 /** What sort of price something has. FMoneyTuning says how many coins that is. */
@@ -38,7 +41,11 @@ enum class EPrice : uint8
 	Free,
 	Common,
 	Nice,
-	Best
+	Best,
+
+	/** Only for lookalikes, and more for the most famous. */
+	Star,
+	Legend
 };
 
 /** One thing to choose. */
@@ -81,6 +88,7 @@ struct FWardrobeItem
  */
 namespace Wardrobe
 {
+	/** What a look is put together from, so everything but the lookalikes. */
 	inline const EWardrobe Kinds[] = {EWardrobe::Jaw, EWardrobe::Ears, EWardrobe::Eyes, EWardrobe::Brows, EWardrobe::Nose, EWardrobe::Mouth, EWardrobe::Cheeks, EWardrobe::Hair, EWardrobe::Beard,
 		EWardrobe::HeadItem, EWardrobe::FaceItem, EWardrobe::BodyItem, EWardrobe::Pattern, EWardrobe::Shirt, EWardrobe::Shorts, EWardrobe::Socks, EWardrobe::Boots, EWardrobe::Knees, EWardrobe::Extra};
 

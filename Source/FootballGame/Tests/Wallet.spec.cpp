@@ -2,6 +2,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Locker/Appearance.h"
 #include "Locker/LockerSave.h"
+#include "Locker/Lookalikes.h"
 #include "Locker/Wallet.h"
 #include "Misc/AutomationTest.h"
 
@@ -222,6 +223,130 @@ void FWalletSpec::Define()
 			Now->Presets[2] = {true, Fancy()};
 			Now->Store();
 			TestTrue("left alone", ULockerSave::Load()->Presets[2].Look == Fancy());
+		});
+	});
+
+	Describe("buying a lookalike in the shop", [this]()
+	{
+		BeforeEach([]() { UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0); });
+		AfterEach([]() { UGameplayStatics::DeleteGameInSlot(ULockerSave::FileName(), 0); });
+
+		It("adds them to the presets, in the first empty one", [this]()
+		{
+			ULockerSave* Save = ULockerSave::Load();
+			Save->Presets[0] = {true, Fancy()};
+			TestFalse("not without the coins", Save->BuyLookalike("Viking"));
+			TestFalse("nor is anything kept", Save->Presets[1].bUsed);
+			Save->Wallet.Earn(Money().Star * 2);
+			TestTrue("bought", Save->BuyLookalike("Viking"));
+			TestTrue("written", Save->Store());
+
+			const ULockerSave* Back = ULockerSave::Load();
+			TestTrue("theirs", Back->Wallet.Owns(EWardrobe::Lookalike, "Viking"));
+			TestTrue("what was kept is still there", Back->Presets[0].Look == Fancy());
+			TestTrue("next to it", Back->Presets[1].bUsed && Back->Presets[1].Look == Lookalikes::LookOf("Viking"));
+			TestFalse("and only once", Back->Presets[2].bUsed);
+
+			TestFalse("not sold twice", Save->BuyLookalike("Viking"));
+			TestEqual("nor paid for twice", Save->Wallet.GetCoins(), Money().Star);
+		});
+
+		It("makes room when the presets are full, rather than losing one", [this]()
+		{
+			ULockerSave* Save = ULockerSave::Load();
+			for (FSavedLook& Preset : Save->Presets)
+			{
+				Preset = {true, Fancy()};
+			}
+			Save->Wallet.Earn(Money().Star);
+			TestTrue("bought", Save->BuyLookalike("Viking"));
+			Save->Store();
+			const ULockerSave* Back = ULockerSave::Load();
+			TestEqual("one more", Back->Presets.Num(), ULockerSave::PresetCount + 1);
+			TestTrue("at the end", Back->Presets.Last().Look == Lookalikes::LookOf("Viking"));
+			TestTrue("the others as they were", Back->Presets[ULockerSave::PresetCount - 1].Look == Fancy());
+		});
+
+		It("knows which looks can be had back", [this]()
+		{
+			ULockerSave* Save = ULockerSave::Load();
+			TestTrue("what everybody starts in", Save->IsKept(Save->Worn));
+			TestFalse("not one that is only worn", Save->IsKept(Fancy()));
+			Save->Presets[3] = {true, Fancy()};
+			TestTrue("one in a preset", Save->IsKept(Fancy()));
+		});
+	});
+
+	Describe("a lookalike", [this]()
+	{
+		It("is made of things there are, and is recognised by them", [this]()
+		{
+			for (const FWardrobeItem& Person : Wardrobe::Items(EWardrobe::Lookalike))
+			{
+				const FAppearance Look = Lookalikes::LookOf(Person.Id);
+				FAppearance Same = Look;
+				Same.ForEachStyle([this, &Person](EWardrobe Kind, FName& Style)
+				{
+					TestTrue(FString::Printf(TEXT("%s wears %s"), *Person.Id.ToString(), *Style.ToString()), Style.IsNone() || Wardrobe::Find(Kind, Style));
+				});
+				TestFalse(Person.Id.ToString() + TEXT(" is somebody"), Look == Looks::Default(EFootballTeam::Home));
+				TestEqual("recognised", Lookalikes::Behind(Look), Person.Id);
+				Same.Number = 99;
+				Same.ShirtColour = FColor::Magenta;
+				Same.Mouth.Style = "Kiss";
+				TestEqual("in another kit too", Lookalikes::Behind(Same), Person.Id);
+				Same.Hair = "Bob";
+				TestTrue("but not with other hair", Lookalikes::Behind(Same).IsNone());
+
+				const TOptional<FAppearance> Read = LookCode::Read(LookCode::Write(Look));
+				TestTrue("survives being sent to a friend", Read && *Read == Look);
+			}
+			for (const EFootballTeam Team : {EFootballTeam::Home, EFootballTeam::Away})
+			{
+				TestTrue("nobody starts as one", Lookalikes::Behind(Looks::Default(Team)).IsNone());
+			}
+		});
+
+		It("costs one price for everything they wear, which is theirs from then on", [this]()
+		{
+			for (const FWardrobeItem& Person : Wardrobe::Items(EWardrobe::Lookalike))
+			{
+				const FAppearance Look = Lookalikes::LookOf(Person.Id);
+				FWallet Wallet;
+				const TArray<FWardrobePick> Wanted = Wallet.Missing(Look);
+				TestTrue(Person.Id.ToString(), Wanted == TArray<FWardrobePick>{{EWardrobe::Lookalike, Person.Id}});
+				const int32 Price = Wallet.PriceOf(Wanted);
+				TestEqual("price", Price, Person.Price == EPrice::Legend ? Money().Legend : Money().Star);
+				Wallet.Earn(Price - 1);
+				TestFalse("not a coin less", Wallet.Buy(Wanted));
+				Wallet.Earn(1);
+				TestTrue("bought", Wallet.Buy(Wanted));
+				TestTrue("all of it theirs", Wallet.Missing(Look).IsEmpty() && Wallet.Owns(EWardrobe::Hair, Look.Hair) && Wallet.Owns(EWardrobe::Mouth, Look.Mouth.Style));
+				FAppearance Kept = Look;
+				Wallet.TakeBack(Kept);
+				TestTrue("and stays on", Kept == Look);
+			}
+		});
+
+		It("still costs the same with all the pieces bought already", [this]()
+		{
+			FWallet Wallet;
+			Wallet.Earn(1000000);
+			const FAppearance Look = Lookalikes::LookOf("Wizard");
+			Wallet.Buy({{EWardrobe::Hair, Look.Hair}, {EWardrobe::Beard, Look.Beard}, {EWardrobe::Extra, "Armband"}});
+			TestEqual("price", Wallet.PriceOf(Wallet.Missing(Look)), Money().Legend);
+			FAppearance Taken = Look;
+			Wallet.TakeBack(Taken);
+			TestTrue("and is not worn before that", Wallet.Missing(Taken).IsEmpty());
+		});
+
+		It("does not bring what has been put on over it", [this]()
+		{
+			FAppearance Look = Lookalikes::LookOf("Maestro");
+			Looks::PutOn(Look.HeadItems[0], EWardrobe::HeadItem, "Crown");
+			const TArray<FWardrobePick> Wanted = FWallet().Missing(Look);
+			TestEqual("two things", Wanted.Num(), 2);
+			TestEqual("price", FWallet().PriceOf(Wanted), Money().Star + Money().Best);
 		});
 	});
 }

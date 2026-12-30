@@ -26,6 +26,7 @@
 #include "UI/MainMenu.h"
 #include "UI/MainMenuStage.h"
 #include "UI/PictureBooth.h"
+#include "UI/Shop.h"
 #include "UI/UpdateScreen.h"
 #include "UI/Versus.h"
 
@@ -67,6 +68,7 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 		.OnVsComputer_UObject(this, &AMainMenuController::PlayMatch)
 		.OnVsHuman_UObject(this, &AMainMenuController::OpenVersus)
 		.OnCustomize_UObject(this, &AMainMenuController::OpenLocker)
+		.OnShop_UObject(this, &AMainMenuController::OpenShop)
 		.OnPrivacy_Lambda([]() { FPlatformProcess::LaunchURL(PrivacyPolicy, nullptr, nullptr); })
 		.OnTutorial_UObject(this, &AMainMenuController::PlayTutorial)
 		.Reminders_Lambda([this]() { return UReminders::In(this)->AreOn(); })
@@ -135,7 +137,7 @@ void AMainMenuController::TickUpdate()
 	ShowOnScreen(Update.ToSharedRef());
 }
 
-void AMainMenuController::OpenLocker()
+ULockerSave* AMainMenuController::StartDressing()
 {
 	ULockerSave* Save = ULockerSave::Load();
 	Session = MakeShared<FLockerSession>(Save->Worn);
@@ -144,8 +146,25 @@ void AMainMenuController::OpenLocker()
 	{
 		Booth = GetWorld()->SpawnActor<APictureBooth>();
 	}
-
 	GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Menu.ToSharedRef());
+	return Save;
+}
+
+void AMainMenuController::StopDressing(const TSharedRef<SWidget>& Screen)
+{
+	GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Screen);
+	Session.Reset();
+
+	const ULockerSave* Save = ULockerSave::Load();
+	Coins = Save->Wallet.GetCoins();
+	Stage->Show(EStageView::Menu);
+	Stage->Dress(Save->Worn);
+	ShowOnScreen(Menu.ToSharedRef());
+}
+
+void AMainMenuController::OpenLocker()
+{
+	ULockerSave* Save = StartDressing();
 	SAssignNew(Locker, SLocker)
 		.Session(Session)
 		.Save(Save)
@@ -162,15 +181,29 @@ void AMainMenuController::OpenLocker()
 
 void AMainMenuController::CloseLocker()
 {
-	GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(Locker.ToSharedRef());
+	StopDressing(Locker.ToSharedRef());
 	Locker.Reset();
-	Session.Reset();
+}
 
-	const ULockerSave* Save = ULockerSave::Load();
-	Coins = Save->Wallet.GetCoins();
-	Stage->Show(EStageView::Menu);
-	Stage->Dress(Save->Worn);
-	ShowOnScreen(Menu.ToSharedRef());
+void AMainMenuController::OpenShop()
+{
+	ULockerSave* Save = StartDressing();
+	Stage->Show(EStageView::Whole);
+	SAssignNew(Shop, SShop)
+		.Session(Session)
+		.Save(Save)
+		.Pictures(Booth)
+		.Thumbs(bThumbs)
+		.OnTurn_UObject(Stage.Get(), &AMainMenuStage::Turn)
+		.OnBought_Lambda([]() { MenuSound::Play(EMenuSound::Bought); })
+		.OnClosed_UObject(this, &AMainMenuController::CloseShop);
+	ShowOnScreen(Shop.ToSharedRef());
+}
+
+void AMainMenuController::CloseShop()
+{
+	StopDressing(Shop.ToSharedRef());
+	Shop.Reset();
 }
 
 void AMainMenuController::OpenVersus()
@@ -250,7 +283,7 @@ void AMainMenuController::EndPlay(const EEndPlayReason::Type Reason)
 {
 	FCoreDelegates::ApplicationHasEnteredForegroundDelegate.Remove(BackInFront);
 	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-	for (const TSharedPtr<SWidget>& Widget : {TSharedPtr<SWidget>(Menu), TSharedPtr<SWidget>(Locker), TSharedPtr<SWidget>(Versus), TSharedPtr<SWidget>(Update)})
+	for (const TSharedPtr<SWidget>& Widget : {TSharedPtr<SWidget>(Menu), TSharedPtr<SWidget>(Locker), TSharedPtr<SWidget>(Shop), TSharedPtr<SWidget>(Versus), TSharedPtr<SWidget>(Update)})
 	{
 		if (Widget && Viewport)
 		{
@@ -259,6 +292,7 @@ void AMainMenuController::EndPlay(const EEndPlayReason::Type Reason)
 	}
 	Menu.Reset();
 	Locker.Reset();
+	Shop.Reset();
 	Versus.Reset();
 	Update.Reset();
 	Super::EndPlay(Reason);

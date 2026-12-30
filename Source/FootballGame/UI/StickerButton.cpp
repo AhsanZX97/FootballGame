@@ -31,7 +31,7 @@ const FButtonStyle& StickerLook::BlankStyle()
 	return Style;
 }
 
-TSharedRef<SWidget> StickerLook::Lettering(const FText& Text, int32 Size, const FLinearColor& Colour, const FLinearColor& Outline)
+TSharedRef<SWidget> StickerLook::Lettering(const TAttribute<FText>& Text, int32 Size, const FLinearColor& Colour, const FLinearColor& Outline)
 {
 	/** Thickening each letter with an outline of its own colour rounds its corners off, like the lettering in the logo. */
 	const int32 Rounding = FMath::Max(1, Size / 14);
