@@ -72,6 +72,11 @@ namespace MainMenuTest
 		return Heights;
 	}
 
+	AMainMenuStage* FindStage()
+	{
+		return Cast<AMainMenuController>(AutomationCommon::GetAnyGameWorld()->GetFirstPlayerController())->GetStage();
+	}
+
 	bool IsMatchOn()
 	{
 		const UWorld* World = AutomationCommon::GetAnyGameWorld();
@@ -159,6 +164,47 @@ BEGIN_DEFINE_SPEC(FMainMenuSpec, "JustFootball.MainMenu",
 		}
 		return Sizes;
 	}
+
+	static TArray<FSlateRect> FindButtons(const TArray<FArrangedWidget>& Found)
+	{
+		TArray<FSlateRect> Buttons;
+		for (const FArrangedWidget& Shown : Found)
+		{
+			if (Shown.Widget->GetType() == "SStickerButton")
+			{
+				Buttons.Add(Shown.Geometry.GetLayoutBoundingRect());
+			}
+		}
+		return Buttons;
+	}
+
+	/** The left edge of where the player's footballer stands, which nothing may cover. */
+	static double PlayerLeft(const FVector2D& Window) { return Window.X - SMainMenu::PlayerFromRight - SMainMenu::PlayerHalfWidth; }
+
+	/** Every page of the menu, by name, one after another. */
+	void ForEachPage(TFunctionRef<void(const FString& /*Page*/)> Look)
+	{
+		Look(TEXT("front"));
+		PressEnterOn(EMainMenuButton::Play);
+		Look(TEXT("rivals"));
+		PressEnterOn(EMainMenuButton::Back);
+		PressEnterOn(EMainMenuButton::Settings);
+		Look(TEXT("settings"));
+		PressEnterOn(ESettingsButton::Back);
+		PressEnterOn(EMainMenuButton::Feedback);
+		PressEnterOn(*Menu->GetFeedback()->GetFace(EMood::Great));
+		Look(TEXT("feedback"));
+		PressEnterOn(EFeedbackButton::Send);
+		Look(TEXT("thanks"));
+		PressEnterOn(EFeedbackButton::Done);
+	}
+
+	/** The usual shape for a phone, then the squarest, which is also a computer's. */
+	static TConstArrayView<FVector2D> Shapes()
+	{
+		static const FVector2D All[] = {FVector2D(2400.0, 1080.0), FVector2D(1920.0, 1080.0)};
+		return All;
+	}
 END_DEFINE_SPEC(FMainMenuSpec)
 
 void FMainMenuSpec::Define()
@@ -206,7 +252,7 @@ void FMainMenuSpec::Define()
 		TestTrue("2,500", IsShowing(TEXT("2,500")));
 	});
 
-	It("asks who to play when Play Now is pressed", [this]()
+	It("asks who to play when Play is pressed", [this]()
 	{
 		TestFalse("not until then", Menu->IsChoosingRival());
 		PressEnterOn(EMainMenuButton::Play);
@@ -315,13 +361,111 @@ void FMainMenuSpec::Define()
 		TestEqual("exits", Exits, 0);
 	});
 
-	It("goes to the settings from choosing who to play, and back to the start", [this]()
+	It("has every button in one column on the left, Play first, and the choices of who to play in the same place", [this]()
 	{
-		PressEnterOn(EMainMenuButton::Play);
-		PressEnterOn(EMainMenuButton::Settings);
-		TestTrue("showing", Menu->IsShowingSettings());
-		PressEnterOn(ESettingsButton::Back);
-		TestFalse("no longer asking", Menu->IsChoosingRival());
+		for (const bool bThumbs : {false, true})
+		{
+			SAssignNew(Menu, SMainMenu).Thumbs(bThumbs);
+			for (const FVector2D& Window : bThumbs ? Shapes() : Shapes().Right(1))
+			{
+				const TArray<FSlateRect> Front = FindButtons(ScreenLayout::Arrange(Menu.ToSharedRef(), Window));
+				PressEnterOn(EMainMenuButton::Play);
+				const TArray<FSlateRect> Rivals = FindButtons(ScreenLayout::Arrange(Menu.ToSharedRef(), Window));
+				PressEnterOn(EMainMenuButton::Back);
+				if (!TestEqual("buttons", Front.Num(), bThumbs ? 5 : 6) || !TestEqual("choices", Rivals.Num(), 4))
+				{
+					return;
+				}
+				TestTrue("near the left edge", Front[0].Left < 100.f);
+				TestTrue("Play is the biggest", Front[0].GetSize().Y > Front[1].GetSize().Y);
+				for (const TArray<FSlateRect>& Column : {Front, Rivals})
+				{
+					TestEqual("starts where Play is", Column[0].Top, Front[0].Top, 1.f);
+					for (int32 Index = 0; Index < Column.Num(); ++Index)
+					{
+						TestEqual("left edge", Column[Index].Left, Front[0].Left, 1.f);
+						TestEqual("right edge", Column[Index].Right, Front[0].Right, 1.f);
+						TestTrue("on the screen", Column[Index].Top >= 0.f && Column[Index].Bottom <= Window.Y);
+						TestTrue("below the one before", Index == 0 || Column[Index].Top > Column[Index - 1].Bottom);
+					}
+				}
+			}
+		}
+	});
+
+	It("has the logo between the buttons and the player, and out of the way of the settings", [this]()
+	{
+		SAssignNew(Menu, SMainMenu).Thumbs(true);
+		for (const FVector2D& Window : Shapes())
+		{
+			const auto FindLogo = [this, &Window]() -> TOptional<FSlateRect>
+			{
+				for (const FArrangedWidget& Shown : ScreenLayout::Arrange(Menu.ToSharedRef(), Window))
+				{
+					if (Shown.Widget == Menu->GetLogo())
+					{
+						return Shown.Geometry.GetLayoutBoundingRect();
+					}
+				}
+				return {};
+			};
+			const FSlateRect Column = FindButtons(ScreenLayout::Arrange(Menu.ToSharedRef(), Window))[0];
+			const TOptional<FSlateRect> Logo = FindLogo();
+			if (!TestTrue("there", Logo.IsSet()))
+			{
+				return;
+			}
+			TestTrue("clear of the buttons", Logo->Left > Column.Right);
+			TestTrue("clear of the player", Logo->Right < PlayerLeft(Window));
+			TestTrue("still big", Logo->GetSize().X > 800.f);
+			TestTrue("about the middle", FMath::Abs(Logo->GetCenter().X - Window.X * 0.5) < 100.0);
+			PressEnterOn(EMainMenuButton::Play);
+			TestTrue("there for choosing who to play", FindLogo().IsSet());
+			PressEnterOn(EMainMenuButton::Back);
+			PressEnterOn(EMainMenuButton::Settings);
+			TestFalse("not in the settings", FindLogo().IsSet());
+			PressEnterOn(ESettingsButton::Back);
+		}
+	});
+
+	It("never covers the player, and never cuts anything short", [this]()
+	{
+		for (const bool bThumbs : {false, true})
+		{
+			SAssignNew(Menu, SMainMenu).Thumbs(bThumbs).OnReminders_Lambda([](bool) {});
+			for (const FVector2D& Window : bThumbs ? Shapes() : Shapes().Right(1))
+			{
+				ForEachPage([this, &Window](const FString& Page)
+				{
+					for (const FArrangedWidget& Shown : ScreenLayout::Arrange(Menu.ToSharedRef(), Window))
+					{
+						const FSlateRect Bounds = Shown.Geometry.GetLayoutBoundingRect();
+						if (ScreenLayout::IsForPressing(*Shown.Widget) && Bounds.Right > PlayerLeft(Window))
+						{
+							AddError(FString::Printf(TEXT("%s: a %s goes as far as %.0f of %.0f"), *Page, *Shown.Widget->GetTypeAsString(), Bounds.Right, Window.X));
+						}
+						if (Shown.Widget->GetType() == "STextBlock" && Shown.Widget->GetDesiredSize().X > Shown.Geometry.GetLocalSize().X + 1.0)
+						{
+							AddError(FString::Printf(TEXT("%s: \"%s\" is cut short"), *Page, *static_cast<const STextBlock&>(*Shown.Widget).GetText().ToString()));
+						}
+					}
+				});
+			}
+		}
+	});
+
+	It("says where it was tapped, for the player to do something about it", [this]()
+	{
+		TOptional<FVector2D> Tapped;
+		SAssignNew(Menu, SMainMenu).OnTapped_Lambda([&Tapped](const FVector2D& At) { Tapped = At; });
+		const FVector2D Window(1600.0, 900.0);
+		const FVector2D At(1200.0, 450.0);
+		Menu->OnMouseButtonDown(FGeometry::MakeRoot(Window, FSlateLayoutTransform()), FPointerEvent(0, At, At, TSet<FKey>{EKeys::LeftMouseButton}, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+		if (TestTrue("told", Tapped.IsSet()))
+		{
+			TestEqual("across", Tapped->X, 0.75, 0.001);
+			TestEqual("down", Tapped->Y, 0.5, 0.001);
+		}
 	});
 
 	It("turns the reminders on and off, but only where there are any", [this]()
@@ -399,7 +543,7 @@ void FMainMenuSpec::Define()
 			};
 			TestEqual("buttons", CountButtons(), 5);
 			PressEnterOn(EMainMenuButton::Play);
-			TestEqual("buttons for choosing who to play", CountButtons(), 6);
+			TestEqual("buttons for choosing who to play", CountButtons(), 4);
 		});
 
 		It("fits the settings and the feedback on the screen, big enough for a thumb", [this]()
@@ -453,11 +597,12 @@ bool FPlayMenuTest::RunTest(const FString&)
 	// Whatever the mouse is over gets picked, so it starts out of the way.
 	FSlateApplication::Get().SetCursorPos(FVector2D::ZeroVector);
 
-	// Not somebody new, whose Play Now is the tutorial. Without a game mode, as when the game starts.
+	// Not somebody new, whose Play is the tutorial. Without a game mode, as when the game starts.
 	UTutorialSave::NoteSeen();
 	GEngine->Exec(AutomationCommon::GetAnyGameWorld(), TEXT("open /Game/Maps/Arena1v1"));
 	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return FindMenu().IsValid(); }, [this]() { AddError(TEXT("the menu never opened")); return true; }, 30.f));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(IntroTime));
+	ADD_LATENT_AUTOMATION_COMMAND(FUntilCommand([]() { return !FindStage()->GetShowOff().IsBusy(); }, [this]() { AddError(TEXT("the player never stood still")); return true; }, 10.f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
 	{
 		const TSharedPtr<SMainMenu> Menu = FindMenu();
@@ -466,7 +611,7 @@ bool FPlayMenuTest::RunTest(const FString&)
 			return true;
 		}
 		const TArray<double> Heights = FeetAbovePitch();
-		TestEqual("footballers", Heights.Num(), 2);
+		TestEqual("footballers, only their own", Heights.Num(), 1);
 		for (const double Height : Heights)
 		{
 			TestNearlyEqual("height of their feet above the pitch", Height, 0.0, 1.0);
@@ -474,13 +619,14 @@ bool FPlayMenuTest::RunTest(const FString&)
 
 		const TSharedRef<SWidget> Play = Menu->GetButton(EMainMenuButton::Play);
 		const TSharedRef<SWidget> Customize = Menu->GetButton(EMainMenuButton::Customize);
-		TestTrue("Play Now is picked to start with", Play->HasKeyboardFocus());
+		TestTrue("Play is picked to start with", Play->HasKeyboardFocus());
 		Tap(EKeys::Down);
-		TestTrue("down picks Shop, in the middle", Menu->GetButton(EMainMenuButton::Shop)->HasKeyboardFocus());
-		Tap(EKeys::Left);
-		TestTrue("with Customize next to it", Customize->HasKeyboardFocus());
+		TestTrue("down picks Customize", Customize->HasKeyboardFocus());
+		Tap(EKeys::Down);
+		TestTrue("then Shop", Menu->GetButton(EMainMenuButton::Shop)->HasKeyboardFocus());
 		Tap(EKeys::Up);
-		TestTrue("up goes back to Play Now", Play->HasKeyboardFocus());
+		Tap(EKeys::Up);
+		TestTrue("up goes back to Play", Play->HasKeyboardFocus());
 
 		TestTrue("its music is on", FindAudio()->GetMusic().GetTrack() == EMusicTrack::Menu && FindAudio()->GetMusic().GetVolume() > 0.3);
 		Capture(TEXT("menu"));
@@ -501,7 +647,7 @@ bool FPlayMenuTest::RunTest(const FString&)
 		const TSharedPtr<SMainMenu> Menu = FindMenu();
 		if (TestTrue("the settings are showing", Menu.IsValid() && Menu->IsShowingSettings()))
 		{
-			TestTrue("the music is picked", Menu->GetSettings()->GetDial(EVolume::Music)->HasKeyboardFocus());
+			TestTrue("and something in them is picked, whatever the mouse was left over", Menu->GetSettings()->HasFocusedDescendants());
 			Capture(TEXT("menu_settings"));
 		}
 		return true;
@@ -530,9 +676,10 @@ bool FPlayMenuTest::RunTest(const FString&)
 		const TSharedPtr<SMainMenu> Menu = FindMenu();
 		if (TestTrue("it asks who to play", Menu.IsValid() && Menu->IsChoosingRival()))
 		{
-			TestTrue("whichever the mouse was left over is picked", Menu->GetButton(EMainMenuButton::VsComputers)->HasKeyboardFocus());
-			Tap(EKeys::Left);
-			TestTrue("left picks the 1v1", Menu->GetButton(EMainMenuButton::VsComputer)->HasKeyboardFocus());
+			TestTrue("the 1v1 is where Play was, under the mouse", Menu->GetButton(EMainMenuButton::VsComputer)->HasKeyboardFocus());
+			Tap(EKeys::Down);
+			TestTrue("down picks the 2v2", Menu->GetButton(EMainMenuButton::VsComputers)->HasKeyboardFocus());
+			Tap(EKeys::Up);
 			Capture(TEXT("menu_rivals"));
 		}
 		return true;
@@ -555,6 +702,106 @@ bool FPlayMenuTest::RunTest(const FString&)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(0.5f));
+	return true;
+}
+
+namespace
+{
+	/** Looks for the player where the menu leaves room for them, and taps them there. */
+	void TapPlayer(FAutomationTestBase& Test, bool bThumbs)
+	{
+		using namespace MainMenuTest;
+		const auto Do = [](TFunction<void()> Step, float Pause)
+		{
+			FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FFunctionLatentCommand([Step]() { Step(); return true; })));
+			FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FWaitLatentCommand(Pause)));
+		};
+		const auto Until = [&Test](TFunction<bool()> Ready, const TCHAR* Complaint)
+		{
+			FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShareable(new FUntilCommand(Ready, [&Test, Complaint]() { Test.AddError(Complaint); return true; }, 30.f)));
+		};
+		const auto TapAt = [](const FVector2D& Spot)
+		{
+			const FVector2D At(FindMenu()->GetTickSpaceGeometry().GetAbsolutePositionAtCoordinates(Spot));
+			FSlateApplication::Get().ProcessMouseButtonDownEvent(nullptr, FPointerEvent(FSlateApplicationBase::CursorPointerIndex, At, At, TSet<FKey>{EKeys::LeftMouseButton}, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+			FSlateApplication::Get().ProcessMouseButtonUpEvent(FPointerEvent(FSlateApplicationBase::CursorPointerIndex, At, At, TSet<FKey>(), EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
+		};
+
+		/** Where they are on the screen, 0..1. */
+		const auto FindPlayerSpot = []()
+		{
+			int32 Width = 0;
+			int32 Height = 0;
+			APlayerController* Controller = AutomationCommon::GetAnyGameWorld()->GetFirstPlayerController();
+			Controller->GetViewportSize(Width, Height);
+			FVector2D Seen;
+			Controller->ProjectWorldLocationToScreen(FindStage()->GetPlayer()->GetAttachParent()->GetComponentLocation(), Seen);
+			return Seen / FVector2D(Width, Height);
+		};
+		const auto Shoot = [Do, bThumbs](const TCHAR* Name) { Do([Name, bThumbs]() { Capture(FString(bThumbs ? TEXT("menu_phone_") : TEXT("menu_")) + Name); }, 0.2f); };
+
+		UTutorialSave::NoteSeen();
+		GEngine->Exec(AutomationCommon::GetAnyGameWorld(), bThumbs ? TEXT("open /Game/Maps/Arena1v1?Touch") : TEXT("open /Game/Maps/Arena1v1"));
+		Until([]() { return FindMenu().IsValid(); }, TEXT("the menu never opened"));
+		Do([]() {}, 2.f);
+		Until([]() { return !FindStage()->GetShowOff().IsBusy(); }, TEXT("they never stood still"));
+		Do([&Test, TapAt, FindPlayerSpot, bThumbs]()
+		{
+			const FVector2D Window(FindMenu()->GetTickSpaceGeometry().GetLocalSize());
+			const double Scale = FMath::Min(Window.X / 1920.0, Window.Y / 1080.0);
+			Test.TestEqual("the player is where there is room for them", (1.0 - FindPlayerSpot().X) * Window.X / Scale, SMainMenu::PlayerFromRight, 12.0);
+
+			TapAt(FVector2D(0.5, 0.95));
+			Test.TestFalse("a tap on the grass does nothing", FindStage()->GetShowOff().IsBusy());
+			Capture(bThumbs ? TEXT("menu_phone_front") : TEXT("menu_front"));
+			TapAt(FindPlayerSpot());
+			Test.TestTrue("a tap on them does", FindStage()->GetShowOff().IsBusy());
+		}, 0.f);
+
+		// Either a flip or a cheer, as whatever comes next. Tapping them again gets to the other.
+		Until([TapAt, FindPlayerSpot]()
+		{
+			TapAt(FindPlayerSpot());
+			return FindStage()->GetPlayer()->GetAttachParent()->GetComponentLocation().Z > UJustFootballSettings::Get().Footballer.BodyHeight * 0.5 + 30.0;
+		}, TEXT("they never flipped"));
+		Shoot(TEXT("flip"));
+		Until([]() { return !FindStage()->GetShowOff().IsBusy(); }, TEXT("they never landed"));
+		Do([&Test]() { Test.TestNearlyEqual("back on their feet", FeetAbovePitch()[0], 0.0, 1.0); }, 0.1f);
+		Until([TapAt, FindPlayerSpot]()
+		{
+			TapAt(FindPlayerSpot());
+			return FindStage()->GetPlayer()->GetAction() == EAvatarAction::Celebrate;
+		}, TEXT("they never cheered"));
+		Do([]() {}, 0.2f);
+		Shoot(TEXT("cheer"));
+
+		// What there is behind each button takes the place of the column, and leaves them where they are.
+		const auto Visit = [Do, Shoot](EMainMenuButton Button, const TCHAR* Name)
+		{
+			Do([Button]() { Click(*FindMenu()->GetButton(Button)); }, 0.8f);
+			Shoot(Name);
+			Do([]() { Tap(EKeys::Escape); }, 0.8f);
+		};
+		Visit(EMainMenuButton::Play, TEXT("rivals"));
+		Visit(EMainMenuButton::Settings, TEXT("settings"));
+		Visit(EMainMenuButton::Feedback, TEXT("feedback"));
+		Do([&Test]() { Test.TestFalse("back at the front", FindMenu()->IsChoosingRival() || FindMenu()->IsShowingSettings() || FindMenu()->IsShowingFeedback()); }, 0.f);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayPokeTest, "JustFootball.Play.has the player show off on the menu when clicked",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FPlayPokeTest::RunTest(const FString&)
+{
+	TapPlayer(*this, false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayTouchPokeTest, "JustFootball.PlayTouch.has the player show off on the menu when tapped",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+bool FPlayTouchPokeTest::RunTest(const FString&)
+{
+	TapPlayer(*this, true);
 	return true;
 }
 
@@ -936,7 +1183,7 @@ bool FPlayFirstTimeTest::RunTest(const FString&)
 	OpenMenu();
 	Do([]() { Capture(TEXT("tutorial_0_menu")); });
 	ClickOn(EMainMenuButton::Play);
-	Until(IsTutorialOn, TEXT("the first Play Now did not start the tutorial"));
+	Until(IsTutorialOn, TEXT("the first Play did not start the tutorial"));
 
 	// Leaves in the middle of it, which still counts as having had it.
 	OpenMenu();
@@ -944,8 +1191,9 @@ bool FPlayFirstTimeTest::RunTest(const FString&)
 	Do([this]()
 	{
 		const TSharedPtr<SMainMenu> Menu = FindMenu();
-		TestTrue("the second Play Now asks who to play", Menu.IsValid() && Menu->IsChoosingRival());
+		TestTrue("the second Play asks who to play", Menu.IsValid() && Menu->IsChoosingRival());
 	});
+	ClickOn(EMainMenuButton::Back);
 	ClickOn(EMainMenuButton::Settings);
 	Do([]()
 	{

@@ -18,7 +18,7 @@ namespace
 	constexpr float FillRadius = FillHeight * 0.5f;
 	constexpr float ShineHeight = 5.f;
 
-	// The logo's colours, as on the menu's Play Now button.
+	// The logo's colours, as on the menu's Play button.
 	const FLinearColor Ink = FLinearColor::FromSRGBColor(FColor(0x00, 0x0E, 0x20));
 	const FLinearColor Gold = FLinearColor::FromSRGBColor(FColor(0xFF, 0xDC, 0x1A));
 	const FLinearColor Amber = FLinearColor::FromSRGBColor(FColor(0xFF, 0xA8, 0x00));

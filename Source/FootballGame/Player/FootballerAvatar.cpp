@@ -437,7 +437,6 @@ void UFootballerAvatar::Contort(double DeltaTime)
 	constexpr double JiggleSize = 0.3;
 	constexpr double JiggleRate = 26.0;
 	constexpr double JiggleFade = 4.5;
-	constexpr double TumbleTime = 0.62;
 
 	SinceJiggle += DeltaTime;
 	SinceTumble += DeltaTime;

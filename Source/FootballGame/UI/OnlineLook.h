@@ -50,6 +50,9 @@ namespace OnlineLook
 	/** A flat button that stays picked. */
 	TSharedRef<SWidget> Choice(const FText& Label, int32 FontSize, const TAttribute<bool>& bPicked, const FSimpleDelegate& OnChosen);
 
-	/** Darkens the whole screen, with a question in the middle. */
+	/** A panel this wide with something to fill in on it. */
+	TSharedRef<SWidget> Sheet(const TSharedRef<SWidget>& Content, float Width);
+
+	/** Darkens the whole screen, with a question on a sheet in the middle. */
 	TSharedRef<SWidget> Question(const TSharedRef<SWidget>& Content, float Width);
 }

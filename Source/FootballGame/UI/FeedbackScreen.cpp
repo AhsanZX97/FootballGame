@@ -29,7 +29,7 @@ namespace
 	constexpr FFeedbackSizes ForMouse = {760.f, 132.f, 92.f, 132.f, 100.f, 18.f, 46, 20, 15, 32};
 	constexpr FFeedbackSizes ForThumbs = {1120.f, 176.f, 124.f, 168.f, 132.f, 20.f, 56, 28, 23, 44};
 
-	/** What OnlineLook::Question leaves for the content on either side. */
+	/** What OnlineLook::Sheet leaves for the content on either side. */
 	constexpr float PanelEdge = 48.f;
 }
 
@@ -39,11 +39,12 @@ void SFeedback::Construct(const FArguments& Args)
 	OnSend = Args._OnSend;
 	OnClosed = Args._OnClosed;
 	SetCursor(EMouseCursor::Default);
+	const TSharedRef<SWidget> Content = SAssignNew(Pages, SWidgetSwitcher)
+		+ SWidgetSwitcher::Slot()[MakeQuestions(Sizes)]
+		+ SWidgetSwitcher::Slot().VAlign(VAlign_Center)[MakeThanks(Sizes)];
 	ChildSlot
 	[
-		OnlineLook::Question(SAssignNew(Pages, SWidgetSwitcher)
-			+ SWidgetSwitcher::Slot()[MakeQuestions(Sizes)]
-			+ SWidgetSwitcher::Slot().VAlign(VAlign_Center)[MakeThanks(Sizes)], Sizes.Width)
+		Args._Bare ? OnlineLook::Sheet(Content, Sizes.Width) : OnlineLook::Question(Content, Sizes.Width)
 	];
 }
 

@@ -25,10 +25,14 @@ class FOOTBALLGAME_API SFeedback : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SFeedback)
 		: _Thumbs(false)
+		, _Bare(false)
 	{
 	}
 		/** Bigger, for a phone. */
 		SLATE_ARGUMENT(bool, Thumbs)
+
+		/** Only the panel, for a screen that has a place for it. Otherwise it is in the middle, and darkens everything behind it. */
+		SLATE_ARGUMENT(bool, Bare)
 		SLATE_EVENT(FOnFeedback, OnSend)
 
 		/** Sent or not, they are done with it. */

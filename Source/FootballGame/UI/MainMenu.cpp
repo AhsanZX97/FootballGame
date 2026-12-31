@@ -2,7 +2,7 @@
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "UI/Coins.h"
-#include "UI/StickerButton.h"
+#include "UI/OnlineLook.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScaleBox.h"
@@ -14,44 +14,35 @@
 
 namespace
 {
-	// The menu is laid out for this size and scaled to fit the window.
-	constexpr float DesignWidth = 1920.f;
+	// All in 1080p pixels.
 	constexpr float DesignHeight = 1080.f;
-
-	/** The texture has clear space around the logo, so this is a little bigger than what you see. */
-	constexpr float LogoWidth = 1440.f;
-	constexpr float LogoHeight = 720.f;
-	constexpr float LogoTop = -14.f;
-
+	constexpr float Margin = 48.f;
 	constexpr float CoinsMargin = 40.f;
-	constexpr float ButtonsTop = 694.f;
-	constexpr float ButtonGap = 18.f;
 
-	struct FButtonSizes
+	/** The texture has clear space around the logo, which is left out: where the logo is in it, from 0 to 1, and its size. */
+	const FBox2f LogoInTexture(FVector2f(286.f / 2048.f, 77.f / 1024.f), FVector2f(1762.f / 2048.f, 947.f / 1024.f));
+	const FVector2D LogoSize(1476.0, 870.0);
+
+	/** It is as big as there is room for between the buttons and the player, but no taller than this. */
+	constexpr float LogoTallest = 620.f;
+	constexpr float LogoMiddle = 470.f;
+	constexpr float LogoGap = 26.f;
+
+	struct FMenuSizes
 	{
 		float Width;
 		float PlayHeight;
-		float SmallHeight;
+		float Height;
+		float Gap;
 		int32 PlayText;
-		int32 SmallText;
-
-		/** The choices of who to play stand side by side. */
-		float RivalsWidth;
-		int32 RivalText;
+		int32 Text;
 		int32 CoinsText;
 
-		/** The buttons in the corners: Settings across from the coins, and Feedback below it. */
-		float CornerWidth;
-		float CornerHeight;
-		int32 CornerText;
+		/** How many there are on the front page. */
+		int32 MostButtons;
 	};
-	constexpr FButtonSizes ForMouse = {660.f, 132.f, 98.f, 52, 32, 1420.f, 38, 28, 226.f, 86.f, 26};
-	constexpr FButtonSizes ForThumbs = {680.f, 164.f, 132.f, 64, 44, 1780.f, 48, 36, 306.f, 124.f, 38};
-
-	const FStickerPaint Gold = {StickerLook::Hex(0xFFDC1A), StickerLook::Hex(0xFFA800), StickerLook::Hex(0xF86800)};
-	const FStickerPaint Blue = {StickerLook::Hex(0x2BA6FF), StickerLook::Hex(0x0A78DC), StickerLook::Hex(0x0A4E9E)};
-	const FStickerPaint Green = {StickerLook::Hex(0x7BE04A), StickerLook::Hex(0x35B52F), StickerLook::Hex(0x1C7F22)};
-	const FStickerPaint Red = {StickerLook::Hex(0xFF7A4A), StickerLook::Hex(0xEE3B2B), StickerLook::Hex(0xA61B18)};
+	constexpr FMenuSizes ForMouse = {460.f, 150.f, 108.f, 18.f, 60, 36, 28, 6};
+	constexpr FMenuSizes ForThumbs = {530.f, 190.f, 146.f, 20.f, 76, 44, 36, 5};
 
 	/** A scale that springs up from nothing, past 1, and settles there. Never quite 0, which Slate could not map the mouse through. */
 	double PopIn(double Seconds)
@@ -59,114 +50,75 @@ namespace
 		const double Since = FMath::Max(0.0, Seconds);
 		return FMath::Max(0.001, 1.0 - FMath::Exp(-7.0 * Since) * FMath::Cos(11.0 * Since));
 	}
+
+	/** How far off something sliding in still is: 1 at first, then a little past 0 and back. */
+	double SlideIn(double Seconds)
+	{
+		const double Since = FMath::Max(0.0, Seconds);
+		return FMath::Exp(-12.0 * Since) * FMath::Cos(10.0 * Since);
+	}
 }
 
 void SMainMenu::Construct(const FArguments& Args)
 {
+	const FMenuSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
 	OnExit = Args._OnExit;
+	OnTapped = Args._OnTapped;
 	Logo.SetResourceObject(Args._Logo);
 	Logo.DrawAs = Args._Logo ? ESlateBrushDrawType::Image : ESlateBrushDrawType::NoDrawType;
+	Logo.SetUVRegion(LogoInTexture);
+	Logo.ImageSize = LogoSize;
 
+	const TSharedRef<SWidget> SettingsPage = SAssignNew(Settings, SSettings)
+		.Thumbs(Args._Thumbs)
+		.Volumes(Args._Volumes)
+		.OnVolumes(Args._OnVolumes)
+		.Reminders(Args._Reminders)
+		.OnReminders(Args._OnReminders)
+		.OnTutorial(Args._OnTutorial)
+		.OnPrivacy(Args._OnPrivacy)
+		.OnBack(this, &SMainMenu::Open, EPage::Front);
+	const TSharedRef<SWidget> FeedbackPage = SAssignNew(Feedback, SFeedback)
+		.Thumbs(Args._Thumbs)
+		.Bare(true)
+		.OnSend(Args._OnFeedback)
+		.OnClosed(this, &SMainMenu::Open, EPage::Front);
+
+	constexpr float PlayerRoom = PlayerFromRight + PlayerHalfWidth;
 	ChildSlot
 	[
-		SNew(SOverlay)
-		+ SOverlay::Slot()
-		[
-			SNew(SBox).Visibility_Lambda([this]() { return Page == EPage::Front || Page == EPage::Rivals ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+		LockerLook::FitScreen(FLockerSizes::For(Args._Thumbs), SNew(SOverlay)
+			+ SOverlay::Slot().Padding(Margin + Sizes.Width + LogoGap, LogoMiddle - LogoTallest * 0.5f, PlayerRoom + LogoGap, DesignHeight - LogoMiddle - LogoTallest * 0.5f)
 			[
-				MakeFront(Args)
+				MakeLogo()
 			]
-		]
-		+ SOverlay::Slot()
-		[
-			SAssignNew(Settings, SSettings)
-			.Visibility(OnlyOn(EPage::Settings))
-			.Thumbs(Args._Thumbs)
-			.Volumes(Args._Volumes)
-			.OnVolumes(Args._OnVolumes)
-			.Reminders(Args._Reminders)
-			.OnReminders(Args._OnReminders)
-			.OnTutorial(Args._OnTutorial)
-			.OnPrivacy(Args._OnPrivacy)
-			.OnBack(this, &SMainMenu::Open, EPage::Front)
-		]
-		+ SOverlay::Slot()
-		[
-			SAssignNew(Feedback, SFeedback)
-			.Visibility(OnlyOn(EPage::Feedback))
-			.Thumbs(Args._Thumbs)
-			.OnSend(Args._OnFeedback)
-			.OnClosed(this, &SMainMenu::Open, EPage::Front)
-		]
+			+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(CoinsMargin)
+			[
+				SNew(SCoins).Coins(Args._Coins).FontSize(Sizes.CoinsText).Plate(true).Visibility(EVisibility::HitTestInvisible)
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Left).Padding(Margin, 0.f, 0.f, 0.f)
+			[
+				// In the order of EPage.
+				SAssignNew(Pages, SWidgetSwitcher)
+				+ SWidgetSwitcher::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center)[MakeFront(Args)]
+				+ SWidgetSwitcher::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center)[MakeRivals(Args)]
+				+ SWidgetSwitcher::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center)[Sliding(SettingsPage)]
+				+ SWidgetSwitcher::Slot().HAlign(HAlign_Left).VAlign(VAlign_Center)[Sliding(FeedbackPage)]
+			])
 	];
 }
 
-TAttribute<EVisibility> SMainMenu::OnlyOn(EPage Which) const
-{
-	return TAttribute<EVisibility>::CreateLambda([this, Which]() { return Page == Which ? EVisibility::Visible : EVisibility::Collapsed; });
-}
-
-TSharedRef<SWidget> SMainMenu::MakeFront(const FArguments& Args)
-{
-	const FButtonSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
-	const auto Corner = [this, &Sizes](EMainMenuButton Button, const FText& Label, const FStickerPaint& Paint, EPage Opens)
-	{
-		return SNew(SBox).WidthOverride(Sizes.CornerWidth).HeightOverride(Sizes.CornerHeight)
-			[
-				Add(Button, Label, Paint, Sizes.CornerText, FSimpleDelegate::CreateSP(this, &SMainMenu::Open, Opens))
-			];
-	};
-	return SNew(SScaleBox)
-		.Stretch(EStretch::ScaleToFit)
-		[
-			SNew(SBox)
-			.WidthOverride(DesignWidth)
-			.HeightOverride(DesignHeight)
-			[
-				SNew(SOverlay)
-				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, LogoTop, 0.f, 0.f)
-				[
-					MakeLogo()
-				]
-				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(CoinsMargin)
-				[
-					SNew(SCoins).Coins(Args._Coins).FontSize(Sizes.CoinsText).Plate(true).Visibility(EVisibility::HitTestInvisible)
-				]
-				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(CoinsMargin)
-				[
-					Corner(EMainMenuButton::Settings, LOCTEXT("Settings", "Settings"), Blue, EPage::Settings)
-				]
-				+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Bottom).Padding(CoinsMargin)
-				[
-					Corner(EMainMenuButton::Feedback, LOCTEXT("Feedback", "Feedback"), Green, EPage::Feedback)
-				]
-				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, ButtonsTop, 0.f, 0.f)
-				[
-					SNew(SBox)
-					.RenderTransform(this, &SMainMenu::PlaceButtons)
-					.RenderTransformPivot(FVector2D(0.5, 0.5))
-					[
-						SAssignNew(Pages, SWidgetSwitcher)
-						+ SWidgetSwitcher::Slot().HAlign(HAlign_Center)[MakeButtons(Args)]
-						+ SWidgetSwitcher::Slot().HAlign(HAlign_Center)[MakeRivals(Args)]
-					]
-				]
-			]
-		];
-}
-
-TSharedRef<SWidget> SMainMenu::MakeLogo() const
+TSharedRef<SWidget> SMainMenu::MakeLogo()
 {
 	constexpr float ShadowDrop = 12.f;
 
-	return SNew(SBox)
-		.WidthOverride(LogoWidth)
-		.HeightOverride(LogoHeight)
-		.Visibility(EVisibility::HitTestInvisible)
-		.RenderTransform(this, &SMainMenu::PlaceLogo)
-		.RenderTransformPivot(FVector2D(0.5, 0.5))
+	return SNew(SScaleBox)
+		.Stretch(EStretch::ScaleToFit)
+		.Visibility_Lambda([this]() { return Page == EPage::Front || Page == EPage::Rivals ? EVisibility::HitTestInvisible : EVisibility::Hidden; })
 		[
-			SNew(SOverlay)
+			SAssignNew(LogoBox, SOverlay)
+			.RenderTransform(this, &SMainMenu::PlaceLogo)
+			.RenderTransformPivot(FVector2D(0.5, 0.5))
 			+ SOverlay::Slot()
 			[
 				SNew(SImage)
@@ -181,86 +133,77 @@ TSharedRef<SWidget> SMainMenu::MakeLogo() const
 		];
 }
 
-TSharedRef<SWidget> SMainMenu::Add(EMainMenuButton Button, const FText& Label, const FStickerPaint& Paint, int32 FontSize, const FSimpleDelegate& OnChosen, EMenuSound Sound)
+TSharedRef<SWidget> SMainMenu::MakeFront(const FArguments& Args)
 {
-	const TSharedRef<SWidget> Widget = SNew(SStickerButton).Label(Label).Paint(Paint).FontSize(FontSize).Sound(Sound).OnChosen(OnChosen);
-	Buttons.Add(Button, Widget);
-	return Widget;
-}
-
-TSharedRef<SWidget> SMainMenu::MakeButtons(const FArguments& Args)
-{
-	const FButtonSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
-	const FSimpleDelegate OnPlay = Args._Newcomer ? Args._OnTutorial : FSimpleDelegate::CreateSP(this, &SMainMenu::Open, EPage::Rivals);
-	const TSharedRef<SWidget> Play = Add(EMainMenuButton::Play, LOCTEXT("PlayNow", "Play Now"), Gold, Sizes.PlayText, OnPlay);
-	const TSharedRef<SWidget> Customize = Add(EMainMenuButton::Customize, LOCTEXT("Customize", "Customize"), Green, Sizes.SmallText, Args._OnCustomize);
-	const TSharedRef<SHorizontalBox> SmallButtons = SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.8f)[Customize]
-		+ SHorizontalBox::Slot().FillWidth(1.f).Padding(ButtonGap, 0.f, 0.f, 0.f)
-		[
-			Add(EMainMenuButton::Shop, LOCTEXT("Shop", "Shop"), Red, Sizes.SmallText, Args._OnShop)
-		];
+	const auto Opens = [this](EPage Which) { return FSimpleDelegate::CreateSP(this, &SMainMenu::Open, Which); };
+	TArray<FEntry> Entries = {
+		{EMainMenuButton::Play, LOCTEXT("Play", "Play"), Args._Newcomer ? Args._OnTutorial : Opens(EPage::Rivals)},
+		{EMainMenuButton::Customize, LOCTEXT("Customize", "Customize"), Args._OnCustomize},
+		{EMainMenuButton::Shop, LOCTEXT("Shop", "Shop"), Args._OnShop},
+		{EMainMenuButton::Settings, LOCTEXT("Settings", "Settings"), Opens(EPage::Settings)},
+		{EMainMenuButton::Feedback, LOCTEXT("Feedback", "Feedback"), Opens(EPage::Feedback)}};
 	if (!Args._Thumbs)
 	{
-		SmallButtons->AddSlot().FillWidth(0.9f).Padding(ButtonGap, 0.f, 0.f, 0.f)
-		[
-			Add(EMainMenuButton::Exit, LOCTEXT("Exit", "Exit"), Blue, Sizes.SmallText, Args._OnExit)
-		];
+		Entries.Add({EMainMenuButton::Exit, LOCTEXT("Exit", "Exit"), Args._OnExit});
 	}
-
-	return SNew(SBox)
-		.WidthOverride(Sizes.Width)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SBox).HeightOverride(Sizes.PlayHeight)[Play]
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, ButtonGap, 0.f, 0.f)
-			[
-				SNew(SBox).HeightOverride(Sizes.SmallHeight)[SmallButtons]
-			]
-		];
+	return MakeColumn(Args, Entries);
 }
 
 TSharedRef<SWidget> SMainMenu::MakeRivals(const FArguments& Args)
 {
-	const FButtonSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
-	const auto VsComputer = [this, &Args, &Sizes](EMainMenuButton Button, EMatchMode Mode, const FStickerPaint& Paint)
+	const auto VsComputer = [&Args](EMainMenuButton Button, EMatchMode Mode) -> FEntry
 	{
-		const FText Label = FText::Format(LOCTEXT("VsComputer", "{0} vs CPU"), Football::ModeName(Mode));
-		return Add(Button, Label, Paint, Sizes.RivalText, FSimpleDelegate::CreateLambda([Chosen = Args._OnVsComputer, Mode]() { Chosen.ExecuteIfBound(Mode); }));
+		return {Button, FText::Format(LOCTEXT("VsComputer", "{0} vs CPU"), Football::ModeName(Mode)), FSimpleDelegate::CreateLambda([Chosen = Args._OnVsComputer, Mode]() { Chosen.ExecuteIfBound(Mode); })};
 	};
-	return SNew(SBox)
-		.WidthOverride(Sizes.RivalsWidth)
+	return MakeColumn(Args, {
+		VsComputer(EMainMenuButton::VsComputer, EMatchMode::OneVsOne),
+		VsComputer(EMainMenuButton::VsComputers, EMatchMode::TwoVsTwo),
+		{EMainMenuButton::VsHuman, LOCTEXT("VsHuman", "Play vs Human"), Args._OnVsHuman},
+		{EMainMenuButton::Back, LOCTEXT("Back", "Back"), FSimpleDelegate::CreateSP(this, &SMainMenu::Open, EPage::Front), EMenuSound::Back}});
+}
+
+TSharedRef<SWidget> SMainMenu::MakeColumn(const FArguments& Args, TConstArrayView<FEntry> Entries)
+{
+	const FMenuSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
+	const TSharedRef<SVerticalBox> Column = SNew(SVerticalBox);
+	for (int32 Index = 0; Index < Entries.Num(); ++Index)
+	{
+		const FEntry& Entry = Entries[Index];
+		const bool bFirst = Index == 0;
+		const TSharedRef<SWidget> Button = SNew(SStickerButton)
+			.Label(Entry.Label)
+			.Paint(bFirst ? OnlineLook::Gold : OnlineLook::Blue)
+			.FontSize(bFirst && Entry.Button == EMainMenuButton::Play ? Sizes.PlayText : Sizes.Text)
+			.Sound(Entry.Sound)
+			.OnChosen(Entry.OnChosen);
+		Buttons.Add(Entry.Button, Button);
+		Column->AddSlot().AutoHeight().Padding(0.f, bFirst ? 0.f : Sizes.Gap, 0.f, 0.f)
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SBox).HeightOverride(Sizes.PlayHeight)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().FillWidth(1.f)
-					[
-						VsComputer(EMainMenuButton::VsComputer, EMatchMode::OneVsOne, Gold)
-					]
-					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(ButtonGap, 0.f, 0.f, 0.f)
-					[
-						VsComputer(EMainMenuButton::VsComputers, EMatchMode::TwoVsTwo, Green)
-					]
-					+ SHorizontalBox::Slot().FillWidth(1.f).Padding(ButtonGap, 0.f, 0.f, 0.f)
-					[
-						Add(EMainMenuButton::VsHuman, LOCTEXT("VsHuman", "Play vs Human"), Red, Sizes.RivalText, Args._OnVsHuman)
-					]
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, ButtonGap, 0.f, 0.f)
-			[
-				SNew(SBox).WidthOverride(Sizes.Width * 0.5f).HeightOverride(Sizes.SmallHeight)
-				[
-					Add(EMainMenuButton::Back, LOCTEXT("Back", "Back"), Blue, Sizes.SmallText, FSimpleDelegate::CreateSP(this, &SMainMenu::Open, EPage::Front), EMenuSound::Back)
-				]
-			]
+			Sliding(SNew(SBox).HeightOverride(bFirst ? Sizes.PlayHeight : Sizes.Height)[Button], Index)
+		];
+	}
+	return SNew(SBox)
+		.WidthOverride(Sizes.Width)
+		.HeightOverride(Sizes.PlayHeight + (Sizes.Height + Sizes.Gap) * (Sizes.MostButtons - 1))
+		.VAlign(VAlign_Top)
+		[
+			Column
+		];
+}
+
+TSharedRef<SWidget> SMainMenu::Sliding(const TSharedRef<SWidget>& Content, int32 Order)
+{
+	/** Further than the widest column, so that it starts off the screen. */
+	constexpr double Distance = 640.0;
+	constexpr double Delay = 0.04;
+
+	return SNew(SBox)
+		.RenderTransform_Lambda([this, Order]() -> TOptional<FSlateRenderTransform>
+		{
+			return FSlateRenderTransform(FVector2D(-Distance * SlideIn(PageAge - Delay * Order), 0.0));
+		})
+		[
+			Content
 		];
 }
 
@@ -278,7 +221,8 @@ TSharedRef<SWidget> SMainMenu::GetFirst() const
 void SMainMenu::Open(EPage NewPage)
 {
 	Page = NewPage;
-	Pages->SetActiveWidgetIndex(IsChoosingRival() ? 1 : 0);
+	PageAge = 0.0;
+	Pages->SetActiveWidgetIndex(static_cast<int32>(Page));
 	if (IsShowingFeedback())
 	{
 		Feedback->Start(TOptional<EMood>());
@@ -288,11 +232,13 @@ void SMainMenu::Open(EPage NewPage)
 
 void SMainMenu::Tick(const FGeometry& Geometry, const double CurrentTime, const float DeltaTime)
 {
-	/** So that the pop is still seen when the first frame after loading is a slow one. */
+	/** So that everything is still seen to come in when the first frame after loading is a slow one. */
 	constexpr double LongestStep = 1.0 / 30.0;
 
 	SCompoundWidget::Tick(Geometry, CurrentTime, DeltaTime);
-	Age += FMath::Min<double>(DeltaTime, LongestStep);
+	const double Step = FMath::Min<double>(DeltaTime, LongestStep);
+	Age += Step;
+	PageAge += Step;
 }
 
 TOptional<FSlateRenderTransform> SMainMenu::PlaceLogo() const
@@ -304,12 +250,6 @@ TOptional<FSlateRenderTransform> SMainMenu::PlaceLogo() const
 	return FSlateRenderTransform(Concatenate(FScale2D(PopIn(Age)), Turn), FVector2D(0.0, Bob * FMath::Sin(Age * 1.7)));
 }
 
-TOptional<FSlateRenderTransform> SMainMenu::PlaceButtons() const
-{
-	constexpr double Delay = 0.25;
-	return FSlateRenderTransform(PopIn(Age - Delay));
-}
-
 FReply SMainMenu::OnFocusReceived(const FGeometry& Geometry, const FFocusEvent& Event)
 {
 	return FReply::Handled().SetUserFocus(GetFirst());
@@ -317,6 +257,7 @@ FReply SMainMenu::OnFocusReceived(const FGeometry& Geometry, const FFocusEvent& 
 
 FReply SMainMenu::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
 {
+	OnTapped.ExecuteIfBound(FVector2D(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()) / Geometry.GetLocalSize()));
 	return FReply::Handled();
 }
 

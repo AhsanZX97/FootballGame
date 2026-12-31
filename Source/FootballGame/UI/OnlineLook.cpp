@@ -81,6 +81,11 @@ TSharedRef<SWidget> OnlineLook::Choice(const FText& Label, int32 FontSize, const
 		];
 }
 
+TSharedRef<SWidget> OnlineLook::Sheet(const TSharedRef<SWidget>& Content, float Width)
+{
+	return SNew(SBox).WidthOverride(Width)[LockerLook::Panel(LockerLook::Paper, FMargin(36.f, 30.f), Content)];
+}
+
 TSharedRef<SWidget> OnlineLook::Question(const TSharedRef<SWidget>& Content, float Width)
 {
 	static const FSlateColorBrush Shade(StickerLook::Ink.CopyWithNewOpacity(0.6f));
@@ -88,6 +93,6 @@ TSharedRef<SWidget> OnlineLook::Question(const TSharedRef<SWidget>& Content, flo
 		.BorderImage(&Shade)
 		.Padding(0.f)
 		[
-			Fit(SNew(SBox).WidthOverride(Width)[LockerLook::Panel(LockerLook::Paper, FMargin(36.f, 30.f), Content)])
+			Fit(Sheet(Content, Width))
 		];
 }
