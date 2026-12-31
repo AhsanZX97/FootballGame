@@ -247,6 +247,11 @@ FFootballBrain::ERole FFootballBrain::PickRole(const FBrainView& View, bool bOnB
 	constexpr double Pressing = 260.0;
 	constexpr double Coming = 100.0;
 
+	if (View.bPassedTo)
+	{
+		// Whoever might get to it first, it only gets there if they come for it.
+		return ERole::Attack;
+	}
 	bool bRivalOnBall = false;
 	for (const FBrainPlayer* Each : View.GetRivals())
 	{
@@ -678,7 +683,7 @@ bool FFootballBrain::WantsPowerUp(const FBrainView& View, bool bOnBall, const UJ
 	constexpr double Detour = 800.0;
 	constexpr double DangerZone = 1000.0;
 
-	if (!View.PowerUp.IsSet())
+	if (!View.PowerUp.IsSet() || View.bPassedTo)
 	{
 		return false;
 	}

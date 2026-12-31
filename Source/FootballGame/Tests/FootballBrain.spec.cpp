@@ -496,6 +496,36 @@ void FFootballBrainSpec::Define()
 			TestTrue("stays behind the ball if told to", FFootballBrain::FindSupport(View, FVector::ZeroVector, true, Settings).X > View.Ball.Position.X);
 		});
 
+		It("goes to meet a pass, even if a rival might be there first", [this, GoesTo]()
+		{
+			FBrainView View = AsAPair();
+			View.Possession = EFootballTeam::Away;
+			View.Self.Feet = FVector(300, 0, 0);
+			View.Mates[0].Feet = FVector(-500, 0, 0);
+			View.Ball.Position = FVector(-100, 0, 18);
+			View.Ball.Velocity = FVector(300, 0, 0);
+			View.Rival.Feet = FVector(-20, 160, 0);
+			TestTrue("leaves it otherwise", GoesTo(View, View.Ball.Position) < 0.9);
+			View.bPassedTo = true;
+			TestTrue("comes for it", GoesTo(View, View.Ball.Position) > 0.95);
+		});
+
+		It("does not wander off for a power-up while a pass is on its way", [this, GoesTo]()
+		{
+			FBrainView View = AsAPair();
+			View.Possession = EFootballTeam::Away;
+			View.Self.Feet = FVector(300, 0, 0);
+			View.Mates[0].Feet = FVector(-700, 0, 0);
+			View.Ball.Position = FVector(-400, 0, 18);
+			View.Ball.Velocity = FVector(700, 0, 0);
+			View.Rival.Feet = FVector(-1500, 600, 0);
+			View.OtherRivals[0].Feet = FVector(-1500, -600, 0);
+			View.PowerUp = FVector(300, 500, 0);
+			TestTrue("tempting", GoesTo(View, *View.PowerUp) > 0.95);
+			View.bPassedTo = true;
+			TestTrue("the ball comes first", GoesTo(View, View.Ball.Position) > 0.95);
+		});
+
 		It("gives it to somebody who asks", [this, Passes]()
 		{
 			FBrainView View = AsAPair();

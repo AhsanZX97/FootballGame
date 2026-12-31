@@ -124,8 +124,16 @@ BEGIN_DEFINE_SPEC(FPassSpec, "JustFootball.Pass",
 		return Context;
 	}
 
+	/** A rival, who only has to get a foot in the way. */
+	static FRunner RivalAt(const FVector& Feet, const FVector& Velocity = FVector::ZeroVector)
+	{
+		FRunner Rival{Feet, Velocity};
+		Rival.Reach = FFootballerTuning().StrikeReach;
+		return Rival;
+	}
+
 	/** The nearest the ball gets to somebody who keeps running, and when. How fast it is going past them is Pace. */
-	double NearestTo(const FTouchResult& Pass, const FReceiver& To, double& When, double& Pace, const FVector& From = FVector(0, 0, 18)) const
+	double NearestTo(const FTouchResult& Pass, const FRunner& To, double& When, double& Pace, const FVector& From = FVector(0, 0, 18)) const
 	{
 		constexpr double Slice = 1.0 / 120.0;
 		FBallState State;
@@ -146,13 +154,32 @@ BEGIN_DEFINE_SPEC(FPassSpec, "JustFootball.Pass",
 		}
 		return Nearest;
 	}
+
+	/** How much room there is between the ball and somebody who carries on as they are, while it is low enough to hit them. */
+	double GapPast(const FTouchResult& Pass, const FRunner& Rival) const
+	{
+		constexpr double Slice = 1.0 / 120.0;
+		FBallState State;
+		State.Position = FVector(0, 0, 18);
+		State.Velocity = Pass.Velocity;
+		double Gap = TNumericLimits<double>::Max();
+		for (double Time = 0.0; Time < 0.8; Time += Slice)
+		{
+			if (State.Position.Z < Rival.Height + Ball.Radius)
+			{
+				Gap = FMath::Min(Gap, FVector::Dist2D(State.Position, Rival.Feet + Rival.Velocity * Time));
+			}
+			BallPhysics::Advance(State, Slice, Ball, Arena);
+		}
+		return Gap;
+	}
 END_DEFINE_SPEC(FPassSpec)
 
 void FPassSpec::Define()
 {
 	It("rolls to the feet of somebody standing still, at a pace they can take", [this]()
 	{
-		const FReceiver Mate{FVector(900, 300, 0)};
+		const FRunner Mate{FVector(900, 300, 0)};
 		const FTouchResult Pass = TouchSolver::Pass(AtFeet(), Mate, {}, Touch, Ball, Arena);
 		double When = 0.0;
 		double Pace = 0.0;
@@ -167,7 +194,7 @@ void FPassSpec::Define()
 	{
 		for (const FVector& Run : {FVector(600, 0, 0), FVector(0, -600, 0), FVector(-300, 300, 0)})
 		{
-			const FReceiver Mate{FVector(300, 600, 0), Run};
+			const FRunner Mate{FVector(300, 600, 0), Run};
 			double When = 0.0;
 			double Pace = 0.0;
 			const double Gap = NearestTo(TouchSolver::Pass(AtFeet(), Mate, {}, Touch, Ball, Arena), Mate, When, Pace);
@@ -177,47 +204,90 @@ void FPassSpec::Define()
 
 	It("does not lead them into a wall", [this]()
 	{
-		const FReceiver Mate{FVector(1650, 900, 0), FVector(900, 500, 0)};
+		const FRunner Mate{FVector(1650, 900, 0), FVector(900, 500, 0)};
 		const FTouchResult Pass = TouchSolver::Pass(AtFeet(), Mate, {}, Touch, Ball, Arena);
 		const double Along = (Arena.HalfWidth - 60.0) / Pass.Velocity.Y;
 		TestTrue("stays off the side", Pass.Velocity.X * Along > Arena.HalfLength - 200.0 || Pass.Velocity.Y * (Arena.HalfLength - 60.0) / Pass.Velocity.X < Arena.HalfWidth);
 	});
 
-	It("chips it over a rival standing in the way, wherever along it they are", [this]()
+	It("gets it past a rival standing in the way, wherever along it they are", [this]()
 	{
-		const FReceiver Mate{FVector(1100, 0, 0)};
-		for (const double Along : {250.0, 550.0, 850.0})
+		const FRunner Mate{FVector(1100, 0, 0)};
+		for (const double Along : {150.0, 250.0, 400.0, 550.0, 700.0, 850.0})
 		{
-			const FVector Rival(Along, 20, 0);
+			const FRunner Rival = RivalAt(FVector(Along, 20, 0));
 			const FTouchResult Pass = TouchSolver::Pass(AtFeet(), Mate, {Rival}, Touch, Ball, Arena);
-			TestTrue("goes up", Pass.Velocity.Z > 300.0);
-
-			FBallState State;
-			State.Position = FVector(0, 0, 18);
-			State.Velocity = Pass.Velocity;
-			while (State.Position.X < Along)
-			{
-				BallPhysics::Advance(State, 1.0 / 120.0, Ball, Arena);
-			}
-			TestTrue(FString::Printf(TEXT("over their head at %.0f, %.0f cm up"), Along, State.Position.Z), State.Position.Z > 150.0);
+			TestTrue(FString::Printf(TEXT("a rival at %.0f does not stop it"), Along), GapPast(Pass, Rival) > Rival.Radius + Ball.Radius);
 
 			double When = 0.0;
 			double Pace = 0.0;
-			TestTrue("and down to them", NearestTo(Pass, Mate, When, Pace) < 40.0);
+			const double Run = NearestTo(Pass, Mate, When, Pace);
+			TestTrue(FString::Printf(TEXT("near enough to run to, %.0f"), Run), Run < 600.0);
 		}
 	});
 
-	It("keeps it on the ground past a rival who is not in the way", [this]()
+	It("never lifts it into a rival who is right on top of them", [this]()
 	{
-		const FReceiver Mate{FVector(900, 0, 0)};
-		TestTrue("beside it", TouchSolver::Pass(AtFeet(), Mate, {FVector(450, 260, 0)}, Touch, Ball, Arena).Velocity.Z < 1.0);
-		TestTrue("behind the passer", TouchSolver::Pass(AtFeet(), Mate, {FVector(-200, 0, 0)}, Touch, Ball, Arena).Velocity.Z < 1.0);
-		TestTrue("beyond them", TouchSolver::Pass(AtFeet(), Mate, {FVector(1200, 0, 0)}, Touch, Ball, Arena).Velocity.Z < 1.0);
+		const FRunner Mate{FVector(800, 0, 0)};
+		for (const FRunner& Rival : {RivalAt(FVector(110, 0, 0)), RivalAt(FVector(180, 30, 0), FVector(-600, 0, 0)), RivalAt(FVector(300, 0, 0), FVector(-900, 0, 0))})
+		{
+			const FTouchResult Pass = TouchSolver::Pass(AtFeet(), Mate, {Rival}, Touch, Ball, Arena);
+			TestTrue("along the ground", Pass.Velocity.Z < 1.0);
+			TestTrue(FString::Printf(TEXT("and round one at %s, %.0f away"), *Rival.Feet.ToCompactString(), GapPast(Pass, Rival)), GapPast(Pass, Rival) > Rival.Radius + Ball.Radius);
+		}
+	});
+
+	It("only lifts it if there is no way through along the ground, and room to clear them", [this]()
+	{
+		// Shoulder to shoulder, and only just getting up, so they cannot run back to where it lands.
+		const FRunner Mate{FVector(1650, 0, 0)};
+		TArray<FRunner> Rivals;
+		for (double Side = -600.0; Side <= 600.0; Side += 100.0)
+		{
+			Rivals.Add_GetRef(RivalAt(FVector(580, Side, 0))).Reaction = 0.5;
+		}
+		const FTouchResult Pass = TouchSolver::Pass(AtFeet(), Mate, Rivals, Touch, Ball, Arena);
+		TestTrue("goes up", Pass.Velocity.Z > 250.0);
+		for (const FRunner& Rival : Rivals)
+		{
+			TestTrue("over their heads", GapPast(Pass, Rival) > Rival.Radius + Ball.Radius);
+		}
+	});
+
+	It("stays on the ground if the rival is not in the way", [this]()
+	{
+		const FRunner Mate{FVector(900, 0, 0)};
+		for (const FVector& Spot : {FVector(450, 300, 0), FVector(-200, 0, 0), FVector(-70, 0, 0), FVector(0, 85, 0), FVector(0, -85, 0), FVector(1200, 0, 0)})
+		{
+			const FTouchResult Pass = TouchSolver::Pass(AtFeet(), Mate, {RivalAt(Spot)}, Touch, Ball, Arena);
+			TestTrue(FString::Printf(TEXT("a rival at %s"), *Spot.ToCompactString()), Pass.Velocity.Z < 1.0);
+		}
+	});
+
+	It("allows for where a rival is running", [this]()
+	{
+		const FRunner Mate{FVector(900, 0, 0)};
+		for (const double Side : {-1.0, 1.0})
+		{
+			const FRunner Rival = RivalAt(FVector(500, 380 * Side, 0), FVector(0, -900 * Side, 0));
+			const FTouchResult Pass = TouchSolver::Pass(AtFeet(), Mate, {Rival}, Touch, Ball, Arena);
+			TestTrue("they do not run into it", GapPast(Pass, Rival) > Rival.Reach);
+		}
+	});
+
+	It("does not send a teammate on a long chase", [this]()
+	{
+		const FRunner Mate{FVector(500, 0, 0), FVector(900, 0, 0)};
+		double When = 0.0;
+		double Pace = 0.0;
+		const FTouchResult Pass = TouchSolver::Pass(AtFeet(), Mate, {}, Touch, Ball, Arena);
+		TestTrue("they can keep running on to it", NearestTo(Pass, Mate, When, Pace) < Mate.Reach);
+		TestTrue("not for long", When < 1.0);
 	});
 
 	It("is played with the head if it is up there", [this]()
 	{
-		const FReceiver Mate{FVector(500, 0, 0)};
+		const FRunner Mate{FVector(500, 0, 0)};
 		TestTrue("header", TouchSolver::Pass(AtFeet(FVector(0, 0, 170)), Mate, {}, Touch, Ball, Arena).Kind == ETouchKind::Header);
 	});
 }

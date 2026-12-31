@@ -57,6 +57,7 @@ FBrainView Football::See(const AFootballer& Self, const AMatchBall& Ball)
 		View.Possession = Toucher->GetTeam();
 	}
 
+	View.bPassedTo = Ball.GetMeantFor() == &Self;
 	View.bPassSpot = Self.GetPassSpot().IsSet();
 	View.Drill = Self.GetDrill();
 	TArray<FBrainPlayer> Rivals;

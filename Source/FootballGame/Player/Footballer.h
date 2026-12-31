@@ -99,6 +99,9 @@ public:
 	/** Who a pass goes to: the teammate nearest the way they are aiming. Null for somebody on their own. */
 	AFootballer* FindReceiver() const;
 
+	/** What they could do about a pass, whether they are expecting it or not. */
+	FRunner AsRunner(bool bExpectsIt) const;
+
 	/** Somewhere to pass to with no teammate about, for the tutorial. */
 	void SetPassSpot(const TOptional<FVector>& Spot) { PassSpot = Spot; }
 	const TOptional<FVector>& GetPassSpot() const { return PassSpot; }

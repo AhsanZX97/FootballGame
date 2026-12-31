@@ -116,6 +116,7 @@ void AMatchBall::PlaceAt(const FVector& Location)
 	TickPowers(0.0);
 	State.Position.Z = Tuning.Radius;
 	LastToucher.Reset();
+	MeantFor.Reset();
 	Beaten.Reset();
 	TimeSinceKick = 10.0;
 	bWallSinceKick = false;
@@ -149,6 +150,7 @@ void AMatchBall::Adopt(const FBallSnapshot& Snapshot, const FBallState& Now, dou
 	State = Now;
 	Glide.Begin(Shown, State.Position);
 	LastToucher = FindPlayer(Snapshot.Toucher);
+	MeantFor.Reset();
 	Beaten = FindPlayer(Snapshot.Beaten);
 	BeatenTime = 0.0;
 	TimeSinceKick = Snapshot.SinceKick + Lead;
@@ -191,7 +193,15 @@ AFootballer* AMatchBall::FindPlayer(int32 Seat) const
 	return nullptr;
 }
 
-void AMatchBall::Strike(AFootballer* Player, const FTouchResult& Touch)
+AFootballer* AMatchBall::GetMeantFor() const
+{
+	/** Seconds after which nobody would still be waiting for it. */
+	constexpr double Astray = 2.5;
+
+	return TimeSinceKick < Astray ? MeantFor.Get() : nullptr;
+}
+
+void AMatchBall::Strike(AFootballer* Player, const FTouchResult& Touch, AFootballer* For)
 {
 	State.Velocity = Touch.Velocity;
 	State.Spin = Touch.Spin;
@@ -212,6 +222,7 @@ void AMatchBall::Strike(AFootballer* Player, const FTouchResult& Touch)
 	}
 
 	LastToucher = Player;
+	MeantFor = For;
 	TimeSinceKick = 0.0;
 	bRushedKick = Touch.bRushed;
 	bWallSinceKick = false;
@@ -225,6 +236,7 @@ void AMatchBall::Dribble(AFootballer* Player, const FVector& Goal, double Grip, 
 	State.Velocity += Change.GetClampedToMaxSize(Grip * DeltaTime);
 	State.Spin = FVector::ZeroVector;
 	State.bOnFire = false;
+	MeantFor.Reset();
 
 	const bool bCollectedWallPass = LastToucher == Player && bWallSinceKick && TimeSinceKick < WallPassWindow;
 	if (LastToucher != Player || bCollectedWallPass)
@@ -335,6 +347,7 @@ void AMatchBall::CollideWithPlayers()
 		if (Contact == EBodyContact::Blocked)
 		{
 			LastToucher = Player;
+			MeantFor.Reset();
 			FBallTouch Event;
 			Event.Player = Player.Get();
 			OnTouched.Broadcast(Event);
