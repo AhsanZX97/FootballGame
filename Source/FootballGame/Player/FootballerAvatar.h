@@ -69,7 +69,8 @@ public:
 	/** Wobbles like jelly, for a sudden change of size. */
 	void Jiggle() { SinceJiggle = 0.0; }
 
-	/** Turns head over heels once, forwards or backwards. */
+	/** Turns head over heels once, forwards or backwards, in TumbleTime. */
+	static constexpr double TumbleTime = 0.62;
 	void Tumble(bool bForwards);
 
 	/** Knocked that way in the world: tips over that way, then back the other, until they have their balance again. */

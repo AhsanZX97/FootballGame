@@ -733,7 +733,7 @@ bool FPlayLockerTest::RunTest(const FString&)
 	const FMoneyTuning& Money = UJustFootballSettings::Get().Money;
 	constexpr int32 Spare = 45;
 	StartWith(Money.Common + Money.Best + Money.Nice + Spare);
-	// Somebody new would get the tutorial from Play Now.
+	// Somebody new would get the tutorial from Play.
 	UTutorialSave::NoteSeen();
 	AutomationOpenMap(TEXT("/Game/Maps/Arena1v1"), true);
 	Until(TEXT("the menu"), []() { return FindController() && FindController()->GetMenu(); });

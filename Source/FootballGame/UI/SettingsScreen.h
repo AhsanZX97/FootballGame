@@ -14,7 +14,7 @@ enum class ESettingsButton : uint8
 	Back
 };
 
-/** What is not worth a button of its own on the main menu: the volumes, the reminders to play, the tutorial and the privacy policy. It only reports what was chosen. */
+/** What is not worth a button of its own on the main menu: the volumes, the reminders to play, the tutorial and the privacy policy. It is no bigger than it has to be, and only reports what was chosen. */
 class FOOTBALLGAME_API SSettings : public SCompoundWidget
 {
 public:

@@ -47,6 +47,7 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 	bThumbs = bInThumbs;
 	Stage = InStage;
 	Stage->StandAside(FLockerSizes::For(bThumbs).PlayerLeft);
+	Stage->StandOnTheRight(SMainMenu::PlayerFromRight, bThumbs);
 	SetViewTarget(Stage);
 
 	// Only a phone sends any, but the switch is there whenever the menus look like a phone's.
@@ -74,6 +75,7 @@ void AMainMenuController::OpenMenu(AMainMenuStage* InStage, bool bInThumbs)
 		.Reminders_Lambda([this]() { return UReminders::In(this)->AreOn(); })
 		.OnReminders(OnReminders)
 		.OnFeedback_Static(&Feedback::Send)
+		.OnTapped_UObject(this, &AMainMenuController::PokePlayer)
 		.OnExit_UObject(this, &AMainMenuController::ExitGame);
 	ShowOnScreen(Menu.ToSharedRef());
 
@@ -317,6 +319,19 @@ void AMainMenuController::PlayerTick(float DeltaTime)
 	if (Stage && DeprojectMousePositionToWorld(Origin, Direction))
 	{
 		Stage->LookAlong(Origin, Direction);
+	}
+}
+
+void AMainMenuController::PokePlayer(const FVector2D& Spot)
+{
+	int32 Width = 0;
+	int32 Height = 0;
+	GetViewportSize(Width, Height);
+	FVector Origin;
+	FVector Direction;
+	if (DeprojectScreenPositionToWorld(Spot.X * Width, Spot.Y * Height, Origin, Direction) && Stage->Poke(Origin, Direction))
+	{
+		MenuSound::Play(EMenuSound::Pick);
 	}
 }
 

@@ -17,20 +17,18 @@
 
 namespace
 {
-	// Looking up the pitch at the orange goal, with blue on the left and orange on the right, like the logo.
-	constexpr double CameraAtX = -60.0;
-	const FVector CameraAt(CameraAtX, 0.0, 105.0);
-	constexpr double CameraPitch = -1.0;
 	constexpr double FieldOfView = 50.0;
+	constexpr double DesignHeight = 1080.0;
+	constexpr double DesignWidth = 1920.0;
 
-	constexpr double PlayersX = 440.0;
-	constexpr double PlayersY = 172.0;
+	/** Far enough to one side that the camera looks straight up the pitch at the goal when they are on the right of the screen. */
+	const FVector PlayerAt(440.0, 150.0, 0.0);
 
-	/** How far each player is turned in toward the middle of the screen. */
-	constexpr double TurnedIn = 24.0;
+	/** In front of the foot nearer the middle of the screen. */
+	const FVector BallAt = PlayerAt + FVector(-50.0, -62.0, 0.0);
 
-	/** The sun is off to one side, so without this their faces are half in the dark. */
-	const FVector FaceLightAt(120.0, 0.0, 230.0);
+	/** The sun is off to one side, so without this their face is half in the dark. */
+	const FVector FaceLightAt = PlayerAt + FVector(-320.0, 172.0, 230.0);
 	constexpr float FaceLightBrightness = 20.f;
 
 	/** Stands some way behind the goal, hiding the city. The rays spread out from behind the logo. */
@@ -42,10 +40,13 @@ namespace
 	/** Degrees per second. */
 	constexpr double RaySpin = 2.5;
 
-	constexpr double MenuFocus = PlayersX - CameraAtX;
+	/** Softens the goal and the sky, so the logo and the player stand out from them. */
 	constexpr float MenuFstop = 1.4f;
 
-	/** How the camera looks at the player in the locker. */
+	/** Close up, everything behind the player would be a smear without a smaller aperture. */
+	constexpr float LockerFstop = 4.f;
+
+	/** How the camera looks at the player. */
 	struct FShot
 	{
 		double Distance;
@@ -59,6 +60,7 @@ namespace
 	{
 		switch (View)
 		{
+		case EStageView::Menu: return {430.0, 84.0, 12.0};
 		case EStageView::Behind: return {430.0, 84.0, 150.0};
 		case EStageView::Head: return {265.0, 124.0, 20.0};
 		case EStageView::Face: return {200.0, 119.0, 0.0};
@@ -68,7 +70,7 @@ namespace
 		}
 	}
 
-	/** The cursor is treated as being this far in front of the camera, which puts it between the camera and the players. */
+	/** The cursor is treated as being this far in front of the camera, which puts it between the camera and the player. */
 	constexpr double CursorDepth = 260.0;
 }
 
@@ -79,14 +81,12 @@ AMainMenuStage::AMainMenuStage()
 
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(RootComponent);
-	Camera->SetRelativeLocationAndRotation(CameraAt, FRotator(CameraPitch, 0.0, 0.0));
 	Camera->SetFieldOfView(FieldOfView);
 	Camera->bOverrideAspectRatioAxisConstraint = true;
 
-	// Softens the goal and the sky, so the logo and the players stand out from them.
 	FPostProcessSettings& Lens = Camera->PostProcessSettings;
 	Lens.bOverride_DepthOfFieldFocalDistance = true;
-	Lens.DepthOfFieldFocalDistance = MenuFocus;
+	Lens.DepthOfFieldFocalDistance = ShotFor(EStageView::Menu).Distance;
 	Lens.bOverride_DepthOfFieldFstop = true;
 	Lens.DepthOfFieldFstop = MenuFstop;
 	Lens.bOverride_DepthOfFieldSensorWidth = true;
@@ -112,24 +112,16 @@ AMainMenuStage::AMainMenuStage()
 		Part->SetAffectDynamicIndirectLighting(false);
 	}
 
-	Home = AddFootballer(TEXT("Home"), -1.0);
-	Away = AddFootballer(TEXT("Away"), 1.0);
-	Watched = CameraAt;
-	Facing = 180.0 - TurnedIn;
-}
-
-UFootballerAvatar* AMainMenuStage::AddFootballer(const TCHAR* Name, double Side)
-{
 	// The avatar places itself as if its parent were the middle of a player's body, facing the way they do.
 	const double HalfHeight = UJustFootballSettings::Get().Footballer.BodyHeight * 0.5;
-	USceneComponent* Body = CreateDefaultSubobject<USceneComponent>(*FString::Printf(TEXT("%sBody"), Name));
+	USceneComponent* Body = CreateDefaultSubobject<USceneComponent>(TEXT("Body"));
 	Body->SetupAttachment(RootComponent);
-	Body->SetRelativeLocationAndRotation(FVector(PlayersX, PlayersY * Side, HalfHeight), FRotator(0.0, 180.0 + TurnedIn * Side, 0.0));
+	Body->SetRelativeLocation(PlayerAt + FVector(0.0, 0.0, HalfHeight));
 
-	UFootballerAvatar* Avatar = CreateDefaultSubobject<UFootballerAvatar>(Name);
-	Avatar->SetupAttachment(Body);
-	Avatar->SetRelativeLocation(FVector(0.0, 0.0, -HalfHeight));
-	return Avatar;
+	Player = CreateDefaultSubobject<UFootballerAvatar>(TEXT("Player"));
+	Player->SetupAttachment(Body);
+	Player->SetRelativeLocation(FVector(0.0, 0.0, -HalfHeight));
+	Turned = TurnTo = ShotFor(EStageView::Menu).Turn;
 }
 
 void AMainMenuStage::BeginPlay()
@@ -137,11 +129,9 @@ void AMainMenuStage::BeginPlay()
 	Super::BeginPlay();
 	PaintSky();
 	HideGlass();
-	const FAppearance Look = ULockerSave::Load()->Worn;
-	Home->Build(Look);
-	Away->Build(Looks::RivalOf(Look));
+	Player->Build(ULockerSave::Load()->Worn);
 	Ball = GetWorld()->SpawnActor<AMatchBall>();
-	Ball->PlaceAt(FVector(PlayersX - 55.0, -PlayersY + 48.0, 0.0));
+	Ball->PlaceAt(BallAt);
 }
 
 void AMainMenuStage::PaintSky()
@@ -169,12 +159,35 @@ void AMainMenuStage::PaintSky()
 
 void AMainMenuStage::HideGlass()
 {
-	// The cage has no glass behind the goal, and the gap shows up as a stripe in the sky.
 	for (TActorIterator<AFootballArena> Arena(GetWorld()); Arena; ++Arena)
 	{
+		// The cage has no glass behind the goal, and the gap shows up as a stripe in the sky.
 		if (UPrimitiveComponent* Glass = Cast<UPrimitiveComponent>(Arena->GetDefaultSubobjectByName(TEXT("GlassWalls"))))
 		{
 			Glass->SetVisibility(false);
+		}
+
+		// What held it up would be another, at the edge of a wide screen. Only the rails along the top of the boards stay, which are the lowest.
+		if (UInstancedStaticMeshComponent* Rails = Cast<UInstancedStaticMeshComponent>(Arena->GetDefaultSubobjectByName(TEXT("Rails"))))
+		{
+			const auto HeightOf = [Rails](int32 Index)
+			{
+				FTransform Where;
+				Rails->GetInstanceTransform(Index, Where);
+				return Where.GetLocation().Z;
+			};
+			double Lowest = MAX_dbl;
+			for (int32 Index = 0; Index < Rails->GetInstanceCount(); ++Index)
+			{
+				Lowest = FMath::Min(Lowest, HeightOf(Index));
+			}
+			for (int32 Index = Rails->GetInstanceCount() - 1; Index >= 0; --Index)
+			{
+				if (HeightOf(Index) > Lowest + 1.0)
+				{
+					Rails->RemoveInstance(Index);
+				}
+			}
 		}
 	}
 }
@@ -186,7 +199,11 @@ void AMainMenuStage::FitWindow()
 	{
 		Viewport->GetViewportSize(Window);
 	}
-	const bool bNarrow = Window.X < Window.Y * Camera->AspectRatio;
+	if (Window.X > 0.0 && Window.Y > 0.0)
+	{
+		WindowShape = Window.X / Window.Y;
+	}
+	const bool bNarrow = WindowShape < Camera->AspectRatio;
 	Camera->SetAspectRatioAxisConstraint(bNarrow ? AspectRatio_MaintainXFOV : AspectRatio_MaintainYFOV);
 }
 
@@ -197,9 +214,39 @@ void AMainMenuStage::LookAlong(const FVector& Origin, const FVector& Direction)
 
 void AMainMenuStage::Dress(const FAppearance& Look)
 {
-	Home->Wear(Look);
-	Away->Wear(Looks::RivalOf(Look));
-	Away->SetVisibility(View == EStageView::Menu, true);
+	Player->Wear(Look);
+}
+
+void AMainMenuStage::StandOnTheRight(double InFromTheRight, bool bInFillsWindow)
+{
+	FromTheRight = InFromTheRight;
+	bFillsWindow = bInFillsWindow;
+}
+
+double AMainMenuStage::GetAside() const
+{
+	if (View != EStageView::Menu)
+	{
+		return ToTheLeft;
+	}
+	constexpr double Edge = DesignWidth * 0.5;
+	const double WindowEdge = bFillsWindow ? FMath::Max(Edge, WindowShape * DesignHeight * 0.5) : Edge;
+	return (FromTheRight - WindowEdge) / Edge;
+}
+
+bool AMainMenuStage::Poke(const FVector& Origin, const FVector& Direction)
+{
+	/** To either side of the middle of them, and over their head. Generous, for a thumb. */
+	constexpr double Reach = 50.0;
+	constexpr double Hat = 25.0;
+
+	const FVector Feet = GetActorLocation() + PlayerAt;
+	if (View != EStageView::Menu || Direction.X <= 0.0)
+	{
+		return false;
+	}
+	const FVector Hit = Origin + Direction * ((Feet.X - Origin.X) / Direction.X) - Feet;
+	return FMath::Abs(Hit.Y) < Reach && Hit.Z > 0.0 && Hit.Z < UJustFootballSettings::Get().Footballer.BodyHeight + Hat && ShowOff.Poke();
 }
 
 void AMainMenuStage::Show(EStageView NewView)
@@ -215,7 +262,7 @@ void AMainMenuStage::Show(EStageView NewView)
 	}
 	View = NewView;
 	bSpinning &= !bMenu;
-	Away->SetVisibility(bMenu, true);
+	ShowOff.Stop();
 	Ball->SetActorHiddenInGame(!bMenu);
 }
 
@@ -236,21 +283,17 @@ void AMainMenuStage::MoveCamera(double DeltaTime)
 	constexpr double GlideRate = 6.0;
 	constexpr double SpinRate = 70.0;
 
-	/** Close up, everything behind the player would be a smear without a smaller aperture. */
-	constexpr float LockerFstop = 4.f;
-
-	FVector At = CameraAt;
-	double Pitch = CameraPitch;
-	double Focus = MenuFocus;
-	double FaceTo = 180.0 - TurnedIn;
-	if (View != EStageView::Menu)
+	const FShot Shot = ShotFor(View);
+	const double Focus = Shot.Distance * Closeness;
+	const double Aside = Focus * GetAside() * FMath::Tan(FMath::DegreesToRadians(FieldOfView * 0.5));
+	const FVector At = PlayerAt + FVector(-Focus, Aside, Shot.Height);
+	const double FaceTo = 180.0 - FMath::RadiansToDegrees(FMath::Atan2(Aside, Focus));
+	if (!bInPlace)
 	{
-		const FShot Shot = ShotFor(View);
-		Focus = Shot.Distance * Closeness;
-		const double Aside = Focus * ToTheLeft * FMath::Tan(FMath::DegreesToRadians(FieldOfView * 0.5));
-		At = FVector(PlayersX - Focus, -PlayersY + Aside, Shot.Height);
-		Pitch = 0.0;
-		FaceTo = 180.0 - FMath::RadiansToDegrees(FMath::Atan2(Aside, Focus));
+		bInPlace = true;
+		Camera->SetRelativeLocation(At);
+		Facing = FaceTo;
+		Watched = GetActorLocation() + At;
 	}
 
 	if (bSpinning)
@@ -258,16 +301,39 @@ void AMainMenuStage::MoveCamera(double DeltaTime)
 		TurnTo += SpinRate * DeltaTime;
 		Turned = TurnTo;
 	}
-	Turned = FMath::FInterpTo(Turned, View == EStageView::Menu ? 0.0 : TurnTo, DeltaTime, GlideRate);
+	Turned = FMath::FInterpTo(Turned, TurnTo, DeltaTime, GlideRate);
 
 	Camera->SetRelativeLocation(FMath::VInterpTo(Camera->GetRelativeLocation(), At, DeltaTime, GlideRate));
-	Camera->SetRelativeRotation(FMath::RInterpTo(Camera->GetRelativeRotation(), FRotator(Pitch, 0.0, 0.0), DeltaTime, GlideRate));
 	FPostProcessSettings& Lens = Camera->PostProcessSettings;
 	Lens.DepthOfFieldFocalDistance = FMath::FInterpTo(Lens.DepthOfFieldFocalDistance, Focus, DeltaTime, GlideRate);
 	Lens.DepthOfFieldFstop = FMath::FInterpTo(Lens.DepthOfFieldFstop, View == EStageView::Menu ? MenuFstop : LockerFstop, DeltaTime, GlideRate);
 
 	Facing = FMath::FInterpTo(Facing, FaceTo, DeltaTime, GlideRate);
-	Home->GetAttachParent()->SetRelativeRotation(FRotator(0.0, Facing + Turned, 0.0));
+	Player->GetAttachParent()->SetRelativeRotation(FRotator(0.0, Facing + Turned, 0.0));
+}
+
+void AMainMenuStage::MovePlayer(double DeltaTime)
+{
+	const double HalfHeight = UJustFootballSettings::Get().Footballer.BodyHeight * 0.5;
+	FAvatarMotion Motion;
+	if (View == EStageView::Menu)
+	{
+		switch (ShowOff.Tick(DeltaTime))
+		{
+		case EShowOffCue::Cheer: Player->Play(EAvatarAction::Celebrate); break;
+		case EShowOffCue::TakeOff: Player->Play(EAvatarAction::None); Player->Tumble(false); break;
+		case EShowOffCue::Land: Player->Jiggle(); break;
+		default: break;
+		}
+		Motion.bAirborne = ShowOff.IsInAir();
+		Motion.JumpCharge = ShowOff.GetCrouch();
+
+		// Measured from the middle of the body.
+		const FVector Eyes(0.0, 0.0, HalfHeight * 0.6);
+		Motion.LocalBall = Player->GetAttachParent()->GetComponentTransform().InverseTransformPositionNoScale(Watched) - Eyes;
+	}
+	Player->GetAttachParent()->SetRelativeLocation(PlayerAt + FVector(0.0, 0.0, HalfHeight + ShowOff.GetHeight()));
+	Player->Animate(DeltaTime, Motion);
 }
 
 void AMainMenuStage::Tick(float DeltaTime)
@@ -275,17 +341,6 @@ void AMainMenuStage::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	FitWindow();
 	MoveCamera(DeltaTime);
+	MovePlayer(DeltaTime);
 	Rays->AddLocalRotation(FRotator(0.0, 0.0, RaySpin * DeltaTime));
-
-	// Measured from the middle of the body.
-	const FVector Eyes(0.0, 0.0, UJustFootballSettings::Get().Footballer.BodyHeight * 0.3);
-	for (UFootballerAvatar* Avatar : {Home.Get(), Away.Get()})
-	{
-		FAvatarMotion Standing;
-		if (View == EStageView::Menu)
-		{
-			Standing.LocalBall = Avatar->GetAttachParent()->GetComponentTransform().InverseTransformPositionNoScale(Watched) - Eyes;
-		}
-		Avatar->Animate(DeltaTime, Standing);
-	}
 }

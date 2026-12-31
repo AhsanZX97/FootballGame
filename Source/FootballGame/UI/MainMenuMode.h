@@ -43,6 +43,8 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
+	/** The menu was tapped somewhere other than a button. */
+	void PokePlayer(const FVector2D& Spot);
 	void PlayMatch(EMatchMode Mode);
 	void PlayTutorial();
 	void OpenLocker();

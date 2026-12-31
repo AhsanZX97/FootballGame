@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "UI/ShowOff.h"
 #include "MainMenuStage.generated.h"
 
 class AMatchBall;
@@ -12,7 +13,7 @@ class UPointLightComponent;
 class UStaticMeshComponent;
 struct FAppearance;
 
-/** What the camera on the stage is looking at. All but the first are the player on their own, to the left of the locker's panel. */
+/** What the camera on the stage is looking at: the player, on the right for the menu, and to the left of the locker's panel for the rest. */
 enum class EStageView : uint8
 {
 	Menu,
@@ -24,7 +25,7 @@ enum class EStageView : uint8
 	Legs
 };
 
-/** What you see behind the menu: both footballers on the pitch in front of the goal, watching the cursor, with a sunburst for a sky. */
+/** What you see behind the menu: the player's own footballer on the pitch in front of the goal, watching the cursor and showing off, with a sunburst for a sky. */
 UCLASS()
 class FOOTBALLGAME_API AMainMenuStage : public AActor
 {
@@ -35,19 +36,26 @@ public:
 
 	virtual void Tick(float DeltaTime) override;
 
-	/** The footballers turn their heads toward the cursor. This is the line from the camera through it. */
+	/** The player turns their head toward the cursor. This is the line from the camera through it. */
 	void LookAlong(const FVector& Origin, const FVector& Direction);
 
 	/** Glides the camera over, and turns the player round to suit. */
 	void Show(EStageView NewView);
 	EStageView GetView() const { return View; }
 
-	/** Changes what the player is wearing. The rival changes too, if they would clash. */
+	/** Changes what the player is wearing. */
 	void Dress(const FAppearance& Look);
-	UFootballerAvatar* GetPlayer() const { return Home; }
+	UFootballerAvatar* GetPlayer() const { return Player; }
 
 	/** How far left of the middle the player stands while they are being dressed, where 1 is the edge of a 16:9 screen. */
 	void StandAside(double InToTheLeft) { ToTheLeft = InToTheLeft; }
+
+	/** How far the middle of the player is from the right edge while the menu is up, in 1080p pixels. The edge is that of a 16:9 screen, unless the menu fills whatever window there is. */
+	void StandOnTheRight(double InFromTheRight, bool bInFillsWindow);
+
+	/** Has the player show off, if they are what is along the line from the camera. False if they are not, or are busy. */
+	bool Poke(const FVector& Origin, const FVector& Direction);
+	const FShowOff& GetShowOff() const { return ShowOff; }
 
 	/** Turns the player round on the spot, in degrees. */
 	void Turn(double Degrees);
@@ -60,21 +68,22 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
-	UFootballerAvatar* AddFootballer(const TCHAR* Name, double Side);
 	void PaintSky();
 	void HideGlass();
 	void MoveCamera(double DeltaTime);
+	void MovePlayer(double DeltaTime);
 
-	/** Shows more above and below in a narrow window, and more to the sides in a wide one, so the players are never cut off. */
+	/** Shows more above and below in a narrow window, and more to the sides in a wide one, so the player is never cut off. */
 	void FitWindow();
+
+	/** How far left of the middle of the screen the player is to be, where 1 is the edge of a 16:9 one. */
+	double GetAside() const;
 
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY() TObjectPtr<UPointLightComponent> FaceLight;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Sky;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Rays;
-	UPROPERTY() TObjectPtr<UFootballerAvatar> Home;
-	UPROPERTY() TObjectPtr<UFootballerAvatar> Away;
-
+	UPROPERTY() TObjectPtr<UFootballerAvatar> Player;
 	UPROPERTY() TObjectPtr<AMatchBall> Ball;
 
 	FVector Watched;
@@ -88,5 +97,14 @@ private:
 	double TurnTo = 0.0;
 	double Closeness = 1.0;
 	double ToTheLeft = 0.0;
+	double FromTheRight = 0.0;
+	bool bFillsWindow = false;
+
+	/** How wide the window is for its height. */
+	double WindowShape = 16.0 / 9.0;
 	bool bSpinning = false;
+
+	/** Until the camera has been put in its place it does not glide there. */
+	bool bInPlace = false;
+	FShowOff ShowOff;
 };

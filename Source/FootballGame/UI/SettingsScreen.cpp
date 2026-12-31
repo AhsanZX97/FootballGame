@@ -1,8 +1,5 @@
 #include "UI/SettingsScreen.h"
-#include "Brushes/SlateColorBrush.h"
 #include "UI/OnlineLook.h"
-#include "UI/StickerPainter.h"
-#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -26,7 +23,6 @@ namespace
 
 void SSettings::Construct(const FArguments& Args)
 {
-	static const FSlateColorBrush Shade(StickerLook::Ink.CopyWithNewOpacity(0.6f));
 	const FSettingsSizes& Sizes = Args._Thumbs ? ForThumbs : ForMouse;
 	const auto Add = [this, &Sizes](ESettingsButton Button, const FText& Label, const FStickerPaint& Paint, EMenuSound Sound, const FSimpleDelegate& OnChosen)
 	{
@@ -64,20 +60,17 @@ void SSettings::Construct(const FArguments& Args)
 	AddBelow(SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().FillWidth(1.f)
 		[
-			Add(ESettingsButton::Tutorial, LOCTEXT("Tutorial", "Tutorial"), HudLook::Green, EMenuSound::Press, Args._OnTutorial)
+			Add(ESettingsButton::Tutorial, LOCTEXT("Tutorial", "Tutorial"), OnlineLook::Gold, EMenuSound::Press, Args._OnTutorial)
 		]
 		+ SHorizontalBox::Slot().FillWidth(1.f).Padding(Sizes.Gap, 0.f, 0.f, 0.f)
 		[
 			Add(ESettingsButton::Privacy, LOCTEXT("Privacy", "Privacy"), OnlineLook::Blue, EMenuSound::Press, Args._OnPrivacy)
 		]);
-	AddBelow(Add(ESettingsButton::Back, LOCTEXT("Back", "Back"), OnlineLook::Gold, EMenuSound::Back, Args._OnBack));
+	AddBelow(Add(ESettingsButton::Back, LOCTEXT("Back", "Back"), OnlineLook::Blue, EMenuSound::Back, Args._OnBack));
 
 	ChildSlot
 	[
-		SNew(SBorder).BorderImage(&Shade).Padding(0.f)
-		[
-			OnlineLook::Fit(SNew(SBox).WidthOverride(Sizes.Width)[Column])
-		]
+		SNew(SBox).WidthOverride(Sizes.Width)[Column]
 	];
 }
 
