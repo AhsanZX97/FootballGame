@@ -1212,6 +1212,7 @@ void FThumbPlaySpec::Define()
 		TestEqual("no faster than the rival", Easy.SprintSpeed, Settings().Footballer.SprintSpeed);
 		TestTrue("shots that can be saved", Settings().Easy.Apply(Settings().Touch).MaxShotSpeed < Settings().Touch.MaxShotSpeed);
 		TestTrue("a slower rival", Settings().Easy.Rival.ReactionTime > Settings().Opponent.ReactionTime);
+		TestTrue("and gentler still if there are two of them", Settings().Easy.Pair.ReactionTime > Settings().Easy.Rival.ReactionTime);
 	});
 
 	It("only gets a hard shot along the ground out of a proper wind-up", [this]()

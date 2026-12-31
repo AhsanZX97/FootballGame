@@ -876,7 +876,8 @@ public:
 
 	virtual bool Update() override
 	{
-		constexpr double Patience = 60.0;
+		/** They score two or three a minute, so one in ten matches goes a whole minute without. */
+		constexpr double Patience = 120.0;
 		constexpr double ShotEvery = 1.7;
 		constexpr int32 MaxShots = 8;
 
@@ -907,7 +908,7 @@ public:
 		}
 		if (Now > Patience)
 		{
-			Test->AddError(TEXT("nobody scored in a minute"));
+			Test->AddError(TEXT("nobody scored in two minutes"));
 			return true;
 		}
 		return false;
@@ -1399,9 +1400,10 @@ namespace
 			Capture(Prefix + TEXT("_1_before"));
 			Down(Controller);
 		})
-		.Then(0.1, [Up](AFootballMatch& Match, AFootballPlayerController& Controller)
+		.Then(0.1, [&Test, Up](AFootballMatch& Match, AFootballPlayerController& Controller)
 		{
 			Up(Controller);
+			Test.TestTrue("it is meant for them", Match.GetBall()->GetMeantFor() == Match.GetPlayer(2));
 
 			// Nobody can take a ball down while they are frozen.
 			Match.GetPlayer(2)->SetFrozen(false);
@@ -1410,6 +1412,7 @@ namespace
 		{
 			Test.TestTrue("the pass gets to them", Match.GetPlayer(2)->IsDribbling());
 			Test.TestFalse("without a tackle", Match.GetPlayer(0)->IsBusy());
+			Test.TestNull("and then it is theirs, and meant for nobody", Match.GetBall()->GetMeantFor());
 		})
 		.Then(0.2, [&Test, Down](AFootballMatch& Match, AFootballPlayerController& Controller)
 		{

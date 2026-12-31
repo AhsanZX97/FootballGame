@@ -108,12 +108,18 @@ struct FTouchTuning
 	UPROPERTY(EditAnywhere, Category = "Touch") float FlickFlatTime = 0.8f;
 	UPROPERTY(EditAnywhere, Category = "Touch") float FlickMaxDistance = 900.f;
 
-	/** Pace a pass to a teammate still has when it gets there, how long a chipped one hangs, and the furthest ahead of them it is played. */
+	/** Pace a pass to a teammate still has when it gets there, and one that has to be hit harder to get past somebody. */
 	UPROPERTY(EditAnywhere, Category = "Passing") float MatePassArrival = 780.f;
-	UPROPERTY(EditAnywhere, Category = "Passing") float ChipTime = 0.95f;
-	UPROPERTY(EditAnywhere, Category = "Passing") float MaxLead = 900.f;
+	UPROPERTY(EditAnywhere, Category = "Passing") float HardPassArrival = 1050.f;
 
-	/** A rival this close to the line of a pass would cut it out, so it is chipped over them. */
+	/** How long a chipped one hangs, and a higher one. Any less than 1.25 and it does not get over anybody's head. */
+	UPROPERTY(EditAnywhere, Category = "Passing") float ChipTime = 1.3f;
+	UPROPERTY(EditAnywhere, Category = "Passing") float HighChipTime = 1.6f;
+
+	/** The furthest ahead of them it is played. Any further and it gets away from them as soon as they do anything but sprint on. */
+	UPROPERTY(EditAnywhere, Category = "Passing") float MaxLead = 450.f;
+
+	/** The computer takes a pass or a shot to be blocked by a rival this close to the line of it. */
 	UPROPERTY(EditAnywhere, Category = "Passing") float LaneWidth = 95.f;
 
 	/**
@@ -554,6 +560,13 @@ struct FEasyTuning
 		Rival.bPlants = true;
 		Rival.DizzyLag = 1.6f;
 
+		// Two of them who find each other get many more chances, and close to the goal, so they take longer over them.
+		Pair = Rival;
+		Pair.ReactionTime = 0.27f;
+		Pair.AimError = 200.f;
+		Pair.WindUp = 1.7f;
+		Pair.CarryPace = 0.75f;
+
 		// Good enough to be some use, but it should be the player who wins the match.
 		Mate.ReactionTime = 0.25f;
 		Mate.AimError = 230.f;
@@ -566,6 +579,9 @@ struct FEasyTuning
 
 	/** Plays in place of Opponent. */
 	UPROPERTY(EditAnywhere, Category = "Easy") FBrainTuning Rival;
+
+	/** The same for each of two rivals. */
+	UPROPERTY(EditAnywhere, Category = "Easy") FBrainTuning Pair;
 
 	/** The same for a teammate, as a brilliant one beside them against two gentle rivals would win every match. */
 	UPROPERTY(EditAnywhere, Category = "Easy") FBrainTuning Mate;

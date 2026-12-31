@@ -57,6 +57,9 @@ struct FBrainView
 	/** The nearest power-up waiting on the pitch. */
 	TOptional<FVector> PowerUp;
 
+	/** A teammate has just played it to them, and nobody has touched it since. */
+	bool bPassedTo = false;
+
 	/** Team that touched the ball last, unset at kickoff. */
 	TOptional<EFootballTeam> Possession;
 	double Now = 0.0;

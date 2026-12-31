@@ -59,8 +59,8 @@ public:
 	/** Puts the ball down, dead, with nobody in possession. */
 	void PlaceAt(const FVector& Location);
 
-	/** A deliberate touch: the ball leaves with the solved velocity and spin. */
-	void Strike(AFootballer* Player, const FTouchResult& Touch);
+	/** A deliberate touch: the ball leaves with the solved velocity and spin. For is who it was played to, if anybody. */
+	void Strike(AFootballer* Player, const FTouchResult& Touch, AFootballer* For = nullptr);
 
 	/** Gently herds the ball toward Goal at up to Grip cm/s^2. The higher Rate is, the harder it hurries when it is a way off. */
 	void Dribble(AFootballer* Player, const FVector& Goal, double Grip, double DeltaTime, double Rate = 9.0);
@@ -93,6 +93,9 @@ public:
 
 	const FBallState& GetState() const { return State; }
 	AFootballer* GetLastToucher() const { return LastToucher.Get(); }
+
+	/** Who a pass is on its way to. Nobody once anybody has touched it, or if it has clearly gone astray. */
+	AFootballer* GetMeantFor() const;
 
 	/** Seconds since the last deliberate touch. */
 	double GetTimeSinceKick() const { return TimeSinceKick; }
@@ -131,6 +134,7 @@ private:
 
 	TArray<TWeakObjectPtr<AFootballer>> Players;
 	TWeakObjectPtr<AFootballer> LastToucher;
+	TWeakObjectPtr<AFootballer> MeantFor;
 
 	/** A player the ball has gone through cannot touch it again until it is clear of them. */
 	TWeakObjectPtr<AFootballer> Beaten;

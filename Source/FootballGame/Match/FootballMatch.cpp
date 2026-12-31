@@ -394,6 +394,7 @@ void AFootballMatch::HelpThumbs()
 	const UJustFootballSettings& Settings = UJustFootballSettings::Get();
 	const AFootballPlayerController* Human = Cast<AFootballPlayerController>(GetWorld()->GetFirstPlayerController());
 	const bool bThumbs = !bAutoplay && Human && Human->IsUsingTouchscreen();
+	const FBrainTuning& Rival = State->HasTeams() ? Settings.Easy.Pair : Settings.Easy.Rival;
 	AFootballer* Me = GetPlayer(0);
 	Me->SetEasy(bThumbs);
 	for (AFootballAIController* Brain : Brains)
@@ -418,7 +419,7 @@ void AFootballMatch::HelpThumbs()
 			// Only computers on the other side, so what matters is who it is playing with.
 			Ask(true);
 		}
-		Brain->SetSkill(!bAllThumbs || bAutoplay ? Settings.Opponent : bUpAgainst ? Settings.Easy.Rival : Settings.Easy.Mate);
+		Brain->SetSkill(!bAllThumbs || bAutoplay ? Settings.Opponent : bUpAgainst ? Rival : Settings.Easy.Mate);
 	}
 	if (bThumbs && GetRules().GetPhase() == EMatchPhase::Playing && Human->GetThumbPlay().IsSmashing() && Me->IsAirborne())
 	{
