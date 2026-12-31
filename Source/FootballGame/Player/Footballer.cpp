@@ -989,16 +989,40 @@ FTouchResult AFootballer::SolveKick(const FSwing& InSwing, const FTouchContext& 
 	{
 		return TouchSolver::Strike(Context, Tuning, Ball->GetTuning());
 	}
-	TArray<FVector> Rivals;
+	TArray<FRunner> Rivals;
 	for (const TWeakObjectPtr<AFootballer>& Player : Ball->GetPlayers())
 	{
 		if (Player.IsValid() && Player->GetTeam() != GetTeam())
 		{
-			Rivals.Add(Player->GetFeet());
+			Rivals.Add(Player->AsRunner(false));
 		}
 	}
-	const FReceiver To = bToSpot ? FReceiver{*PassSpot} : FReceiver{Receiver->GetFeet(), Receiver->GetVelocity()};
+	const FRunner To = bToSpot ? FRunner{*PassSpot} : Receiver->AsRunner(true);
 	return TouchSolver::Pass(Context, To, Rivals, Tuning, Ball->GetTuning(), Ball->GetArena());
+}
+
+FRunner AFootballer::AsRunner(bool bExpectsIt) const
+{
+	/** Seconds it takes to see a pass, for whoever it is meant for and for anybody else. */
+	constexpr double Expected = 0.1;
+	constexpr double Surprised = 0.2;
+
+	/** About how long somebody on the floor is out of it, and somebody in a block of ice. */
+	constexpr double GetUp = 0.3;
+	constexpr double Never = 10.0;
+
+	/** The share of the reach they can dribble from that they can count on at a run. */
+	constexpr double Sure = 0.6;
+
+	FRunner Runner;
+	Runner.Feet = GetFeet();
+	Runner.Velocity = GetVelocity();
+	Runner.Speed = Stats.SprintSpeed;
+	Runner.Reach = bExpectsIt ? Stats.ControlRadius * Sure : Stats.StrikeReach;
+	Runner.Reaction = bFrozen || Powers.bIced ? Never : (bExpectsIt ? Expected : Surprised) + (IsBusy() ? GetUp : 0.0);
+	Runner.Radius = Stats.BodyRadius;
+	Runner.Height = Stats.BodyHeight;
+	return Runner;
 }
 
 FTouchContext AFootballer::Describe(const FSwing& InSwing) const
@@ -1079,7 +1103,7 @@ void AFootballer::PlayBall(const FSwing& InSwing)
 	}
 	ActOut(ActionFor(Touch.Kind));
 	bDribbling = false;
-	Ball->Strike(this, Touch);
+	Ball->Strike(this, Touch, InSwing.Kick == EKick::Pass ? FindReceiver() : nullptr);
 	if (InSwing.Kick == EKick::Pass)
 	{
 		OnPass.Broadcast(this);

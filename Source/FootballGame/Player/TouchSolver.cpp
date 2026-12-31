@@ -55,6 +55,83 @@ namespace
 		default: return 1.0;
 		}
 	}
+
+	/** Where they will be if they have not seen it by then. */
+	FVector CarryOn(const FRunner& Runner, double Time)
+	{
+		return Runner.Feet + Runner.Velocity * FVector(1.0, 1.0, 0.0) * FMath::Min(Time, Runner.Reaction);
+	}
+
+	/** Whether it runs into them, even if they do nothing about it. */
+	bool IsInTheWay(const FRunner& Runner, const FVector& Spot, double Time, double BallRadius)
+	{
+		/** Nobody can thread it any closer past somebody than this. */
+		constexpr double Slack = 15.0;
+
+		return FVector::Dist2D(Spot, CarryOn(Runner, Time)) <= Runner.Radius + BallRadius + Slack;
+	}
+
+	/** Whether somebody going for the ball flat out could be at Spot by then. */
+	bool IsThere(const FRunner& Runner, const FVector& Spot, double Time)
+	{
+		const double Running = Time - Runner.Reaction;
+		return Running > 0.0 && FVector::Dist2D(Spot, CarryOn(Runner, Time)) <= Runner.Reach + Runner.Speed * Running;
+	}
+
+	/**
+	 * How good a pass is, in seconds: how long somebody has it to themselves before the first rival could have been there,
+	 * and a little more for getting it early. Below zero a rival cuts it out. Gives up on one that cannot be better than
+	 * Enough, which saves most of the work.
+	 */
+	double Safety(FBallState Ball, const FRunner& To, TConstArrayView<FRunner> Rivals, double Enough, const FBallTuning& BallTuning, const FArenaTuning& Arena)
+	{
+		constexpr double Slice = 1.0 / 30.0;
+		constexpr double Horizon = 2.2;
+
+		/** Being any further ahead of a rival than this makes no odds. */
+		constexpr double Plenty = 0.5;
+
+		/** How much sooner is worth. */
+		constexpr double Hurry = 0.3;
+
+		/** As high as it can be brought under control. A rival can put their head in the way of a higher one. */
+		constexpr double Low = 48.0;
+
+		double Theirs = Horizon + Plenty;
+		double Ours = Horizon;
+		const auto Worth = [&](double At) { return FMath::Min(Plenty, Theirs - At) - Hurry * At; };
+		for (double Time = 0.0; Time < FMath::Min(Horizon, Ours + Plenty); Time += Slice)
+		{
+			if (Ours >= Horizon && Ball.Position.Z < Low + BallTuning.Radius
+				&& (IsThere(To, Ball.Position, Time) || IsInTheWay(To, Ball.Position, Time, BallTuning.Radius)))
+			{
+				Ours = Time;
+			}
+			for (const FRunner& Rival : Rivals)
+			{
+				if (Ball.Position.Z >= Rival.Height + BallTuning.Radius)
+				{
+					continue;
+				}
+				const bool bBlocked = IsInTheWay(Rival, Ball.Position, Time, BallTuning.Radius);
+				if (bBlocked || IsThere(Rival, Ball.Position, Time))
+				{
+					Theirs = FMath::Min(Theirs, Time);
+				}
+				if (bBlocked && Theirs < Ours)
+				{
+					// It gets no further than this, which is worse than a rival who has to be quick.
+					return Worth(Horizon);
+				}
+			}
+			if (Worth(FMath::Min(Ours, Time)) <= Enough)
+			{
+				break;
+			}
+			BallPhysics::Advance(Ball, Slice, BallTuning, Arena);
+		}
+		return Worth(Ours);
+	}
 }
 
 bool TouchSolver::HasBackTo(const FVector& Facing, const FVector& Direction)
@@ -193,86 +270,100 @@ FTouchResult TouchSolver::Flick(const FTouchContext& Context, const FTouchTuning
 	return Result;
 }
 
-bool TouchSolver::IsLaneOpen(const FVector& From, const FVector& To, TConstArrayView<FVector> Rivals, const FTouchTuning& Tuning)
-{
-	const FVector Flat(1.0, 1.0, 0.0);
-	for (const FVector& Rival : Rivals)
-	{
-		if (FMath::PointDistToSegment(Rival * Flat, From * Flat, To * Flat) < Tuning.LaneWidth)
-		{
-			return false;
-		}
-	}
-	return true;
-}
-
-FTouchResult TouchSolver::Pass(const FTouchContext& Context, const FReceiver& To, TConstArrayView<FVector> Rivals,
+FTouchResult TouchSolver::Pass(const FTouchContext& Context, const FRunner& To, TConstArrayView<FRunner> Rivals,
 	const FTouchTuning& Tuning, const FBallTuning& BallTuning, const FArenaTuning& Arena)
 {
 	/** Room to bring it under control before the wall. */
 	constexpr double Margin = 110.0;
-	constexpr int32 Refinements = 12;
+	constexpr int32 Refinements = 8;
 
 	/** How much of the pace of somebody running away from it is added, so that it still gets to them. */
 	constexpr double KeepUp = 0.6;
 
-	/** A chip has to clear heads, and goes no higher than this many seconds take it. */
-	constexpr double OverHeads = 185.0;
-	constexpr double LongestChip = 1.7;
+	/** What to try: how much of their run to play it ahead of, and how many degrees to either side of that. */
+	constexpr double Shares[] = {1.0, 0.5, 0.0};
+	constexpr double Angles[] = {0.0, -10.0, 10.0, -20.0, 20.0, -30.0, 30.0, -45.0, 45.0};
 
+	/** Any shorter and a ball over the top has no room to come down. */
+	constexpr double ShortestChip = 450.0;
+
+	/**
+	 * What each of those has to be worth, in seconds of being first to it. So with nobody about it goes along the ground,
+	 * straight into their path, and no harder than it needs to.
+	 */
+	constexpr double BreakingStride = 0.1;
+	constexpr double PerMetreAside = 0.03;
+	constexpr double Hard = 0.15;
+	constexpr double Chipped = 0.2;
+
+	const FVector Flat(1.0, 1.0, 0.0);
 	const FVector& Ball = Context.Ball.Position;
-	FVector Target = To.Feet;
+	const auto KeepIn = [&](FVector Spot)
+	{
+		Spot.X = FMath::Clamp(Spot.X, -Arena.HalfLength + Margin, Arena.HalfLength - Margin);
+		Spot.Y = FMath::Clamp(Spot.Y, -Arena.HalfWidth + Margin, Arena.HalfWidth - Margin);
+		Spot.Z = BallTuning.Radius;
+		return Spot;
+	};
 	const auto Lead = [&](double Time)
 	{
-		const FVector Run = (To.Velocity * FVector(1.0, 1.0, 0.0) * Time).GetClampedToMaxSize(Tuning.MaxLead);
-		Target = To.Feet + Run;
-		Target.X = FMath::Clamp(Target.X, -Arena.HalfLength + Margin, Arena.HalfLength - Margin);
-		Target.Y = FMath::Clamp(Target.Y, -Arena.HalfWidth + Margin, Arena.HalfWidth - Margin);
-		Target.Z = BallTuning.Radius;
+		return KeepIn(To.Feet + (To.Velocity * Flat * Time).GetClampedToMaxSize(Tuning.MaxLead));
 	};
-
-	// How long it takes depends on where they will be, and where they will be on how long it takes.
-	double Speed = Tuning.MatePassArrival;
-	for (int32 Step = 0; Step < Refinements; ++Step)
-	{
-		const FVector Way = (Target - Ball) * FVector(1.0, 1.0, 0.0);
-		const double Arrival = Tuning.MatePassArrival + KeepUp * FMath::Max(0.0, FVector::DotProduct(To.Velocity, Way.GetSafeNormal()));
-		Speed = FMath::Min(RollingSpeed(Way.Size(), Arrival, BallTuning), static_cast<double>(Tuning.SpeedCap));
-		Lead(Way.Size() / ((Speed + Arrival) * 0.5));
-	}
 
 	FTouchResult Result;
 	Result.Kind = Context.BallHeight >= Tuning.HeaderHeight ? ETouchKind::Header : Context.BallHeight > Tuning.VolleyHeight ? ETouchKind::Volley : ETouchKind::Pass;
-	if (IsLaneOpen(Ball, Target, Rivals, Tuning))
-	{
-		const FVector Direction = (Target - Ball).GetSafeNormal2D();
-		Result.Velocity = (Direction.IsNearlyZero() ? Context.Facing.GetSafeNormal2D() : Direction) * Speed;
-		return Result;
-	}
 
-	const FVector Flat(1.0, 1.0, 0.0);
-	double Hang = Tuning.ChipTime;
-	for (int32 Step = 0; Step < Refinements; ++Step)
+	FBallState Still;
+	Still.Position = Ball;
+	double Best = -TNumericLimits<double>::Max();
+	const auto Try = [&](const FVector& Velocity, double Cost)
 	{
-		Lead(Hang);
-		Hang = Tuning.ChipTime;
-		const FVector Way = (Target - Ball) * Flat;
-		for (const FVector& Rival : Rivals)
+		FBallState Launch = Still;
+		Launch.Velocity = Velocity;
+		const double Worth = Safety(Launch, To, Rivals, Best + Cost, BallTuning, Arena) - Cost;
+		if (Worth > Best)
 		{
-			// How far along the way they are, and so how high the ball is as it gets to them.
-			constexpr double Nearest = 0.18;
-			const double Along = FVector::DotProduct((Rival - Ball) * Flat, Way) / FMath::Max(1.0, Way.SizeSquared());
-			if (Along > 0.0 && Along < 1.0 && FMath::PointDistToSegment(Rival * Flat, Ball * Flat, Target * Flat) < Tuning.LaneWidth)
+			Best = Worth;
+			Result.Velocity = Velocity;
+		}
+	};
+	for (const double Share : Shares)
+	{
+		if (Share < 1.0 && To.Velocity.IsNearlyZero(1.0))
+		{
+			// There is no run to play it ahead of, so these are all the same.
+			break;
+		}
+		const double Cost = (1.0 - Share) * BreakingStride;
+		for (const double Pace : {Tuning.MatePassArrival, Tuning.HardPassArrival})
+		{
+			// How long it takes depends on where they will be, and where they will be on how long it takes.
+			FVector Target = Lead(0.0);
+			double Arrival = Pace;
+			for (int32 Step = 0; Step < Refinements; ++Step)
 			{
-				const double Share = FMath::Clamp(Along, Nearest, 1.0 - Nearest);
-				Hang = FMath::Max(Hang, FMath::Sqrt(2.0 * OverHeads / (BallTuning.Gravity * Share * (1.0 - Share))));
+				const FVector Way = (Target - Ball) * Flat;
+				Arrival = Pace + KeepUp * FMath::Max(0.0, FVector::DotProduct(To.Velocity, Way.GetSafeNormal()));
+				Target = Lead(Share * Way.Size() / ((RollingSpeed(Way.Size(), Arrival, BallTuning) + Arrival) * 0.5));
+			}
+			for (const double Angle : Angles)
+			{
+				const FVector Spot = KeepIn(Ball + ((Target - Ball) * Flat).RotateAngleAxis(Angle, FVector::UpVector));
+				const FVector Way = (Spot - Ball) * Flat;
+				const FVector Direction = Way.IsNearlyZero() ? Context.Facing.GetSafeNormal2D() : Way.GetSafeNormal();
+				const double Speed = FMath::Min(RollingSpeed(Way.Size(), Arrival, BallTuning), static_cast<double>(Tuning.SpeedCap));
+				Try(Direction * Speed, Cost + FVector::Dist2D(Spot, Target) / 100.0 * PerMetreAside + (Pace > Tuning.MatePassArrival ? Hard : 0.0));
 			}
 		}
-		Hang = FMath::Min(Hang, LongestChip);
+		for (const double Hang : {Tuning.ChipTime, Tuning.HighChipTime})
+		{
+			const FVector Target = Lead(Share * Hang);
+			if (FVector::Dist2D(Target, Ball) > ShortestChip)
+			{
+				Try(BallPhysics::SolveLaunch(Still, Target, Hang, BallTuning), Cost + Chipped);
+			}
+		}
 	}
-	FBallState Launch = Context.Ball;
-	Launch.Spin = FVector::ZeroVector;
-	Result.Velocity = BallPhysics::SolveLaunch(Launch, Target, Hang, BallTuning);
 	return Result;
 }
 
